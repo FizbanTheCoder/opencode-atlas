@@ -9,6 +9,9 @@ const DEFAULT_CONFIG: Config = {
   runner: {
     type: 'opencode',
     timeout: 300,
+    isolation: 'none',
+    parallel: 1,
+    exec: 'cli',
   },
   dashboard: {
     port: 3000,

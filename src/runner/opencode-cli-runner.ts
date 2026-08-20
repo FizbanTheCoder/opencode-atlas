@@ -1,0 +1,152 @@
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import type { AgentRunner } from './interface.js';
+import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
+import { parseOpenCodeTrace } from './trace-parse.js';
+
+export interface OpenCodeCliOptions {
+  /** OpenCode server to attach to (reuses a running `opencode serve`). */
+  server?: string;
+  /** Executable name/path (defaults to `opencode`; injectable for tests). */
+  executable?: string;
+}
+
+export interface RunEventsResult {
+  output: string;
+  tokens: TokenUsage;
+  cost: number;
+  trace: TraceEntry[];
+}
+
+/**
+ * Parse the JSONL event stream emitted by `opencode run --format json` into an
+ * output string, token/cost totals, and a tool/subagent trace.
+ *
+ * Events look like `{ type, timestamp, sessionID, part: {...} }`. Text comes
+ * from `part.type === 'text'`, token/cost from `step_finish` parts, and the tool
+ * / subtask parts are mapped through `parseOpenCodeTrace`.
+ */
+export function parseRunEvents(stdout: string): RunEventsResult {
+  const texts: string[] = [];
+  const parts: unknown[] = [];
+  let input = 0;
+  let output = 0;
+  let cost = 0;
+
+  for (const line of stdout.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s) continue;
+    let event: { type?: string; part?: Record<string, unknown> };
+    try {
+      event = JSON.parse(s) as typeof event;
+    } catch {
+      continue;
+    }
+    const part = event.part;
+    if (part && typeof part === 'object') {
+      parts.push(part);
+      if (part['type'] === 'text' && typeof part['text'] === 'string') {
+        texts.push(part['text'] as string);
+      }
+      const isFinish = event.type === 'step_finish' || part['type'] === 'step-finish';
+      if (isFinish) {
+        const tk = part['tokens'] as { input?: unknown; output?: unknown } | undefined;
+        if (tk && typeof tk === 'object') {
+          input += Number(tk.input) || 0;
+          output += Number(tk.output) || 0;
+        }
+        cost += Number(part['cost']) || 0;
+      }
+    }
+  }
+
+  return {
+    output: texts.join('\n').trim(),
+    tokens: { input, output },
+    cost,
+    trace: parseOpenCodeTrace(parts),
+  };
+}
+
+interface SpawnResult {
+  stdout: string;
+  stderr: string;
+  code: number | null;
+}
+
+function runProcess(exe: string, args: string[], timeoutMs: number): Promise<SpawnResult> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`opencode run timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
+    child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+    child.on('error', (err) => { clearTimeout(timer); reject(err); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolvePromise({ stdout, stderr, code });
+    });
+  });
+}
+
+/**
+ * Runner that executes an agent IN a specific directory via
+ * `opencode run --dir <cwd> --format json --auto` (optionally `--attach`ing to a
+ * running server). Because it honors `runConfig.cwd`, it works with per-run
+ * isolated workspaces — unlike the fixed-cwd server runner.
+ */
+export class OpenCodeCliRunner implements AgentRunner {
+  constructor(private opts: OpenCodeCliOptions = {}) {}
+
+  async invoke(prompt: string, config: RunConfig): Promise<RunOutput> {
+    const startTime = process.hrtime.bigint();
+    const exe = this.opts.executable ?? 'opencode';
+
+    const args = ['run', '--format', 'json', '--auto'];
+    if (config.cwd) args.push('--dir', config.cwd);
+    if (this.opts.server) args.push('--attach', this.opts.server);
+    if (config.model) args.push('--model', config.model);
+    if (config.agent && config.mode !== 'skill') args.push('--agent', config.agent);
+
+    let fullPrompt = prompt;
+    if (config.mode === 'skill' && config.skillPath && existsSync(config.skillPath)) {
+      const skill = readFileSync(config.skillPath, 'utf-8');
+      fullPrompt = `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
+    }
+    args.push(fullPrompt);
+
+    const result = await runProcess(exe, args, (config.timeout ?? 300) * 1000);
+    const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
+
+    if (result.code !== 0) {
+      throw new Error(
+        `opencode run exited ${String(result.code)}: ${(result.stderr || result.stdout).slice(0, 500)}`,
+      );
+    }
+
+    const parsed = parseRunEvents(result.stdout);
+    const trace: TraceEntry[] = [
+      ...parsed.trace,
+      {
+        timestamp: 0,
+        type: 'model_call',
+        name: config.model ?? 'opencode',
+        duration: elapsed,
+        tokens: parsed.tokens,
+      },
+    ];
+
+    return {
+      output: parsed.output,
+      tokens: parsed.tokens,
+      cost: parsed.cost,
+      duration: elapsed,
+      trace,
+    };
+  }
+}

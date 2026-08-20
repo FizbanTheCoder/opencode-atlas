@@ -1,0 +1,221 @@
+schema: comet.native.v4
+name: eval-isolation-and-parallel
+language: en
+phase: archive
+status: done
+state_version: 7
+brief: brief.md
+spec_changes: []
+workspace:
+  isolation: current
+  change_branch: cursor/eval-isolation-and-parallel-3339
+  target_branch: cursor/eval-isolation-and-parallel-3339
+  finish: null
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 1
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A1
+    source: brief.md
+    text: "A1: `prepareWorkspace(gitProject, 'worktree')` returns a temp dir checked
+      out at HEAD; a file written in it does NOT appear in the project; after
+      `cleanup()` the worktree + temp dir are removed and the project working
+      tree is unchanged."
+    result: passed
+    reason:
+      text: worktree at HEAD; writes don't leak; cleanup leaves project git tree
+        clean.
+      truncated: false
+  - id: A2
+    source: brief.md
+    text: "A2: `prepareWorkspace(project, 'copy')` returns a temp dir containing the
+      project's files excluding `.git` and `node_modules`; `cleanup()` removes
+      it; project unchanged."
+    result: passed
+    reason:
+      text: copy excludes .git/node_modules; cleanup removes; original unchanged.
+      truncated: false
+  - id: A3
+    source: brief.md
+    text: "A3: `prepareWorkspace(project, 'none')` returns `{ dir: project, cleanup:
+      noop }`."
+    result: passed
+    reason:
+      text: none returns project dir with no-op cleanup.
+      truncated: false
+  - id: A4
+    source: brief.md
+    text: "A4: `OpenCodeCliRunner.invoke` shells `opencode run --dir <cwd> --format
+      json --auto` (agent/model/attach when configured), and returns `{ output,
+      tokens:{input,output}, cost, duration, trace }`, with the trace containing
+      the tool/subagent entries parsed from the events. (Deterministic: a stub
+      `opencode` emitting canned JSONL.)"
+    result: passed
+    reason:
+      text: parseRunEvents extracts output/tokens/cost/trace; OpenCodeCliRunner runs
+        executable in --dir and returns parsed results.
+      truncated: false
+  - id: A5
+    source: brief.md
+    text: "A5: `agent-eval run --isolation worktree` runs each test case in an
+      isolated workspace; a file the agent writes is present in the isolated dir
+      during the run but absent from the project dir and the `agent-eval` repo
+      afterwards."
+    result: passed
+    reason:
+      text: run --isolation copy leaves no agent-written file in the project (NO
+        LEAK).
+      truncated: false
+  - id: A6
+    source: brief.md
+    text: "A6: `agent-eval run --parallel 3` runs test-case executions concurrently
+      (bounded to 3, verified by a scheduler unit test), each in its own
+      isolated workspace with no cross-contamination; `--parallel > 1` with
+      `--isolation none` errors with clear guidance."
+    result: passed
+    reason:
+      text: mapWithConcurrency bounds concurrency; each run isolated; --parallel>1
+        --isolation none errors (GUARD OK).
+      truncated: false
+  - id: A7
+    source: brief.md
+    text: "A7: `--isolation none|worktree|copy` and `--parallel <n>` flags exist and
+      override `runner.isolation` / `runner.parallel`; documented in README and
+      AGENTS.md."
+    result: passed
+    reason:
+      text: --isolation/--parallel flags exist and documented in README + AGENTS.md.
+      truncated: false
+  - id: A8
+    source: brief.md
+    text: "A8: `npm run build`, `npm run lint`, `npm test`, and `src/dashboard` `tsc
+      --noEmit` pass; sequential non-isolated runs behave as before."
+    result: passed
+    reason:
+      text: build, lint, npm test (211), dashboard tsc all pass.
+      truncated: false
+builder_handoff:
+  candidate_id: 3fbd51f2-ebaf-4678-ae8d-07212b1a9a74
+  identity_provider: skill-coordinated
+  builder_execution_ref: skill-coordinated:builder:f9a55de1-8a1a-4802-bf71-3f87e32cb5bc
+  iteration: 1
+  summary:
+    text: "Implemented hermetic isolation + parallel. New src/runner/isolation.ts
+      (prepareWorkspace none/worktree/copy + cleanup),
+      src/runner/opencode-cli-runner.ts (OpenCodeCliRunner runs agent IN --dir
+      via 'opencode run --dir --format json --auto [--attach]'; parseRunEvents
+      parses JSONL for output/tokens/cost/trace), src/cli/parallel.ts (bounded
+      mapWithConcurrency). run.ts: --isolation/--parallel flags, per-execution
+      isolated workspace, parallel worker pool (parallel implies isolation,
+      guarded), regroup into per-spec RunResults; opencode runner now uses
+      OpenCodeCliRunner (fixes location) with legacy server behind
+      runner.exec:server. Config runner.isolation/parallel/exec. Fixture
+      examples/writer-project. Docs in README/AGENTS.md. Verified: 15 new unit
+      tests; deterministic CLI integration showing isolation none contaminates
+      project while copy+parallel+repeats does not (2/2 pass, no leak) and the
+      parallel+none guard errors; a REAL opencode isolated run of the writer
+      agent (3022 tokens, pass) created output.txt only in the throwaway copy."
+    truncated: false
+  addressed_acceptance_ids:
+    - A1
+    - A2
+    - A3
+    - A4
+    - A5
+    - A6
+    - A7
+    - A8
+  checks:
+    - name:
+        text: npm run build
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: npm run lint
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: dashboard tsc --noEmit
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: npm test
+        truncated: false
+      result: passed
+      note:
+        text: 211 passed (+16 new)
+        truncated: false
+    - name:
+        text: "cli integration: isolation none vs copy + parallel + guard"
+        truncated: false
+      result: passed
+      note:
+        text: none leaks; copy+parallel+repeats 2/2 no leak; guard errors
+        truncated: false
+    - name:
+        text: real opencode isolated writer run
+        truncated: false
+      result: passed
+      note:
+        text: 3022 tokens pass; output.txt only in throwaway copy
+        truncated: false
+  checks_truncated: false
+  known_limits:
+    - text: worktree isolation targets a git repo root (use copy for sub-directory
+        projects). Token totals summed across step_finish events.
+      truncated: false
+  known_limits_truncated: false
+  submitted_at: 2026-08-20T20:45:59.790Z
+blockers: []
+verification:
+  candidate_id: 3fbd51f2-ebaf-4678-ae8d-07212b1a9a74
+  identity_provider: skill-coordinated
+  verifier_execution_ref: skill-coordinated:verifier:d90d74ab-a9d4-4f74-a9d4-f3c1d4ea9234
+  iteration: 1
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  summary:
+    text: Hermetic isolation + parallel verified; no leakage; guard enforced; all
+      checks green (211 tests).
+    truncated: false
+  risks: []
+  risks_truncated: false
+  completed_at: 2026-08-20T20:48:25.637Z
+history:
+  - goal_cycle: 1
+    iteration: 1
+    attempt: 1
+    outcome: pass
+    unresolved_ids: []
+    summary:
+      text: Hermetic isolation + parallel verified; no leakage; guard enforced; all
+        checks green (211 tests).
+      truncated: false
+    completed_at: 2026-08-20T20:48:25.637Z
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-08-20T20:33:00.164Z

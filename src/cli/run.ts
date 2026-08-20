@@ -9,8 +9,10 @@ import {
   filterByLevel,
 } from '../eval/spec-loader.js';
 import { OpenCodeRunner } from '../runner/opencode-runner.js';
+import { OpenCodeCliRunner } from '../runner/opencode-cli-runner.js';
 import { CliRunner } from '../runner/cli-runner.js';
 import type { AgentRunner } from '../runner/interface.js';
+import { prepareWorkspace, type IsolationMode } from '../runner/isolation.js';
 import { runAssertions } from '../assertions/engine.js';
 import { OpenCodeJudge } from '../assertions/judge.js';
 import type { Judge } from '../assertions/judge.js';
@@ -20,6 +22,7 @@ import { initDatabase } from '../storage/database.js';
 import { insertRun } from '../storage/runs.js';
 import { printRunResult } from '../reporter/terminal.js';
 import { generateJunit } from '../reporter/junit.js';
+import { mapWithConcurrency } from './parallel.js';
 import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
 import type {
   EvalSpec,
@@ -102,24 +105,27 @@ function buildRepeatResult(
   };
 }
 
-/** Run a single test case once against the runner. */
+/**
+ * Run a single test case once against the runner, in the given working
+ * directory (`cwd`, an isolated workspace when isolation is enabled).
+ */
 async function runTestCase(
   runner: AgentRunner,
   spec: EvalSpec,
   tc: TestCaseDef,
   runIndex: number,
-  projectDirOverride?: string,
+  cwd?: string,
   judge?: Judge,
 ): Promise<TestCaseResult> {
-  const projectCwd = resolveProjectDir(projectDirOverride, spec.runner?.cwd);
+  void runIndex;
   const runConfig: RunConfig = {
     model: spec.runner?.model,
-    cwd: projectCwd,
+    cwd,
     timeout: spec.runner?.timeout,
     agent: spec.agent,
     mode: spec.mode,
     skillPath: spec.mode === 'skill' && spec.skill
-      ? resolve(projectCwd ?? process.cwd(), '.opencode', 'skills', spec.skill, 'SKILL.md')
+      ? resolve(cwd ?? process.cwd(), '.opencode', 'skills', spec.skill, 'SKILL.md')
       : undefined,
   };
 
@@ -129,7 +135,7 @@ async function runTestCase(
     const output = await runner.invoke(tc.prompt, runConfig);
     const assertions = await runAssertions(output.output, output.trace, tc.assert, {
       judge,
-      cwd: projectCwd,
+      cwd,
     });
     const allPassed = assertions.every((a) => a.passed);
 
@@ -165,7 +171,8 @@ interface RunOptions {
   agent?: string;
   tag?: string;
   level?: string;
-  parallel?: boolean;
+  parallel?: string;
+  isolation?: string;
   ci?: boolean;
   junit?: string;
   threshold?: string;
@@ -183,7 +190,8 @@ export const runCommand = new Command('run')
   .option('--agent <name>', 'Filter specs by agent name')
   .option('--tag <tag>', 'Filter test cases by tag')
   .option('--level <level>', 'Filter specs by level (e2e, unit)')
-  .option('--parallel', 'Run test cases in parallel')
+  .option('--parallel <n>', 'Run up to N test-case executions concurrently (requires isolation)')
+  .option('--isolation <mode>', 'Per-run filesystem isolation: none | worktree | copy')
   .option('--ci', 'Enable CI mode (non-zero exit on failure)')
   .option('--junit <path>', 'Write JUnit XML report to path')
   .option('--threshold <pct>', 'Pass threshold percentage (0-100)')
@@ -231,61 +239,126 @@ export const runCommand = new Command('run')
       return;
     }
 
-    // Create runner
-    const runner: AgentRunner =
-      config.runner.type === 'cli'
-        ? new CliRunner()
-        : new OpenCodeRunner(config.runner.server);
+    // Isolation + parallelism (flags override config).
+    const isolation = (opts.isolation ?? config.runner.isolation ?? 'none') as IsolationMode;
+    if (!['none', 'worktree', 'copy'].includes(isolation)) {
+      console.error(`Invalid --isolation "${isolation}" (expected none|worktree|copy)`);
+      process.exitCode = 1;
+      return;
+    }
+    const parallel = opts.parallel ? parseInt(opts.parallel, 10) : (config.runner.parallel ?? 1);
+    if (!Number.isFinite(parallel) || parallel < 1) {
+      console.error(`Invalid --parallel "${String(opts.parallel)}" (expected a positive integer)`);
+      process.exitCode = 1;
+      return;
+    }
+    if (parallel > 1 && isolation === 'none') {
+      console.error(
+        'Parallel runs require isolation: pass --isolation worktree (or copy). ' +
+        'Concurrent runs sharing one directory would contaminate each other.',
+      );
+      process.exitCode = 1;
+      return;
+    }
 
-    // LLM-backed assertions (llm-judge, guideline-check, agents-md-check) use a
-    // judge driven by the OpenCode server. Only available with the opencode runner.
+    // Create runner. The opencode runner executes the agent IN the (isolated)
+    // workspace via `opencode run --dir`; the legacy fixed-cwd server runner is
+    // available with runner.exec: 'server'.
+    let runner: AgentRunner;
+    if (config.runner.type === 'cli') {
+      runner = new CliRunner();
+    } else if (config.runner.exec === 'server') {
+      runner = new OpenCodeRunner(config.runner.server);
+    } else {
+      runner = new OpenCodeCliRunner({
+        server: config.runner.server,
+        executable: process.env['AGENT_EVAL_OPENCODE_BIN'],
+      });
+    }
+
+    // LLM-backed assertions use a judge driven by the OpenCode server.
     const judge: Judge | undefined =
       config.runner.type === 'opencode'
         ? new OpenCodeJudge(config.runner.server)
         : undefined;
 
-    // Get git info from the project under test (so the branch/commit reflect the
-    // project's changes), falling back to the current directory when unscoped.
+    // Git info from the project under test (branch/commit reflect its changes).
     const git = await getGitInfo(runProjectPath ?? process.cwd());
 
-    // Init storage (AGENT_EVAL_DB env overrides config, so dashboard-driven
-    // runs write to the exact DB the dashboard reads)
+    // Init storage (AGENT_EVAL_DB env overrides config).
     const db = initDatabase(process.env['AGENT_EVAL_DB'] ?? config.storage);
 
-    const allResults: RunResult[] = [];
+    // Per-spec project dir (base for isolation) + repeat/threshold helpers.
+    const specProjectCwd = specs.map((s) => resolveProjectDir(projectDirOverride, s.runner?.cwd));
+    const repeatCountFor = (spec: EvalSpec, tc: TestCaseDef): number =>
+      opts.repeats ? parseInt(opts.repeats, 10) : (tc.repeats ?? spec.repeats ?? 1);
+    const thresholdFor = (spec: EvalSpec, tc: TestCaseDef): number =>
+      opts.threshold ? parseInt(opts.threshold, 10) / 100 : (tc.pass_threshold ?? spec.pass_threshold ?? 1.0);
 
+    // Flatten to individual executions (spec-major, tc-major, repeat-minor).
+    interface ExecKey { specIndex: number; tcIndex: number; repeatIndex: number }
+    const executions: ExecKey[] = [];
+    specs.forEach((spec, specIndex) => {
+      spec.test_cases.forEach((tc, tcIndex) => {
+        const rc = repeatCountFor(spec, tc);
+        for (let r = 0; r < rc; r++) executions.push({ specIndex, tcIndex, repeatIndex: r });
+      });
+    });
+
+    // Each execution runs in its own isolated workspace (so parallel runs and
+    // repeats never contaminate each other or the project on disk).
+    let setupError: string | null = null;
+    const flat = await mapWithConcurrency(executions, parallel, async (ex) => {
+      const spec = specs[ex.specIndex]!;
+      const tc = spec.test_cases[ex.tcIndex]!;
+      const projectCwd = specProjectCwd[ex.specIndex];
+      let dir: string | undefined = projectCwd;
+      let cleanup: () => void = () => {};
+      if (isolation !== 'none') {
+        if (!projectCwd) {
+          throw new Error('Isolation requires a project directory (set --project-dir or runner.cwd).');
+        }
+        const ws = prepareWorkspace(projectCwd, isolation);
+        dir = ws.dir;
+        cleanup = ws.cleanup;
+      }
+      try {
+        return await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge);
+      } finally {
+        cleanup();
+      }
+    }).catch((err: unknown) => {
+      setupError = err instanceof Error ? err.message : String(err);
+      return [] as TestCaseResult[];
+    });
+
+    if (setupError) {
+      console.error(setupError);
+      process.exitCode = 1;
+      db.close();
+      return;
+    }
+
+    // Regroup flat results by spec → build a RunResult per spec.
+    const allResults: RunResult[] = [];
+    let cursor = 0;
     for (const spec of specs) {
       const allTestCaseResults: TestCaseResult[] = [];
       const repeatResults: RepeatResult[] = [];
 
       for (const tc of spec.test_cases) {
-        const repeatCount = opts.repeats
-          ? parseInt(opts.repeats, 10)
-          : (tc.repeats ?? spec.repeats ?? 1);
-
-        const threshold = opts.threshold
-          ? parseInt(opts.threshold, 10) / 100
-          : (tc.pass_threshold ?? spec.pass_threshold ?? 1.0);
-
-        const runs: TestCaseResult[] = [];
-
-        for (let i = 0; i < repeatCount; i++) {
-          const result = await runTestCase(runner, spec, tc, i, projectDirOverride, judge);
-          runs.push(result);
+        const rc = repeatCountFor(spec, tc);
+        const runs = flat.slice(cursor, cursor + rc);
+        cursor += rc;
+        if (rc > 1) {
+          repeatResults.push(buildRepeatResult(tc.id, runs, thresholdFor(spec, tc)));
         }
-
-        if (repeatCount > 1) {
-          const rr = buildRepeatResult(tc.id, runs, threshold);
-          repeatResults.push(rr);
-        }
-
-        // Add all individual runs to the result set
         allTestCaseResults.push(...runs);
       }
 
       const metrics = aggregateMetrics(allTestCaseResults);
-      const allPassed = allTestCaseResults.every((tc) => tc.status === 'pass');
-      const anyError = allTestCaseResults.some((tc) => tc.status === 'error');
+      const allPassed = allTestCaseResults.every((t) => t.status === 'pass');
+      const anyError = allTestCaseResults.some((t) => t.status === 'error');
 
       const runResult: RunResult = {
         runId: randomUUID(),
@@ -300,12 +373,9 @@ export const runCommand = new Command('run')
         totalDuration: metrics.totalDuration,
         status: anyError ? 'error' : allPassed ? 'pass' : 'fail',
         testCases: allTestCaseResults,
-        meta: repeatResults.length > 0
-          ? { repeatResults }
-          : undefined,
+        meta: repeatResults.length > 0 ? { repeatResults } : undefined,
       };
 
-      // Store in database
       try {
         insertRun(db, runResult);
       } catch (storageErr) {
@@ -314,17 +384,14 @@ export const runCommand = new Command('run')
 
       allResults.push(runResult);
 
-      // Output
       if (opts.json) {
         console.log(JSON.stringify(runResult, null, 2));
       } else {
         printRunResult(runResult);
-
-        // Print repeat summaries if any
         for (const rr of repeatResults) {
           console.log(
             `  ↻ ${rr.caseId}: ${rr.passCount}/${rr.repeats} passed ` +
-            `(${(rr.passRate * 100).toFixed(0)}%) → ${rr.status}`
+            `(${(rr.passRate * 100).toFixed(0)}%) → ${rr.status}`,
           );
         }
       }

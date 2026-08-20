@@ -16,7 +16,7 @@ agent-eval dashboard           # launch results dashboard
 
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
-| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--parallel`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
 | `history` | List previous eval runs | `--agent`, `--limit <n>` |
 | `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
 | `init` | Initialize project structure | `--from-opencode` |
@@ -67,6 +67,18 @@ metrics:
 - **`standalone`** — the agent runs as a top-level process (default).
 - **`subagent`** — the agent runs as a delegated subagent.
 - **`skill`** — evaluates a skill directly; `agent` field is optional.
+
+## Isolation & Parallelism
+
+Agents that create or edit code can otherwise leak side effects into the project under test — or into a subsequent run (including `repeats`/Pass^k) — producing misleading, non-reproducible results. Each test-case execution can run in its own isolated workspace:
+
+- `--isolation none` (default) — run in the project directory in place.
+- `--isolation worktree` — a detached `git worktree` at HEAD (fast; requires a git project).
+- `--isolation copy` — a filesystem copy excluding `.git`/`node_modules` (works for any project, incl. sub-directories).
+
+`--parallel <n>` runs up to N test-case executions concurrently; each gets its own isolated workspace, so parallel runs never contaminate each other. Because concurrent runs sharing one directory are unsafe, `--parallel > 1` requires `--isolation worktree|copy`.
+
+Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode run --dir` (attaching to a running `opencode serve` when `runner.server` is set). Config equivalents: `runner.isolation`, `runner.parallel`. The legacy fixed-cwd server runner remains available with `runner.exec: server`.
 
 ## Statistical Evaluation
 

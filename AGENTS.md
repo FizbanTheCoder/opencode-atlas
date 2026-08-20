@@ -54,6 +54,12 @@ Non-obvious notes:
 - `test_cases` stores the `prompt` (input preview) plus `manual_status` (`pass`/`fail`/null), `manual_note`, `reviewed_at` (migrated on open). The run detail page shows the input and per-test-case **Mark pass / Mark fail / Clear override** controls.
 - Overrides are saved via the writable `POST /api/review` (`{ testCaseId, status, note }`), which calls `reviewTestCase` → `recomputeRunStatus`: `runs.status` is rewritten from the EFFECTIVE statuses (`manual_status ?? status`), so Overview/Runs/Trends/pass-rate reflect overrides while the automated per-test status is preserved. `computeRunStatus` mirrors the runner (error > all-pass > fail).
 
+### Isolation & parallel runs
+
+- Each test-case execution can run in an isolated workspace so an agent that writes/edits code cannot leak into the project, the agent-eval repo, or another run (incl. `repeats`). `src/runner/isolation.ts` `prepareWorkspace(dir, mode)`: `none` (in place), `worktree` (detached `git worktree` at HEAD; requires git), `copy` (fs copy excluding `.git`/`node_modules`). Flags `--isolation`, config `runner.isolation`.
+- `--parallel <n>` / `runner.parallel`: `src/cli/parallel.ts` `mapWithConcurrency` runs test-case executions concurrently, each with its own workspace. `--parallel > 1` requires isolation != none (guarded).
+- The opencode agent now runs IN the workspace via `opencode run --dir` (`src/runner/opencode-cli-runner.ts` `OpenCodeCliRunner`, attaching to `runner.server` when set) — this fixes the old bug where the shared server always ran in its own cwd. `parseRunEvents` parses the `--format json` JSONL stream (text/tokens/cost + tool trace via `parseOpenCodeTrace`). Set `AGENT_EVAL_OPENCODE_BIN` to inject a stub `opencode` for tests. The legacy fixed-cwd server runner stays available with `runner.exec: 'server'`.
+
 ### LLM-backed assertions
 
 - `llm-judge`, `guideline-check`, and `agents-md-check` call a real model through the OpenCode server (`src/assertions/judge.ts` → `OpenCodeJudge`). They are NOT stubs anymore: without an OpenCode judge (e.g. `runner.type: cli`) they fail with a clear message rather than auto-passing. `run.ts` builds the judge for the `opencode` runner and threads it (plus the project `cwd`, used to resolve relative `source` paths) through `runAssertions(..., { judge, cwd })`.

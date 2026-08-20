@@ -1,0 +1,20 @@
+agent: writer
+description: "Writer agent creates a file on disk (used to demonstrate isolation)"
+level: e2e
+mode: standalone
+
+runner:
+  timeout: 90
+
+test_cases:
+  - id: tc001_write_file
+    description: "Creates output.txt then confirms"
+    prompt: "Create a file named output.txt in the current directory containing the single word ISOLATED, using your tools. Then reply with a one sentence confirmation ending in DONE."
+    assert:
+      - type: contains
+        value: "DONE"
+    tags: [smoke, isolation]
+
+metrics:
+  token_budget: 20000
+  time_budget: 30

@@ -171,6 +171,12 @@ export interface Config {
     server?: string;
     timeout?: number;
     cwd?: string;
+    /** Per-run filesystem isolation: none | worktree | copy. */
+    isolation?: 'none' | 'worktree' | 'copy';
+    /** Max concurrent test-case executions (1 = sequential). */
+    parallel?: number;
+    /** OpenCode execution path: 'cli' (opencode run --dir, default) or 'server' (legacy fixed-cwd). */
+    exec?: 'cli' | 'server';
   };
   dashboard: {
     port: number;
