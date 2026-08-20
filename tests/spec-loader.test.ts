@@ -143,6 +143,49 @@ test_cases:
       expect(() => loadEvalSpec(filepath)).toThrow();
     });
 
+    it('throws on mode: skill without skill field', () => {
+      const yaml = `
+mode: skill
+description: "Missing skill"
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: contains
+        value: "hi"
+`;
+      const filepath = join(tmpDir, 'skill-no-name.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      expect(() => loadEvalSpec(filepath)).toThrow();
+    });
+
+    it('accepts skill with repeats and pass_threshold', () => {
+      const yaml = `
+skill: code-review
+mode: skill
+repeats: 3
+pass_threshold: 0.8
+description: "Skill eval with repeats"
+test_cases:
+  - id: tc_rep_01
+    prompt: "Review code"
+    assert:
+      - type: contains
+        value: "review"
+`;
+      const filepath = join(tmpDir, 'skill-repeats.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+
+      expect(spec.skill).toBe('code-review');
+      expect(spec.mode).toBe('skill');
+      expect(spec.repeats).toBe(3);
+      expect(spec.pass_threshold).toBe(0.8);
+      expect(spec.agent).toBeUndefined();
+    });
+
     it('throws on empty test_cases', () => {
       const yaml = `
 agent: test-agent

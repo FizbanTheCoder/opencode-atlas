@@ -64,6 +64,8 @@ const EvalSpecSchema = z
     description: z.string().optional(),
     level: z.enum(['e2e', 'unit']).optional(),
     mode: z.enum(['standalone', 'subagent', 'skill']).optional(),
+    repeats: z.number().optional(),
+    pass_threshold: z.number().optional(),
     runner: RunnerDefSchema.optional(),
     test_cases: z.array(TestCaseDefSchema).min(1),
     metrics: MetricsDefSchema.optional(),
@@ -71,6 +73,10 @@ const EvalSpecSchema = z
   .refine(
     (spec) => spec.mode === 'skill' || spec.agent != null,
     { message: 'agent is required when mode is not "skill"' },
+  )
+  .refine(
+    (spec) => spec.mode !== 'skill' || spec.skill != null,
+    { message: 'skill is required when mode is "skill"' },
   );
 
 /**

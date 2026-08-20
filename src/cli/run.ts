@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { loadConfig } from '../config.js';
 import {
@@ -111,7 +112,9 @@ async function runTestCase(
     timeout: spec.runner?.timeout,
     agent: spec.agent,
     mode: spec.mode,
-    skillPath: spec.skill,
+    skillPath: spec.mode === 'skill' && spec.skill
+      ? resolve(spec.runner?.cwd ?? process.cwd(), '.opencode', 'skills', spec.skill, 'SKILL.md')
+      : undefined,
   };
 
   const id = `${tc.id}_r${runIndex}`;
