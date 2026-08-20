@@ -1,18 +1,26 @@
-import { type NextRequest, NextResponse } from 'next/server';
-import { initDatabase } from '../../../../storage/database.js';
-import { listRuns } from '../../../../storage/runs.js';
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+import Database from 'better-sqlite3';
 
-const DB_PATH = process.env['AGENT_EVAL_DB'] ?? '.agent-eval/results.db';
+const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
 
 export function GET(request: NextRequest) {
-  try {
-    const { searchParams } = request.nextUrl;
-    const agent = searchParams.get('agent') ?? undefined;
-    const limitParam = searchParams.get('limit');
-    const limit = limitParam ? parseInt(limitParam, 10) : undefined;
+  const agent = request.nextUrl.searchParams.get('agent');
+  const limit = Number(request.nextUrl.searchParams.get('limit')) || 50;
 
-    const db = initDatabase(DB_PATH);
-    const runs = listRuns(db, { agent, limit });
+  try {
+    const db = new Database(DB_PATH, { readonly: true });
+    let sql = 'SELECT * FROM runs';
+    const params: unknown[] = [];
+
+    if (agent) {
+      sql += ' WHERE agent = ?';
+      params.push(agent);
+    }
+    sql += ' ORDER BY started_at DESC LIMIT ?';
+    params.push(limit);
+
+    const runs = db.prepare(sql).all(...params);
     db.close();
     return NextResponse.json(runs);
   } catch (error) {

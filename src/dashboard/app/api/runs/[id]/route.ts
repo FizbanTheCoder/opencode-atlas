@@ -1,24 +1,26 @@
 import { NextResponse } from 'next/server';
-import { initDatabase } from '../../../../../storage/database.js';
-import { getRun } from '../../../../../storage/runs.js';
+import Database from 'better-sqlite3';
 
-const DB_PATH = process.env['AGENT_EVAL_DB'] ?? '.agent-eval/results.db';
+const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
 
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export function GET(_req: Request, { params }: { params: { id: string } }) {
   try {
-    const { id } = await params;
-    const db = initDatabase(DB_PATH);
-    const run = getRun(db, id);
-    db.close();
-
+    const db = new Database(DB_PATH, { readonly: true });
+    const run = db.prepare('SELECT * FROM runs WHERE id = ?').get(params.id) as Record<string, unknown> | undefined;
     if (!run) {
+      db.close();
       return NextResponse.json({ error: 'Run not found' }, { status: 404 });
     }
 
-    return NextResponse.json(run);
+    const testCases = db.prepare('SELECT * FROM test_cases WHERE run_id = ? ORDER BY case_id').all(params.id) as Array<Record<string, unknown>>;
+
+    for (const tc of testCases) {
+      (tc as any).assertions = db.prepare('SELECT * FROM assertions WHERE test_case_id = ?').all(tc['id'] as string);
+      (tc as any).trace = tc['trace'] ? JSON.parse(tc['trace'] as string) : [];
+    }
+
+    db.close();
+    return NextResponse.json({ ...run, testCases });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });
