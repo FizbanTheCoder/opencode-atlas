@@ -1,0 +1,147 @@
+schema: comet.native.v4
+name: fix-trace-token-display
+language: en
+phase: archive
+status: done
+state_version: 7
+brief: brief.md
+spec_changes: []
+workspace:
+  isolation: current
+  change_branch: cursor/fix-trace-token-display-3339
+  target_branch: cursor/fix-trace-token-display-3339
+  finish: null
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 1
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A1
+    source: brief.md
+    text: "A1: In the run detail trace list, an entry whose `tokens` is `{ input:
+      1000, output: 234 }` shows `1,234 tok` (summed input+output), not `[object
+      Object] tok`."
+    result: passed
+    reason:
+      text: traceTokenCount sums {input,output} (1000+234=1234) and renders '1,234
+        tok' via toLocaleString(); guard traceTokenCount(t.tokens)!=null
+        prevents object coercion to [object Object].
+      truncated: false
+  - id: A2
+    source: brief.md
+    text: "A2: An entry whose `tokens` is a plain number (e.g. `50`) still shows `50
+      tok`."
+    result: passed
+    reason:
+      text: typeof number branch returns the value unchanged (50 -> '50 tok').
+      truncated: false
+  - id: A3
+    source: brief.md
+    text: "A3: An entry with no `tokens` renders no token span (unchanged behavior)."
+    result: passed
+    reason:
+      text: returns null when tokens==null; the span renders only when !=null, so
+        missing tokens show no span.
+      truncated: false
+  - id: A4
+    source: brief.md
+    text: "A4: `npm run build`, `npm run lint`, `npm test`, and `src/dashboard` `tsc
+      --noEmit` all pass."
+    result: passed
+    reason:
+      text: npm run build, npm run lint, npm test (188 passed), and src/dashboard npx
+        tsc --noEmit all exit 0.
+      truncated: false
+builder_handoff:
+  candidate_id: d319fb07-f5dc-4828-b52a-84aa795e8297
+  identity_provider: skill-coordinated
+  builder_execution_ref: skill-coordinated:builder:991cab54-5a38-4e33-813b-662c6d27f645
+  iteration: 1
+  summary:
+    text: "Fixed run-detail trace token rendering: TraceEntry.tokens is a TokenUsage
+      object {input,output}; the page typed it as number and called
+      toLocaleString(), yielding [object Object]. Widened the type and added
+      traceTokenCount() to sum input+output (or pass through a number),
+      rendering e.g. '1,234 tok'. No runner/DB changes."
+    truncated: false
+  addressed_acceptance_ids:
+    - A1
+    - A2
+    - A3
+    - A4
+  checks:
+    - name:
+        text: npm run build
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: npm run lint
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: dashboard tsc --noEmit
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: npm test
+        truncated: false
+      result: passed
+      note:
+        text: 188 passed
+        truncated: false
+  checks_truncated: false
+  known_limits: []
+  known_limits_truncated: false
+  submitted_at: 2026-08-20T20:04:34.511Z
+blockers: []
+verification:
+  candidate_id: d319fb07-f5dc-4828-b52a-84aa795e8297
+  identity_provider: skill-coordinated
+  verifier_execution_ref: skill-coordinated:verifier:27e2ef39-d4cc-4e32-8e32-f9a8f68c46a9
+  iteration: 1
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  summary:
+    text: All four acceptance items pass; traceTokenCount handles object/number/null
+      shapes and all checks are green.
+    truncated: false
+  risks: []
+  risks_truncated: false
+  completed_at: 2026-08-20T20:07:14.733Z
+history:
+  - goal_cycle: 1
+    iteration: 1
+    attempt: 1
+    outcome: pass
+    unresolved_ids: []
+    summary:
+      text: All four acceptance items pass; traceTokenCount handles object/number/null
+        shapes and all checks are green.
+      truncated: false
+    completed_at: 2026-08-20T20:07:14.733Z
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-08-20T20:01:01.238Z

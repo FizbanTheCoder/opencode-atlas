@@ -19,7 +19,15 @@ interface TraceEntry {
   type: string;
   name: string;
   duration?: number;
-  tokens?: number;
+  // Persisted as a TokenUsage object { input, output }; older traces may use a plain number.
+  tokens?: number | { input: number; output: number };
+}
+
+/** Total token count for a trace entry, handling both object and legacy numeric shapes. */
+function traceTokenCount(tokens: TraceEntry['tokens']): number | null {
+  if (tokens == null) return null;
+  if (typeof tokens === 'number') return tokens;
+  return (tokens.input ?? 0) + (tokens.output ?? 0);
 }
 
 interface TestCase {
@@ -495,8 +503,8 @@ function TestCaseRow({
                       {t.duration != null && (
                         <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{formatDurationMs(t.duration)}</span>
                       )}
-                      {t.tokens != null && (
-                        <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{t.tokens.toLocaleString()} tok</span>
+                      {traceTokenCount(t.tokens) != null && (
+                        <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{traceTokenCount(t.tokens)!.toLocaleString()} tok</span>
                       )}
                     </div>
                   ))}
