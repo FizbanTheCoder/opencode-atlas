@@ -7,19 +7,20 @@ import { initDatabase } from '../../src/storage/database.js';
 import { insertRun, getRun, listRuns } from '../../src/storage/runs.js';
 import type { RunResult } from '../../src/types.js';
 
-function makeRun(overrides: Partial<RunResult> = {}): RunResult {
+function makeRun(overrides: Partial<RunResult> & { branch?: string } = {}): RunResult {
+  const { branch, ...rest } = overrides;
   return {
-    runId: overrides.runId ?? crypto.randomUUID(),
+    runId: rest.runId ?? crypto.randomUUID(),
     evalSpec: 'spec',
-    agent: overrides.agent ?? 'agentA',
+    agent: rest.agent ?? 'agentA',
     timestamp: new Date(),
-    project: overrides.project,
-    projectPath: overrides.projectPath,
-    git: null,
+    project: rest.project,
+    projectPath: rest.projectPath,
+    git: branch ? { branch, commit: 'a'.repeat(40), dirty: false } : (rest.git ?? null),
     totalTokens: { input: 1, output: 1 },
     totalCost: 0,
     totalDuration: 100,
-    status: overrides.status ?? 'pass',
+    status: rest.status ?? 'pass',
     testCases: [],
   };
 }
@@ -65,6 +66,24 @@ describe('project-scoped storage', () => {
     expect(listRuns(db, { project: '/p/a' })).toHaveLength(2);
     expect(listRuns(db, { project: '/p/b' })).toHaveLength(1);
     expect(listRuns(db)).toHaveLength(4);
+  });
+
+  it('filters runs by git branch and combines with project scope', () => {
+    insertRun(db, makeRun({ project: 'A', projectPath: '/p/a', branch: 'main' }));
+    insertRun(db, makeRun({ project: 'A', projectPath: '/p/a', branch: 'feature-x' }));
+    insertRun(db, makeRun({ project: 'B', projectPath: '/p/b', branch: 'feature-x' }));
+    insertRun(db, makeRun()); // no branch, no project
+
+    expect(listRuns(db, { branch: 'feature-x' })).toHaveLength(2);
+    expect(listRuns(db, { branch: 'main' })).toHaveLength(1);
+    expect(listRuns(db, { project: '/p/a', branch: 'feature-x' })).toHaveLength(1);
+    expect(listRuns(db, { branch: 'none' })).toHaveLength(1);
+  });
+
+  it('exposes git_branch on flat run rows', () => {
+    insertRun(db, makeRun({ branch: 'release-1' }));
+    const [row] = listRuns(db);
+    expect(row?.git_branch).toBe('release-1');
   });
 
   it('filters unassigned runs with the "unassigned" sentinel', () => {

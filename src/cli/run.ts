@@ -229,8 +229,9 @@ export const runCommand = new Command('run')
         ? new CliRunner()
         : new OpenCodeRunner(config.runner.server);
 
-    // Get git info
-    const git = await getGitInfo();
+    // Get git info from the project under test (so the branch/commit reflect the
+    // project's changes), falling back to the current directory when unscoped.
+    const git = await getGitInfo(runProjectPath ?? process.cwd());
 
     // Init storage (AGENT_EVAL_DB env overrides config, so dashboard-driven
     // runs write to the exact DB the dashboard reads)

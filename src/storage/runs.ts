@@ -9,6 +9,7 @@ export interface RunRow {
   timestamp: string;
   project: string | null;
   project_path: string | null;
+  git_branch: string | null;
   status: 'pass' | 'fail' | 'error';
   total_input_tokens: number;
   total_output_tokens: number;
@@ -25,6 +26,11 @@ export interface ListRunsOptions {
    * the literal `'unassigned'` filters to runs with no project attribution.
    */
   project?: string;
+  /**
+   * Scope by git branch. A branch name filters to that branch; the literal
+   * `'none'` filters to runs with no branch recorded (git_branch IS NULL).
+   */
+  branch?: string;
   limit?: number;
   offset?: number;
 }
@@ -195,6 +201,12 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
     conditions.push('project_path = @project');
     params['project'] = opts.project;
   }
+  if (opts?.branch === 'none') {
+    conditions.push('git_branch IS NULL');
+  } else if (opts?.branch) {
+    conditions.push('git_branch = @branch');
+    params['branch'] = opts.branch;
+  }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const limit = opts?.limit ? `LIMIT @limit` : '';
@@ -203,7 +215,7 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
   if (opts?.limit) params['limit'] = opts.limit;
   if (opts?.offset) params['offset'] = opts.offset;
 
-  const sql = `SELECT run_id, eval_spec, agent, timestamp, project, project_path, status,
+  const sql = `SELECT run_id, eval_spec, agent, timestamp, project, project_path, git_branch, status,
     total_input_tokens, total_output_tokens, total_cost, total_duration
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 
