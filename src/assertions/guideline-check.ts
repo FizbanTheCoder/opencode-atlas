@@ -1,10 +1,22 @@
 import { readFileSync } from 'node:fs';
+import { resolve, isAbsolute } from 'node:path';
 import type {
   AssertionResult,
   TraceEntry,
   GuidelineCheckResult,
-  ComplianceReport,
 } from '../types.js';
+import { extractJson, type Judge } from './judge.js';
+
+export interface GuidelineOptions {
+  /** Optional heading names to restrict checking to. */
+  sections?: string[];
+  /** Optional per-assertion model override. */
+  model?: string;
+  /** The judge used to call the model. When absent, the assertion fails clearly. */
+  judge?: Judge;
+  /** Base directory to resolve a relative `source` path against. */
+  cwd?: string;
+}
 
 /**
  * Load a markdown guidelines file and optionally extract only named sections.
@@ -104,28 +116,31 @@ Respond with ONLY a JSON object matching this schema:
 }`;
 }
 
+/** Resolve a source path against an optional base cwd. */
+function resolveSource(source: string, cwd?: string): string {
+  return isAbsolute(source) ? source : resolve(cwd ?? process.cwd(), source);
+}
+
 /**
- * Assert that agent output complies with guidelines from a file.
- *
- * Falls back to an auto-pass with a warning when the LLM SDK is unavailable.
+ * Assert that agent output complies with guidelines from a file, judged by an
+ * LLM. Fails clearly when no judge is configured. Passes when the judge reports
+ * the output as compliant.
  *
  * @param output - The agent output text.
  * @param trace - Execution trace entries.
- * @param source - Path to the guidelines markdown file.
- * @param sections - Optional heading names to restrict checking to.
- * @param _model - Optional model override (unused in stub).
- * @returns Assertion result.
+ * @param source - Path to the guidelines markdown file (relative to `opts.cwd`).
+ * @param opts - Sections, model override, judge, and base cwd.
  */
 export async function assertGuidelineCheck(
   output: string,
   trace: TraceEntry[],
   source: string,
-  sections?: string[],
-  _model?: string,
+  opts: GuidelineOptions = {},
 ): Promise<AssertionResult> {
+  const { sections, model, judge, cwd } = opts;
   let guidelines: string;
   try {
-    guidelines = loadGuidelines(source, sections);
+    guidelines = loadGuidelines(resolveSource(source, cwd), sections);
   } catch (err) {
     return {
       type: 'guideline-check',
@@ -148,41 +163,86 @@ export async function assertGuidelineCheck(
     };
   }
 
-  // Build prompt for future LLM integration
-  void buildEvalPrompt(guidelines, output, trace);
+  if (!judge) {
+    return {
+      type: 'guideline-check',
+      expected: source,
+      actual: undefined,
+      passed: false,
+      message: 'guideline-check requires an OpenCode judge (set runner.type: opencode and start `opencode serve`)',
+    };
+  }
 
-  // Stub: auto-pass until LLM SDK wired
+  return evaluateWithJudge('guideline-check', source, guidelines, output, trace, judge, model);
+}
+
+/** Shared judge call + parsing for guideline / AGENTS.md checks. */
+async function evaluateWithJudge(
+  type: 'guideline-check' | 'agents-md-check',
+  expected: string,
+  guidelines: string,
+  output: string,
+  trace: TraceEntry[],
+  judge: Judge,
+  model?: string,
+): Promise<AssertionResult> {
+  let raw: string;
+  try {
+    raw = await judge.evaluate(buildEvalPrompt(guidelines, output, trace), { model });
+  } catch (err) {
+    return {
+      type,
+      expected,
+      actual: undefined,
+      passed: false,
+      message: `${type} call failed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  const parsed = extractJson(raw) as GuidelineCheckResult | null;
+  if (!parsed || typeof parsed.compliant !== 'boolean') {
+    return {
+      type,
+      expected,
+      actual: raw.slice(0, 300),
+      passed: false,
+      message: `${type} could not parse a JSON verdict from the model response`,
+    };
+  }
+
+  const violations = Array.isArray(parsed.violations) ? parsed.violations : [];
   return {
-    type: 'guideline-check',
-    expected: source,
-    actual: undefined,
-    passed: true,
-    message: 'Guideline check not yet wired to LLM — auto-pass',
+    type,
+    expected,
+    actual: JSON.stringify(parsed),
+    passed: parsed.compliant,
+    message: parsed.compliant
+      ? undefined
+      : `${type} found ${violations.length} violation(s)` +
+        (violations[0] ? `: ${violations[0].guideline} — ${violations[0].finding}` : ''),
   };
 }
 
 /**
- * Assert agent output complies with AGENTS.md conventions.
+ * Assert agent output complies with AGENTS.md conventions, judged by an LLM.
  *
- * Same mechanics as guideline-check but typed as a ComplianceReport result.
+ * Same mechanics as guideline-check, scoped to an AGENTS.md file.
  *
  * @param output - The agent output text.
  * @param trace - Execution trace entries.
- * @param agentsMdPath - Path to AGENTS.md.
- * @param sections - Optional heading names to restrict checking to.
- * @param _model - Optional model override (unused in stub).
- * @returns Assertion result with ComplianceReport info in the message.
+ * @param agentsMdPath - Path to AGENTS.md (relative to `opts.cwd`).
+ * @param opts - Sections, model override, judge, and base cwd.
  */
 export async function assertAgentsMdCheck(
   output: string,
   trace: TraceEntry[],
   agentsMdPath: string,
-  sections?: string[],
-  _model?: string,
+  opts: GuidelineOptions = {},
 ): Promise<AssertionResult> {
+  const { sections, model, judge, cwd } = opts;
   let guidelines: string;
   try {
-    guidelines = loadGuidelines(agentsMdPath, sections);
+    guidelines = loadGuidelines(resolveSource(agentsMdPath, cwd), sections);
   } catch (err) {
     return {
       type: 'agents-md-check',
@@ -205,21 +265,15 @@ export async function assertAgentsMdCheck(
     };
   }
 
-  void buildEvalPrompt(guidelines, output, trace);
+  if (!judge) {
+    return {
+      type: 'agents-md-check',
+      expected: agentsMdPath,
+      actual: undefined,
+      passed: false,
+      message: 'agents-md-check requires an OpenCode judge (set runner.type: opencode and start `opencode serve`)',
+    };
+  }
 
-  // Stub ComplianceReport — auto-pass until LLM wired
-  const report: ComplianceReport = {
-    compliant: true,
-    invariantsChecked: 0,
-    invariantsPassed: 0,
-    violations: [],
-  };
-
-  return {
-    type: 'agents-md-check',
-    expected: agentsMdPath,
-    actual: JSON.stringify(report),
-    passed: true,
-    message: 'AGENTS.md compliance check not yet wired to LLM — auto-pass',
-  };
+  return evaluateWithJudge('agents-md-check', agentsMdPath, guidelines, output, trace, judge, model);
 }

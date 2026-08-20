@@ -8,7 +8,13 @@ import {
   assertGuidelineCheck,
   assertAgentsMdCheck,
 } from '../../src/assertions/guideline-check.js';
+import type { Judge } from '../../src/assertions/judge.js';
 import type { TraceEntry } from '../../src/types.js';
+
+/** A deterministic judge that always returns the same canned response. */
+function fakeJudge(response: string): Judge {
+  return { evaluate: async () => response };
+}
 
 const TMP_DIR = join(tmpdir(), 'agent-eval-guideline-test');
 
@@ -127,15 +133,53 @@ describe('buildEvalPrompt', () => {
 });
 
 describe('assertGuidelineCheck', () => {
-  it('auto-passes with warning (stub mode)', async () => {
+  it('fails clearly when no judge is configured', async () => {
     const result = await assertGuidelineCheck(
       'agent output',
       sampleTrace,
       join(TMP_DIR, 'guidelines.md'),
     );
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
     expect(result.type).toBe('guideline-check');
-    expect(result.message).toContain('auto-pass');
+    expect(result.message).toContain('requires an OpenCode judge');
+  });
+
+  it('passes when the judge reports compliance', async () => {
+    const result = await assertGuidelineCheck(
+      'agent output',
+      sampleTrace,
+      join(TMP_DIR, 'guidelines.md'),
+      { judge: fakeJudge('{"compliant": true, "score": 1, "violations": [], "passed_guidelines": 3, "total_guidelines": 3}') },
+    );
+    expect(result.passed).toBe(true);
+    expect(JSON.parse(result.actual!).compliant).toBe(true);
+  });
+
+  it('fails and surfaces violations when the judge reports non-compliance', async () => {
+    const result = await assertGuidelineCheck(
+      'agent output',
+      sampleTrace,
+      join(TMP_DIR, 'guidelines.md'),
+      {
+        judge: fakeJudge(
+          '{"compliant": false, "score": 0.2, "violations": [{"guideline": "Testing", "finding": "no tests", "severity": "high"}], "passed_guidelines": 2, "total_guidelines": 3}',
+        ),
+      },
+    );
+    expect(result.passed).toBe(false);
+    expect(result.message).toContain('Testing');
+    expect(result.message).toContain('no tests');
+  });
+
+  it('fails when the judge response is not valid JSON', async () => {
+    const result = await assertGuidelineCheck(
+      'agent output',
+      sampleTrace,
+      join(TMP_DIR, 'guidelines.md'),
+      { judge: fakeJudge('the output looks fine to me') },
+    );
+    expect(result.passed).toBe(false);
+    expect(result.message).toContain('could not parse');
   });
 
   it('fails when source file does not exist', async () => {
@@ -143,6 +187,7 @@ describe('assertGuidelineCheck', () => {
       'output',
       sampleTrace,
       join(TMP_DIR, 'nonexistent.md'),
+      { judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('Failed to load guidelines');
@@ -153,6 +198,7 @@ describe('assertGuidelineCheck', () => {
       'output',
       sampleTrace,
       join(TMP_DIR, 'empty.md'),
+      { judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('empty');
@@ -163,7 +209,7 @@ describe('assertGuidelineCheck', () => {
       'output',
       sampleTrace,
       join(TMP_DIR, 'guidelines.md'),
-      ['Nonexistent Section'],
+      { sections: ['Nonexistent Section'], judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('No matching sections');
@@ -171,18 +217,26 @@ describe('assertGuidelineCheck', () => {
 });
 
 describe('assertAgentsMdCheck', () => {
-  it('auto-passes with ComplianceReport in actual (stub mode)', async () => {
+  it('fails clearly when no judge is configured', async () => {
     const result = await assertAgentsMdCheck(
       'agent output',
       sampleTrace,
       join(TMP_DIR, 'AGENTS.md'),
     );
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
     expect(result.type).toBe('agents-md-check');
-    expect(result.message).toContain('auto-pass');
-    const report = JSON.parse(result.actual!);
-    expect(report.compliant).toBe(true);
-    expect(report.violations).toEqual([]);
+    expect(result.message).toContain('requires an OpenCode judge');
+  });
+
+  it('passes when the judge reports compliance', async () => {
+    const result = await assertAgentsMdCheck(
+      'agent output',
+      sampleTrace,
+      join(TMP_DIR, 'AGENTS.md'),
+      { judge: fakeJudge('{"compliant": true, "score": 1, "violations": []}') },
+    );
+    expect(result.passed).toBe(true);
+    expect(JSON.parse(result.actual!).compliant).toBe(true);
   });
 
   it('fails when AGENTS.md does not exist', async () => {
@@ -190,6 +244,7 @@ describe('assertAgentsMdCheck', () => {
       'output',
       sampleTrace,
       join(TMP_DIR, 'missing-AGENTS.md'),
+      { judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('Failed to load AGENTS.md');

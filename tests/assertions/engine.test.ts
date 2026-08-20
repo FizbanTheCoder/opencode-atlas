@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { runAssertions } from '../../src/assertions/engine.js';
+import type { Judge } from '../../src/assertions/judge.js';
 import type { AssertionDef, TraceEntry } from '../../src/types.js';
+
+/** A deterministic judge that always returns the same canned response. */
+function fakeJudge(response: string): Judge {
+  return { evaluate: async () => response };
+}
 
 function entry(name: string): TraceEntry {
   return {
@@ -49,12 +55,26 @@ describe('runAssertions', () => {
     expect(results[0]!.passed).toBe(true);
   });
 
-  it('dispatches llm-judge assertion (stub auto-pass)', async () => {
+  it('fails llm-judge when no judge is configured', async () => {
     const defs: AssertionDef[] = [{ type: 'llm-judge', rubric: 'Is it good?' }];
     const results = await runAssertions('some output', [], defs);
     expect(results).toHaveLength(1);
-    expect(results[0]!.passed).toBe(true);
-    expect(results[0]!.message).toContain('auto-pass');
+    expect(results[0]!.passed).toBe(false);
+    expect(results[0]!.message).toContain('requires an OpenCode judge');
+  });
+
+  it('dispatches llm-judge to the configured judge and honors its verdict', async () => {
+    const defs: AssertionDef[] = [{ type: 'llm-judge', rubric: 'Is it polite?' }];
+    const pass = await runAssertions('some output', [], defs, {
+      judge: fakeJudge('{"pass": true, "score": 0.9, "reason": "polite"}'),
+    });
+    expect(pass[0]!.passed).toBe(true);
+
+    const fail = await runAssertions('some output', [], defs, {
+      judge: fakeJudge('{"pass": false, "score": 0.1, "reason": "rude"}'),
+    });
+    expect(fail[0]!.passed).toBe(false);
+    expect(fail[0]!.message).toContain('rude');
   });
 
   it('handles guideline-check without source (graceful error)', async () => {

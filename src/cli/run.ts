@@ -12,6 +12,8 @@ import { OpenCodeRunner } from '../runner/opencode-runner.js';
 import { CliRunner } from '../runner/cli-runner.js';
 import type { AgentRunner } from '../runner/interface.js';
 import { runAssertions } from '../assertions/engine.js';
+import { OpenCodeJudge } from '../assertions/judge.js';
+import type { Judge } from '../assertions/judge.js';
 import { aggregateMetrics } from '../instrument/metrics.js';
 import { getGitInfo } from '../instrument/git-info.js';
 import { initDatabase } from '../storage/database.js';
@@ -107,6 +109,7 @@ async function runTestCase(
   tc: TestCaseDef,
   runIndex: number,
   projectDirOverride?: string,
+  judge?: Judge,
 ): Promise<TestCaseResult> {
   const projectCwd = resolveProjectDir(projectDirOverride, spec.runner?.cwd);
   const runConfig: RunConfig = {
@@ -124,7 +127,10 @@ async function runTestCase(
 
   try {
     const output = await runner.invoke(tc.prompt, runConfig);
-    const assertions = await runAssertions(output.output, output.trace, tc.assert);
+    const assertions = await runAssertions(output.output, output.trace, tc.assert, {
+      judge,
+      cwd: projectCwd,
+    });
     const allPassed = assertions.every((a) => a.passed);
 
     return {
@@ -229,6 +235,13 @@ export const runCommand = new Command('run')
         ? new CliRunner()
         : new OpenCodeRunner(config.runner.server);
 
+    // LLM-backed assertions (llm-judge, guideline-check, agents-md-check) use a
+    // judge driven by the OpenCode server. Only available with the opencode runner.
+    const judge: Judge | undefined =
+      config.runner.type === 'opencode'
+        ? new OpenCodeJudge(config.runner.server)
+        : undefined;
+
     // Get git info from the project under test (so the branch/commit reflect the
     // project's changes), falling back to the current directory when unscoped.
     const git = await getGitInfo(runProjectPath ?? process.cwd());
@@ -255,7 +268,7 @@ export const runCommand = new Command('run')
         const runs: TestCaseResult[] = [];
 
         for (let i = 0; i < repeatCount; i++) {
-          const result = await runTestCase(runner, spec, tc, i, projectDirOverride);
+          const result = await runTestCase(runner, spec, tc, i, projectDirOverride, judge);
           runs.push(result);
         }
 

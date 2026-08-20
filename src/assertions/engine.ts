@@ -7,6 +7,15 @@ import { assertLlmJudge } from './llm-judge.js';
 import { assertCustom } from './custom.js';
 import { assertGuidelineCheck, assertAgentsMdCheck } from './guideline-check.js';
 import { assertInvocation } from './invocation.js';
+import type { Judge } from './judge.js';
+
+/** Context available to assertions that call an LLM or read project files. */
+export interface AssertionContext {
+  /** Judge used by llm-judge / guideline-check / agents-md-check. */
+  judge?: Judge;
+  /** Project directory to resolve relative guideline/AGENTS.md paths against. */
+  cwd?: string;
+}
 
 /**
  * Run all assertion definitions against the given output and trace.
@@ -17,12 +26,14 @@ import { assertInvocation } from './invocation.js';
  * @param output - The agent output text.
  * @param trace - The execution trace entries.
  * @param defs - Array of assertion definitions to evaluate.
+ * @param ctx - Optional judge + cwd context for LLM-backed assertions.
  * @returns Array of assertion results, one per definition.
  */
 export async function runAssertions(
   output: string,
   trace: TraceEntry[],
   defs: AssertionDef[],
+  ctx: AssertionContext = {},
 ): Promise<AssertionResult[]> {
   const results: AssertionResult[] = [];
 
@@ -49,7 +60,9 @@ export async function runAssertions(
         break;
 
       case 'llm-judge':
-        results.push(await assertLlmJudge(output, def.rubric ?? '', def.model));
+        results.push(
+          await assertLlmJudge(output, def.rubric ?? '', { model: def.model, judge: ctx.judge }),
+        );
         break;
 
       case 'custom':
@@ -58,25 +71,23 @@ export async function runAssertions(
 
       case 'guideline-check':
         results.push(
-          await assertGuidelineCheck(
-            output,
-            trace,
-            def.source ?? '',
-            def.sections,
-            def.model,
-          ),
+          await assertGuidelineCheck(output, trace, def.source ?? '', {
+            sections: def.sections,
+            model: def.model,
+            judge: ctx.judge,
+            cwd: ctx.cwd,
+          }),
         );
         break;
 
       case 'agents-md-check':
         results.push(
-          await assertAgentsMdCheck(
-            output,
-            trace,
-            def.source ?? 'AGENTS.md',
-            def.sections,
-            def.model,
-          ),
+          await assertAgentsMdCheck(output, trace, def.source ?? 'AGENTS.md', {
+            sections: def.sections,
+            model: def.model,
+            judge: ctx.judge,
+            cwd: ctx.cwd,
+          }),
         );
         break;
 
