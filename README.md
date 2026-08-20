@@ -1,0 +1,128 @@
+# agent-eval
+
+Evaluation framework for OpenCode agents and skills.
+
+## Quick Start
+
+```bash
+npm install
+npm run build
+agent-eval init                # scaffold evals/ directory and config
+agent-eval run                 # execute all eval specs
+agent-eval dashboard           # launch results dashboard
+```
+
+## Commands
+
+| Command | Description | Key Flags |
+|---------|-------------|-----------|
+| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--parallel`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `history` | List previous eval runs | `--agent`, `--limit <n>` |
+| `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
+| `init` | Initialize project structure | `--from-opencode` |
+| `generate` | Generate eval specs from project analysis | `--agent` |
+| `map` | Discover and map project agents and skills | `--dir <path>` |
+| `dashboard` | Launch the eval results dashboard | `--port <port>` |
+
+## Eval Spec Format
+
+Eval specs are YAML files in the `evals/` directory (e.g. `evals/my-agent.eval.yaml`).
+
+```yaml
+agent: my-agent
+description: "Verify the agent handles greetings"
+level: e2e                    # e2e | unit
+mode: standalone              # standalone | subagent | skill
+repeats: 3                    # run each case N times
+pass_threshold: 0.8           # 80% of repeats must pass
+
+runner:
+  model: anthropic/claude-sonnet-4-20250514
+  timeout: 60
+
+test_cases:
+  - id: tc001_hello
+    description: "Agent responds to a greeting"
+    prompt: "Say hello and introduce yourself."
+    assert:
+      - type: contains
+        value: "hello"
+    tags: [smoke]
+
+  - id: tc002_skill_load
+    description: "Agent loads the required skill"
+    prompt: "Use the typescript skill to check types."
+    assert:
+      - type: invocation
+        expect_skills: [typescript]
+    tags: [skill-check]
+
+metrics:
+  token_budget: 10000
+  time_budget: 30
+```
+
+### Mode
+
+- **`standalone`** — the agent runs as a top-level process (default).
+- **`subagent`** — the agent runs as a delegated subagent.
+- **`skill`** — evaluates a skill directly; `agent` field is optional.
+
+## Statistical Evaluation
+
+When `repeats` is set (at spec or test-case level), each test case is executed N times. Results are aggregated:
+
+- **pass** — pass rate meets or exceeds `pass_threshold` (default: 100%).
+- **unstable** — some repeats passed but the rate is below the threshold.
+- **fail** — zero repeats passed.
+
+Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <pct>` to override the pass threshold (0-100).
+
+## Assertion Types
+
+| Type | Description | Key Fields |
+|------|-------------|------------|
+| `contains` | Output contains a substring | `value` |
+| `not_contains` | Output does not contain a substring | `value` |
+| `regex` | Output matches a regular expression | `pattern` |
+| `schema` | Output conforms to a JSON schema | `schema` |
+| `llm-judge` | LLM evaluates output against a rubric | `rubric`, `model` |
+| `trajectory` | Validates the sequence of tool calls | `expect_tools` |
+| `guideline-check` | Checks adherence to project guidelines | `source`, `sections` |
+| `agents-md-check` | Validates AGENTS.md compliance | `file`, `sections` |
+| `invocation` | Verifies skill/subagent invocations | `expect_skills`, `forbid_skills`, `expect_subagents`, `forbid_subagents` |
+| `custom` | User-defined assertion via external script | `value` |
+
+## Dashboard
+
+The results dashboard is a Next.js application for browsing eval runs, comparing results, and tracking regressions.
+
+```bash
+agent-eval dashboard --port 3000
+```
+
+> Coming soon.
+
+## Project Discovery
+
+Scan a project to discover agents, skills, and eval coverage:
+
+```bash
+agent-eval map --dir .
+```
+
+## CI Integration
+
+Run evals in CI with non-zero exit codes on failure and JUnit output:
+
+```bash
+agent-eval run --ci --junit results.xml --threshold 90
+```
+
+- `--ci` enables non-zero exit on any failure.
+- `--junit <path>` writes a JUnit XML report for CI consumption.
+- `--threshold <pct>` sets the pass-rate threshold (0-100).
+
+## License
+
+[MIT](LICENSE)
