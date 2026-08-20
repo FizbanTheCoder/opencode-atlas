@@ -57,12 +57,11 @@ describe('runAssertions', () => {
     expect(results[0]!.message).toContain('auto-pass');
   });
 
-  it('handles unsupported assertion type', async () => {
+  it('handles guideline-check without source (graceful error)', async () => {
     const defs: AssertionDef[] = [{ type: 'guideline-check' }];
     const results = await runAssertions('output', [], defs);
     expect(results).toHaveLength(1);
     expect(results[0]!.passed).toBe(false);
-    expect(results[0]!.message).toContain('Unsupported');
   });
 
   it('runs multiple assertions', async () => {
