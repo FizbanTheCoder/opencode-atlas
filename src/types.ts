@@ -35,12 +35,18 @@ export interface TestCaseResult {
   id: string;
   caseId: string;
   status: 'pass' | 'fail' | 'error' | 'timeout';
+  /** The prompt/input sent to the agent (persisted for review/preview). */
+  prompt?: string;
   output: string;
   duration: number;
   tokens: TokenUsage;
   cost: number;
   assertions: AssertionResult[];
   trace: TraceEntry[];
+  /** Human review override of the automated status, if any. */
+  manualStatus?: 'pass' | 'fail' | null;
+  manualNote?: string | null;
+  reviewedAt?: string | null;
 }
 
 /** Git metadata captured at run time. */

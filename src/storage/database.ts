@@ -37,12 +37,16 @@ export function initDatabase(filepath: string): Database.Database {
       run_id         TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
       case_id        TEXT NOT NULL,
       status         TEXT NOT NULL CHECK(status IN ('pass','fail','error','timeout')),
+      prompt         TEXT,
       output         TEXT NOT NULL DEFAULT '',
       duration       REAL NOT NULL DEFAULT 0,
       input_tokens   INTEGER NOT NULL DEFAULT 0,
       output_tokens  INTEGER NOT NULL DEFAULT 0,
       cost           REAL NOT NULL DEFAULT 0,
-      trace          TEXT
+      trace          TEXT,
+      manual_status  TEXT CHECK(manual_status IN ('pass','fail')),
+      manual_note    TEXT,
+      reviewed_at    TEXT
     );
 
     CREATE TABLE IF NOT EXISTS assertions (
@@ -73,15 +77,19 @@ export function initDatabase(filepath: string): Database.Database {
  * when missing. New databases already have them from the CREATE above.
  */
 function migrateRuns(db: Database.Database): void {
-  const columns = db.prepare(`PRAGMA table_info(runs)`).all() as { name: string }[];
-  const names = new Set(columns.map((c) => c.name));
-
-  if (!names.has('project')) {
-    db.exec(`ALTER TABLE runs ADD COLUMN project TEXT`);
-  }
-  if (!names.has('project_path')) {
-    db.exec(`ALTER TABLE runs ADD COLUMN project_path TEXT`);
-  }
-
+  const runCols = new Set(
+    (db.prepare(`PRAGMA table_info(runs)`).all() as { name: string }[]).map((c) => c.name),
+  );
+  if (!runCols.has('project')) db.exec(`ALTER TABLE runs ADD COLUMN project TEXT`);
+  if (!runCols.has('project_path')) db.exec(`ALTER TABLE runs ADD COLUMN project_path TEXT`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_path)`);
+
+  // Manual review + input preview columns on test_cases (added later).
+  const tcCols = new Set(
+    (db.prepare(`PRAGMA table_info(test_cases)`).all() as { name: string }[]).map((c) => c.name),
+  );
+  if (!tcCols.has('prompt')) db.exec(`ALTER TABLE test_cases ADD COLUMN prompt TEXT`);
+  if (!tcCols.has('manual_status')) db.exec(`ALTER TABLE test_cases ADD COLUMN manual_status TEXT`);
+  if (!tcCols.has('manual_note')) db.exec(`ALTER TABLE test_cases ADD COLUMN manual_note TEXT`);
+  if (!tcCols.has('reviewed_at')) db.exec(`ALTER TABLE test_cases ADD COLUMN reviewed_at TEXT`);
 }

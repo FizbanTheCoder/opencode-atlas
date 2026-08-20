@@ -52,9 +52,9 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
   `);
 
   const insertTestCaseStmt = db.prepare(`
-    INSERT INTO test_cases (id, run_id, case_id, status, output,
+    INSERT INTO test_cases (id, run_id, case_id, status, prompt, output,
       duration, input_tokens, output_tokens, cost, trace)
-    VALUES (@id, @run_id, @case_id, @status, @output,
+    VALUES (@id, @run_id, @case_id, @status, @prompt, @output,
       @duration, @input_tokens, @output_tokens, @cost, @trace)
   `);
 
@@ -88,6 +88,7 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
         run_id: run.runId,
         case_id: tc.caseId,
         status: tc.status,
+        prompt: tc.prompt ?? null,
         output: tc.output,
         duration: tc.duration,
         input_tokens: tc.tokens.input,
@@ -138,6 +139,7 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
       id: tc['id'] as string,
       caseId: tc['case_id'] as string,
       status: tc['status'] as TestCaseResult['status'],
+      prompt: (tc['prompt'] as string | null) ?? undefined,
       output: tc['output'] as string,
       duration: tc['duration'] as number,
       tokens: {
@@ -147,6 +149,9 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
       cost: tc['cost'] as number,
       assertions,
       trace: JSON.parse(tc['trace'] as string || '[]') as TraceEntry[],
+      manualStatus: (tc['manual_status'] as 'pass' | 'fail' | null) ?? null,
+      manualNote: (tc['manual_note'] as string | null) ?? null,
+      reviewedAt: (tc['reviewed_at'] as string | null) ?? null,
     };
   });
 
@@ -220,4 +225,61 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 
   return db.prepare(sql).all(params) as RunRow[];
+}
+
+/** A manual review verdict: pass, fail, or null to clear the override. */
+export type ManualStatus = 'pass' | 'fail' | null;
+
+/**
+ * Compute a run's overall status from the effective statuses of its test cases
+ * (mirrors the runner's logic): error if any errored, pass if all passed,
+ * otherwise fail.
+ */
+export function computeRunStatus(statuses: string[]): 'pass' | 'fail' | 'error' {
+  if (statuses.some((s) => s === 'error')) return 'error';
+  if (statuses.every((s) => s === 'pass')) return 'pass';
+  return 'fail';
+}
+
+/**
+ * Recompute and persist a run's status from its test cases' EFFECTIVE statuses
+ * (`manual_status` overriding the automated `status`). Returns the new status.
+ */
+export function recomputeRunStatus(db: BetterSqlite3.Database, runId: string): 'pass' | 'fail' | 'error' {
+  const rows = db
+    .prepare('SELECT status, manual_status FROM test_cases WHERE run_id = ?')
+    .all(runId) as { status: string; manual_status: string | null }[];
+  const effective = rows.map((r) => r.manual_status ?? r.status);
+  const status = computeRunStatus(effective);
+  db.prepare('UPDATE runs SET status = ? WHERE run_id = ?').run(status, runId);
+  return status;
+}
+
+/**
+ * Apply (or clear) a human review override on a single test case, then
+ * recompute the parent run's effective status. Passing `null` clears the
+ * override. Returns the affected run id and its new effective status.
+ */
+export function reviewTestCase(
+  db: BetterSqlite3.Database,
+  testCaseId: string,
+  manualStatus: ManualStatus,
+  note?: string | null,
+): { runId: string; runStatus: 'pass' | 'fail' | 'error' } {
+  const row = db
+    .prepare('SELECT run_id FROM test_cases WHERE id = ?')
+    .get(testCaseId) as { run_id: string } | undefined;
+  if (!row) throw new Error(`Test case not found: ${testCaseId}`);
+
+  db.prepare(
+    'UPDATE test_cases SET manual_status = ?, manual_note = ?, reviewed_at = ? WHERE id = ?',
+  ).run(
+    manualStatus,
+    note ?? null,
+    manualStatus ? new Date().toISOString() : null,
+    testCaseId,
+  );
+
+  const runStatus = recomputeRunStatus(db, row.run_id);
+  return { runId: row.run_id, runStatus };
 }
