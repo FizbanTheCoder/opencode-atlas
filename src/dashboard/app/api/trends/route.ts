@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import Database from 'better-sqlite3';
+import { projectFilter } from '../../../lib/project-filter';
 
 const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
 
 export function GET(request: NextRequest) {
   const agent = request.nextUrl.searchParams.get('agent');
+  const project = request.nextUrl.searchParams.get('project');
 
   try {
     const db = new Database(DB_PATH, { readonly: true });
@@ -21,9 +23,18 @@ export function GET(request: NextRequest) {
       FROM runs
     `;
     const params: unknown[] = [];
+    const conditions: string[] = [];
     if (agent) {
-      sql += ' WHERE agent = ?';
+      conditions.push('agent = ?');
       params.push(agent);
+    }
+    const pf = projectFilter(project);
+    if (pf.clause) {
+      conditions.push(pf.clause);
+      params.push(...pf.params);
+    }
+    if (conditions.length > 0) {
+      sql += ' WHERE ' + conditions.join(' AND ');
     }
     sql += ' GROUP BY date(timestamp) ORDER BY date(timestamp)';
 

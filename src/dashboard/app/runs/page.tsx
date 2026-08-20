@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../lib/format';
+import { getCurrentProject } from '../../lib/current-project';
 
 interface Run {
   id: string;
@@ -67,7 +68,9 @@ export default function RunsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/agents')
+    const project = getCurrentProject();
+    const scope = project ? `?project=${encodeURIComponent(project)}` : '';
+    fetch(`/api/agents${scope}`)
       .then((r) => r.json())
       .then((data: AgentSummary[]) => setAgents(data.map((a) => a.agent)))
       .catch(() => {});
@@ -76,7 +79,11 @@ export default function RunsPage() {
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const qs = agentFilter ? `?agent=${encodeURIComponent(agentFilter)}&limit=50` : '?limit=50';
+    const project = getCurrentProject();
+    const parts: string[] = ['limit=50'];
+    if (agentFilter) parts.push(`agent=${encodeURIComponent(agentFilter)}`);
+    if (project) parts.push(`project=${encodeURIComponent(project)}`);
+    const qs = `?${parts.join('&')}`;
     fetch(`/api/runs${qs}`)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);

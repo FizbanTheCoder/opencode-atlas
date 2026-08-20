@@ -42,6 +42,8 @@ interface RunDetail {
   eval_spec: string;
   status: string;
   timestamp: string;
+  project: string | null;
+  project_path: string | null;
   git_branch: string | null;
   git_commit: string | null;
   git_dirty: number | null;
@@ -188,6 +190,12 @@ export default function RunDetailPage() {
         <div style={cardStyle}>
           <div style={labelStyle}>Agent</div>
           <div style={valStyle}>{run.agent}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Project</div>
+          <div style={{ ...valStyle, fontSize: '0.95rem' }} title={run.project_path ?? ''}>
+            {run.project ?? 'Unassigned'}
+          </div>
         </div>
         <div style={cardStyle}>
           <div style={labelStyle}>Date</div>

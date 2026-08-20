@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import ProjectPicker, { getStoredProjectPath } from '../components/ProjectPicker';
+import ProjectPicker from '../components/ProjectPicker';
+import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
 
 interface Job {
   id: string;
@@ -42,7 +43,8 @@ export default function RunPage() {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    setProjectPath(getStoredProjectPath());
+    const cur = getCurrentProject();
+    setProjectPath(isConcreteProject(cur) ? cur : null);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, []);
 
@@ -60,6 +62,7 @@ export default function RunPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectPath,
+          projectName: getCurrentProjectName() || undefined,
           evalsDir: evalsDir.trim() || undefined,
           agent: agent.trim() || undefined,
           tag: tag.trim() || undefined,

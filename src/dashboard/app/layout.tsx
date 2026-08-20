@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import ProjectScope from './components/ProjectScope';
 
 export const metadata: Metadata = {
   title: 'agent-eval Dashboard',
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <a href="/compare" style={{ color: '#94a3b8', textDecoration: 'none' }}>Compare</a>
           <a href="/trends" style={{ color: '#94a3b8', textDecoration: 'none' }}>Trends</a>
           <a href="/map" style={{ color: '#94a3b8', textDecoration: 'none' }}>Map</a>
+          <ProjectScope />
         </nav>
         <main style={{ padding: '2rem' }}>{children}</main>
       </body>

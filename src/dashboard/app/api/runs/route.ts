@@ -1,23 +1,35 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import Database from 'better-sqlite3';
+import { projectFilter } from '../../../lib/project-filter';
 
 const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
 
 export function GET(request: NextRequest) {
   const agent = request.nextUrl.searchParams.get('agent');
+  const project = request.nextUrl.searchParams.get('project');
   const limit = Number(request.nextUrl.searchParams.get('limit')) || 50;
 
   try {
     const db = new Database(DB_PATH, { readonly: true });
     let sql = `SELECT run_id as id, agent, eval_spec, status, timestamp,
+      project, project_path,
       total_input_tokens, total_output_tokens, total_cost, total_duration,
       git_branch, git_commit FROM runs`;
     const params: unknown[] = [];
 
+    const conditions: string[] = [];
     if (agent) {
-      sql += ' WHERE agent = ?';
+      conditions.push('agent = ?');
       params.push(agent);
+    }
+    const pf = projectFilter(project);
+    if (pf.clause) {
+      conditions.push(pf.clause);
+      params.push(...pf.params);
+    }
+    if (conditions.length > 0) {
+      sql += ' WHERE ' + conditions.join(' AND ');
     }
     sql += ' ORDER BY timestamp DESC LIMIT ?';
     params.push(limit);

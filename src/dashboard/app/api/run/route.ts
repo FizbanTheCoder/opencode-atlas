@@ -43,7 +43,7 @@ function existingRunIds(): Set<string> {
 }
 
 export async function POST(request: NextRequest) {
-  let body: { projectPath?: string; evalsDir?: string; agent?: string; tag?: string };
+  let body: { projectPath?: string; projectName?: string; evalsDir?: string; agent?: string; tag?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -77,6 +77,7 @@ export async function POST(request: NextRequest) {
     '--evals-dir',
     evalsDir,
   ];
+  if (body.projectName?.trim()) args.push('--project-name', body.projectName.trim());
   if (body.agent?.trim()) args.push('--agent', body.agent.trim());
   if (body.tag?.trim()) args.push('--tag', body.tag.trim());
 

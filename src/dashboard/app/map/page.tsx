@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import ProjectPicker, { getStoredProjectPath } from '../components/ProjectPicker';
+import ProjectPicker from '../components/ProjectPicker';
+import { getCurrentProject, isConcreteProject } from '../../lib/current-project';
 
 interface Dependency {
   from: string;
@@ -51,7 +52,8 @@ export default function MapPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const cwd = params.get('cwd') ?? getStoredProjectPath();
+    const cur = getCurrentProject();
+    const cwd = params.get('cwd') ?? (isConcreteProject(cur) ? cur : null);
     setProjectPath(cwd);
     loadMap(cwd);
   }, [loadMap]);

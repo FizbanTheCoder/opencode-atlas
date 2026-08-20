@@ -1,20 +1,13 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { setCurrentProject } from '../../lib/current-project';
 
 export interface Project {
   id: string;
   name: string;
   path: string;
   hasOpencode: boolean;
-}
-
-const STORAGE_KEY = 'agentEvalProjectPath';
-
-/** Read the last-selected project path from localStorage (client only). */
-export function getStoredProjectPath(): string | null {
-  if (typeof window === 'undefined') return null;
-  return window.localStorage.getItem(STORAGE_KEY);
 }
 
 interface Props {
@@ -53,10 +46,8 @@ export default function ProjectPicker({ value, onChange }: Props) {
   useEffect(() => { void load(); }, [load]);
 
   const select = (path: string | null) => {
-    if (typeof window !== 'undefined') {
-      if (path) window.localStorage.setItem(STORAGE_KEY, path);
-      else window.localStorage.removeItem(STORAGE_KEY);
-    }
+    const name = path ? projects.find((p) => p.path === path)?.name ?? '' : '';
+    setCurrentProject(path ?? '', name);
     onChange(path);
   };
 

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { formatDurationMs, msToSeconds } from '../../lib/format';
+import { getCurrentProject } from '../../lib/current-project';
 
 /* ---------- Chart.js dynamic import (fallback if not installed) ---------- */
 let Line: React.ComponentType<Record<string, unknown>> | null = null;
@@ -155,7 +156,8 @@ export default function TrendsPage() {
 
   /* Fetch agent list once */
   useEffect(() => {
-    fetch('/api/agents')
+    const project = getCurrentProject();
+    fetch(`/api/agents${project ? `?project=${encodeURIComponent(project)}` : ''}`)
       .then((r) => {
         if (!r.ok) throw new Error(`Agents API ${r.status}`);
         return r.json();
@@ -170,7 +172,11 @@ export default function TrendsPage() {
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const url = selectedAgent ? `/api/trends?agent=${encodeURIComponent(selectedAgent)}` : '/api/trends';
+    const project = getCurrentProject();
+    const params: string[] = [];
+    if (selectedAgent) params.push(`agent=${encodeURIComponent(selectedAgent)}`);
+    if (project) params.push(`project=${encodeURIComponent(project)}`);
+    const url = `/api/trends${params.length ? `?${params.join('&')}` : ''}`;
     fetch(url)
       .then((r) => {
         if (!r.ok) throw new Error(`Trends API ${r.status}`);

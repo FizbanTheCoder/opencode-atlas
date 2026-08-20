@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { getCurrentProject } from '../../lib/current-project';
 
 interface TestAssertion {
   name: string;
@@ -124,7 +125,8 @@ export default function ComparePage() {
 
   // Fetch recent runs for selectors
   useEffect(() => {
-    fetch('/api/runs?limit=20')
+    const project = getCurrentProject();
+    fetch(`/api/runs?limit=20${project ? `&project=${encodeURIComponent(project)}` : ''}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
       .then((data: RunSummary[]) => {
         setRuns(data);
