@@ -4,3 +4,4 @@ dist/
 *.db-journal
 .DS_Store
 src/dashboard/.next/
+agent-eval.projects.json

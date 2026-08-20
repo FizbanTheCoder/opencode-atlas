@@ -3,10 +3,11 @@ import Database from 'better-sqlite3';
 
 const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
 
-export function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const { id } = await params;
     const db = new Database(DB_PATH, { readonly: true });
-    const run = db.prepare('SELECT * FROM runs WHERE run_id = ?').get(params.id) as Record<string, unknown> | undefined;
+    const run = db.prepare('SELECT * FROM runs WHERE run_id = ?').get(id) as Record<string, unknown> | undefined;
     if (!run) {
       db.close();
       return NextResponse.json({ error: 'Run not found' }, { status: 404 });

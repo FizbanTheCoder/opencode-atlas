@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
+import ProjectPicker, { getStoredProjectPath } from '../components/ProjectPicker';
 
 interface Dependency {
   from: string;
@@ -36,10 +37,11 @@ export default function MapPage() {
   const [map, setMap] = useState<ProjectMap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [projectPath, setProjectPath] = useState<string | null>(null);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const cwd = params.get('cwd');
+  const loadMap = useCallback((cwd: string | null) => {
+    setMap(null);
+    setError(null);
     const apiUrl = cwd ? `/api/map?cwd=${encodeURIComponent(cwd)}` : '/api/map';
     fetch(apiUrl)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
@@ -47,33 +49,38 @@ export default function MapPage() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
-  if (error) {
-    return (
-      <div>
-        <h1 style={{ marginTop: 0 }}>Project Map</h1>
-        <p style={{ color: '#ef4444' }}>
-          Failed to load project map: {error}. Run{' '}
-          <code>agent-eval map</code> to verify your project structure.
-        </p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const cwd = params.get('cwd') ?? getStoredProjectPath();
+    setProjectPath(cwd);
+    loadMap(cwd);
+  }, [loadMap]);
 
-  if (!map) {
-    return (
-      <div>
-        <h1 style={{ marginTop: 0 }}>Project Map</h1>
-        <p style={{ color: '#94a3b8' }}>Loading...</p>
-      </div>
-    );
-  }
+  const onSelectProject = (path: string | null) => {
+    setProjectPath(path);
+    loadMap(path);
+  };
 
-  const selectedAgent = map.agents.find((a) => a.name === selected);
-  const selectedSkill = map.skills.find((s) => s.name === selected);
+  const selectedAgent = map?.agents.find((a) => a.name === selected);
+  const selectedSkill = map?.skills.find((s) => s.name === selected);
 
   return (
     <div>
       <h1 style={{ marginTop: 0 }}>Project Map</h1>
+
+      <ProjectPicker value={projectPath} onChange={onSelectProject} />
+
+      {error && (
+        <p style={{ color: '#ef4444' }}>
+          Failed to load project map: {error}. Run{' '}
+          <code>agent-eval map</code> to verify your project structure.
+        </p>
+      )}
+
+      {!map && !error && <p style={{ color: '#94a3b8' }}>Loading...</p>}
+
+      {map && (
+      <>
 
       {/* Summary cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginBottom: '2rem' }}>
@@ -190,6 +197,8 @@ export default function MapPage() {
             ))}
           </ol>
         </>
+      )}
+      </>
       )}
     </div>
   );

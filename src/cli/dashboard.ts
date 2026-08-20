@@ -52,6 +52,7 @@ export const dashboardCommand = new Command('dashboard')
     const child = xSpawn('npx', ['next', cmd, '--port', opts.port], dashboardDir, {
       ...process.env,
       AGENT_EVAL_DB: resolve(process.cwd(), 'agent-eval.db'),
+      AGENT_EVAL_ROOT: process.cwd(),
     });
 
     child.on('error', (err: Error) => {
