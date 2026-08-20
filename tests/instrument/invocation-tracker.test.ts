@@ -1,0 +1,125 @@
+import { describe, it, expect } from 'vitest';
+import { buildInvocationReport } from '../../src/instrument/invocation-tracker.js';
+import type { TraceEntry } from '../../src/types.js';
+
+function entry(
+  type: TraceEntry['type'],
+  name: string,
+  input?: string,
+): TraceEntry {
+  return { timestamp: Date.now(), type, name, input, duration: 50 };
+}
+
+describe('buildInvocationReport', () => {
+  it('detects skill loads from file_read of SKILL.md paths', () => {
+    const trace: TraceEntry[] = [
+      entry('file_read', 'read', '.opencode/skills/typescript/SKILL.md'),
+      entry('file_read', 'read', '.opencode/skills/debugging/SKILL.md'),
+      entry('tool_call', 'grep'),
+    ];
+
+    const report = buildInvocationReport(trace, 'test-agent', [], []);
+
+    expect(report.skillsLoaded).toContain('typescript');
+    expect(report.skillsLoaded).toContain('debugging');
+    expect(report.skillsLoaded).toHaveLength(2);
+  });
+
+  it('detects subagent calls from subagent type entries', () => {
+    const trace: TraceEntry[] = [
+      entry('subagent', 'scout'),
+      entry('subagent', 'reviewer'),
+      entry('tool_call', 'edit'),
+    ];
+
+    const report = buildInvocationReport(trace, 'test-agent', [], []);
+
+    expect(report.subagentsCalled).toContain('scout');
+    expect(report.subagentsCalled).toContain('reviewer');
+    expect(report.subagentsCalled).toHaveLength(2);
+  });
+
+  it('counts all entry types in toolCallCount', () => {
+    const trace: TraceEntry[] = [
+      entry('tool_call', 'edit'),
+      entry('tool_call', 'grep'),
+      entry('file_read', 'read', 'src/index.ts'),
+      entry('subagent', 'scout'),
+    ];
+
+    const report = buildInvocationReport(trace, 'agent', [], []);
+
+    expect(report.toolCallCount['tool_call']).toBe(2);
+    expect(report.toolCallCount['file_read']).toBe(1);
+    expect(report.toolCallCount['subagent']).toBe(1);
+  });
+
+  it('computes skillsMissing from expected minus loaded', () => {
+    const trace: TraceEntry[] = [
+      entry('file_read', 'read', '.opencode/skills/typescript/SKILL.md'),
+    ];
+
+    const report = buildInvocationReport(
+      trace,
+      'agent',
+      ['typescript', 'debugging', 'testing'],
+      [],
+    );
+
+    expect(report.skillsLoaded).toEqual(['typescript']);
+    expect(report.skillsMissing).toEqual(['debugging', 'testing']);
+    expect(report.skillsExpected).toEqual([
+      'typescript',
+      'debugging',
+      'testing',
+    ]);
+  });
+
+  it('computes subagentsMissing from expected minus called', () => {
+    const trace: TraceEntry[] = [
+      entry('subagent', 'scout'),
+    ];
+
+    const report = buildInvocationReport(
+      trace,
+      'agent',
+      [],
+      ['scout', 'reviewer'],
+    );
+
+    expect(report.subagentsCalled).toEqual(['scout']);
+    expect(report.subagentsMissing).toEqual(['reviewer']);
+    expect(report.subagentsExpected).toEqual(['scout', 'reviewer']);
+  });
+
+  it('deduplicates repeated skill loads and subagent calls', () => {
+    const trace: TraceEntry[] = [
+      entry('file_read', 'read', '.opencode/skills/typescript/SKILL.md'),
+      entry('file_read', 'read', '.opencode/skills/typescript/SKILL.md'),
+      entry('subagent', 'scout'),
+      entry('subagent', 'scout'),
+    ];
+
+    const report = buildInvocationReport(trace, 'agent', [], []);
+
+    expect(report.skillsLoaded).toEqual(['typescript']);
+    expect(report.subagentsCalled).toEqual(['scout']);
+  });
+
+  it('ignores file_read entries that do not match SKILL.md pattern', () => {
+    const trace: TraceEntry[] = [
+      entry('file_read', 'read', 'src/index.ts'),
+      entry('file_read', 'read', '.opencode/config.yaml'),
+    ];
+
+    const report = buildInvocationReport(trace, 'agent', ['typescript'], []);
+
+    expect(report.skillsLoaded).toEqual([]);
+    expect(report.skillsMissing).toEqual(['typescript']);
+  });
+
+  it('sets agentName from the provided argument', () => {
+    const report = buildInvocationReport([], 'my-agent', [], []);
+    expect(report.agentName).toBe('my-agent');
+  });
+});

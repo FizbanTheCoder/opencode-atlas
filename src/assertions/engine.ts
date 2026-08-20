@@ -5,6 +5,8 @@ import { assertSchema } from './schema.js';
 import { assertTrajectory } from './trajectory.js';
 import { assertLlmJudge } from './llm-judge.js';
 import { assertCustom } from './custom.js';
+import { assertGuidelineCheck, assertAgentsMdCheck } from './guideline-check.js';
+import { assertInvocation } from './invocation.js';
 
 /**
  * Run all assertion definitions against the given output and trace.
@@ -52,6 +54,41 @@ export async function runAssertions(
 
       case 'custom':
         results.push(await assertCustom(output, def.file ?? ''));
+        break;
+
+      case 'guideline-check':
+        results.push(
+          await assertGuidelineCheck(
+            output,
+            trace,
+            def.source ?? '',
+            def.sections,
+            def.model,
+          ),
+        );
+        break;
+
+      case 'agents-md-check':
+        results.push(
+          await assertAgentsMdCheck(
+            output,
+            trace,
+            def.source ?? 'AGENTS.md',
+            def.sections,
+            def.model,
+          ),
+        );
+        break;
+
+      case 'invocation':
+        results.push(
+          assertInvocation(trace, {
+            expect_skills: def.expect_skills,
+            forbid_skills: def.forbid_skills,
+            expect_subagents: def.expect_subagents,
+            forbid_subagents: def.forbid_subagents,
+          }),
+        );
         break;
 
       default:
