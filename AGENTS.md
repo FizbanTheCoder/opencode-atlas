@@ -49,6 +49,11 @@ Non-obvious notes:
 - The dashboard's global **Project** switcher (nav) sets a single shared "current project" (`src/dashboard/lib/current-project.ts`, localStorage) that scopes stats and drives Run/Map. API routes filter via `project` param → `src/dashboard/lib/project-filter.ts` (`'unassigned'` → `project_path IS NULL`). Changing the switcher reloads so every page re-reads the scope.
 - Runs are also tagged with the git branch/commit of the project (`getGitInfo(projectDir)` in `src/cli/run.ts`), so results map to the branch's changes. A **Branch** switcher in the nav scopes stats by `git_branch` (`branchFilter`/`buildRunScope` in `project-filter.ts`, `branch` param on `/api/runs|agents|trends`). `/api/branches?project=<path>` returns the branches that have runs plus the project's live current branch (via `git -C <dir> rev-parse --abbrev-ref HEAD`). The Runs table has a Branch column. `listRuns` supports a `branch` filter (`'none'` → `git_branch IS NULL`).
 
+### LLM-backed assertions
+
+- `llm-judge`, `guideline-check`, and `agents-md-check` call a real model through the OpenCode server (`src/assertions/judge.ts` → `OpenCodeJudge`). They are NOT stubs anymore: without an OpenCode judge (e.g. `runner.type: cli`) they fail with a clear message rather than auto-passing. `run.ts` builds the judge for the `opencode` runner and threads it (plus the project `cwd`, used to resolve relative `source` paths) through `runAssertions(..., { judge, cwd })`.
+- Per-assertion `model` is honored; otherwise the OpenCode server's default model is used. The judge expects a JSON verdict (`{pass,score,reason}` for llm-judge; `GuidelineCheckResult` for the others); `extractJson` tolerates prose/```json fences.
+
 ### CLI runner (no external model)
 
 - To exercise the eval pipeline end-to-end without any model, set `runner.type: cli` in `agent-eval.config.yaml` and put an executable named `opencode` on `PATH` that echoes deterministic output; assertions (`contains`, `regex`, etc.) then run against that output and can pass.

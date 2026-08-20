@@ -86,7 +86,7 @@ Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <p
 | `not_contains` | Output does not contain a substring | `value` |
 | `regex` | Output matches a regular expression | `pattern` |
 | `schema` | Output conforms to a JSON schema | `schema` |
-| `llm-judge` | LLM evaluates output against a rubric | `rubric`, `model` |
+| `llm-judge` | LLM evaluates output against a rubric (real, via the OpenCode judge) | `rubric`, `model` |
 | `trajectory` | Validates the sequence of tool calls | `expect_tools` |
 | `guideline-check` | Checks adherence to project guidelines | `source`, `sections` |
 | `agents-md-check` | Validates AGENTS.md compliance | `file`, `sections` |
