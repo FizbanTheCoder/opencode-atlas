@@ -1,21 +1,26 @@
 import { Command } from 'commander';
-import { execSync, spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 
+const IS_WIN = process.platform === 'win32';
+
 /**
- * Resolve the dashboard directory.
- * Looks for src/dashboard relative to project root (where package.json lives).
+ * Spawn a process cross-platform.
+ * On Windows wraps with `cmd /c` so that .cmd/.bat scripts resolve.
  */
-function findDashboardDir(): string {
-  // Walk up from cwd to find the agent-eval root (has src/dashboard/)
-  let dir = process.cwd();
-  const srcDash = resolve(dir, 'src', 'dashboard');
-  if (existsSync(resolve(srcDash, 'package.json'))) {
-    return srcDash;
+function xSpawn(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
+  if (IS_WIN) {
+    return spawn('cmd', ['/c', command, ...args], { cwd, stdio: 'inherit', env });
   }
-  // Fallback: maybe we're running from the repo itself
-  return srcDash;
+  return spawn(command, args, { cwd, stdio: 'inherit', env });
+}
+
+function xSpawnSync(command: string, args: string[], cwd: string) {
+  if (IS_WIN) {
+    return spawnSync('cmd', ['/c', command, ...args], { cwd, stdio: 'inherit' });
+  }
+  return spawnSync(command, args, { cwd, stdio: 'inherit' });
 }
 
 export const dashboardCommand = new Command('dashboard')
@@ -23,42 +28,38 @@ export const dashboardCommand = new Command('dashboard')
   .option('--port <port>', 'Port to listen on', '3000')
   .option('--prod', 'Run in production mode (next start instead of next dev)')
   .action((opts: { port: string; prod?: boolean }) => {
-    const dashboardDir = findDashboardDir();
+    const dashboardDir = resolve(process.cwd(), 'src', 'dashboard');
     const cmd = opts.prod ? 'start' : 'dev';
 
     if (!existsSync(resolve(dashboardDir, 'package.json'))) {
       console.error(`Dashboard not found at: ${dashboardDir}`);
-      console.error('Make sure you are running from the agent-eval project root.');
+      console.error('Run this command from the agent-eval project root.');
       process.exit(1);
     }
 
     if (!existsSync(resolve(dashboardDir, 'node_modules'))) {
       console.log('Installing dashboard dependencies...');
-      execSync(process.platform === 'win32' ? 'npm.cmd install' : 'npm install', { cwd: dashboardDir, stdio: 'inherit' });
+      const result = xSpawnSync('npm', ['install'], dashboardDir);
+      if (result.status !== 0) {
+        console.error('Failed to install dashboard dependencies.');
+        process.exit(1);
+      }
     }
 
     console.log(`Starting dashboard (next ${cmd}) on port ${opts.port}...`);
-    console.log(`Dashboard directory: ${dashboardDir}`);
+    console.log(`  → http://localhost:${opts.port}`);
 
-    // Use npx next directly — cross-platform compatible
-    const isWindows = process.platform === 'win32';
-    const npxCmd = isWindows ? 'npx.cmd' : 'npx';
-
-    const child = spawn(npxCmd, ['next', cmd, '--port', opts.port], {
-      cwd: dashboardDir,
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        AGENT_EVAL_DB: resolve(process.cwd(), 'agent-eval.db'),
-      },
+    const child = xSpawn('npx', ['next', cmd, '--port', opts.port], dashboardDir, {
+      ...process.env,
+      AGENT_EVAL_DB: resolve(process.cwd(), 'agent-eval.db'),
     });
 
-    child.on('error', (err) => {
+    child.on('error', (err: Error) => {
       console.error(`Failed to start dashboard: ${err.message}`);
       process.exit(1);
     });
 
-    child.on('exit', (code) => {
+    child.on('exit', (code: number | null) => {
       process.exit(code ?? 0);
     });
   });
