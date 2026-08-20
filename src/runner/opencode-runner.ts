@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry } from '../types.js';
 import { TraceCollector } from '../instrument/trace-collector.js';
+import { parseOpenCodeTrace } from './trace-parse.js';
 
 /**
  * Agent runner using OpenCode REST API.
@@ -117,6 +118,12 @@ export class OpenCodeRunner implements AgentRunner {
         output: msgData.info?.tokens?.output ?? 0,
       };
       const cost = msgData.info?.cost ?? 0;
+
+      // Record the real tool/subagent trace from the message parts, in order,
+      // so trajectory/invocation assertions evaluate actual behavior.
+      for (const entry of parseOpenCodeTrace(msgData.parts)) {
+        collector.push(entry);
+      }
 
       // Record model call in trace
       collector.push({

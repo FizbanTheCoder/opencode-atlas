@@ -1,0 +1,180 @@
+schema: comet.native.v4
+name: real-tool-trace
+language: en
+phase: archive
+status: done
+state_version: 7
+brief: brief.md
+spec_changes: []
+workspace:
+  isolation: current
+  change_branch: cursor/real-tool-trace-3339
+  target_branch: cursor/real-tool-trace-3339
+  finish: null
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 1
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A1
+    source: brief.md
+    text: "A1: `parseOpenCodeTrace` maps a completed `ToolPart` `{type:'tool',
+      tool:'bash', state:{status:'completed', input:{command:'ls'},
+      output:'a\\nb', time:{start:1000,end:1200}}}` to a `TraceEntry` `{
+      type:'tool_call', name:'bash', duration:200, ... }` (input/output
+      captured)."
+    result: passed
+    reason:
+      text: tool bash -> tool_call name bash duration 200 (1200-1000); output 'a\nb';
+        input JSON contains 'ls'.
+      truncated: false
+  - id: A2
+    source: brief.md
+    text: "A2: A `read`-tool `ToolPart` whose `state.input.filePath` is
+      `.opencode/skills/typescript/SKILL.md` produces a `file_read` entry whose
+      `input` contains that path, so `buildInvocationReport` detects skill
+      `typescript`."
+    result: passed
+    reason:
+      text: read tool -> file_read with filePath input; buildInvocationReport detects
+        skill 'typescript'.
+      truncated: false
+  - id: A3
+    source: brief.md
+    text: "A3: A `SubtaskPart` `{type:'subtask', agent:'reviewer', prompt:'...'}`
+      produces a `{type:'subagent', name:'reviewer'}` entry."
+    result: passed
+    reason:
+      text: subtask agent reviewer -> subagent name reviewer.
+      truncated: false
+  - id: A4
+    source: brief.md
+    text: "A4: `OpenCodeRunner.invoke` returns `trace` that includes the parsed
+      tool/subagent entries (in part order) in addition to the `model_call`
+      entry."
+    result: passed
+    reason:
+      text: OpenCodeRunner pushes parseOpenCodeTrace(parts) entries in order then
+        model_call; returned trace includes both.
+      truncated: false
+  - id: A5
+    source: brief.md
+    text: "A5: For a realistic parts array containing a `bash` tool call and a
+      `reviewer` subtask, `assertTrajectory(trace, ['bash'])` passes and
+      `assertInvocation(trace, { expect_subagents:['reviewer'] })` passes; a
+      `forbid`/missing case fails."
+    result: passed
+    reason:
+      text: "parsed trace: assertTrajectory(['grep','bash']) pass, reversed fail;
+        expect_subagents reviewer pass, forbid/missing fail."
+      truncated: false
+  - id: A6
+    source: brief.md
+    text: "A6: `npm run build`, `npm run lint`, `npm test`, and `src/dashboard` `tsc
+      --noEmit` all pass."
+    result: passed
+    reason:
+      text: build, lint, npm test (196), dashboard tsc --noEmit all exit 0.
+      truncated: false
+builder_handoff:
+  candidate_id: 3ab79673-f195-466e-ace0-faef49d2577c
+  identity_provider: skill-coordinated
+  builder_execution_ref: skill-coordinated:builder:144c61a4-6d62-4457-b383-f9d2770ad91f
+  iteration: 1
+  summary:
+    text: "Added src/runner/trace-parse.ts (parseOpenCodeTrace) mapping OpenCode
+      message parts to TraceEntry[]: ToolPart -> tool_call (read->file_read with
+      filePath input; write/edit/patch->file_write; name=tool; duration from
+      time; input/output/error captured), SubtaskPart -> subagent (name=agent).
+      Wired into OpenCodeRunner so real tool/subagent trace is recorded
+      alongside model_call. New tests tests/runner/trace-parse.test.ts (8) cover
+      A1-A5 incl. feeding output into assertTrajectory/assertInvocation and
+      invocation-tracker skill detection."
+    truncated: false
+  addressed_acceptance_ids:
+    - A1
+    - A2
+    - A3
+    - A4
+    - A5
+    - A6
+  checks:
+    - name:
+        text: npm run build
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: npm run lint
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: dashboard tsc --noEmit
+        truncated: false
+      result: passed
+      note: null
+    - name:
+        text: npm test
+        truncated: false
+      result: passed
+      note:
+        text: 196 passed (+8 new)
+        truncated: false
+  checks_truncated: false
+  known_limits:
+    - text: Live tool entries depend on the agent/model actually invoking tools;
+        validated against documented part shapes via fixtures. Multi-message
+        aggregation not included.
+      truncated: false
+  known_limits_truncated: false
+  submitted_at: 2026-08-20T20:19:09.127Z
+blockers: []
+verification:
+  candidate_id: 3ab79673-f195-466e-ace0-faef49d2577c
+  identity_provider: skill-coordinated
+  verifier_execution_ref: skill-coordinated:verifier:bb28b0ad-29e0-46b0-b4b3-ae05eb18116d
+  iteration: 1
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  summary:
+    text: Real tool/subagent trace parsing verified; trajectory/invocation now
+      consume real data; all checks green.
+    truncated: false
+  risks: []
+  risks_truncated: false
+  completed_at: 2026-08-20T20:20:32.883Z
+history:
+  - goal_cycle: 1
+    iteration: 1
+    attempt: 1
+    outcome: pass
+    unresolved_ids: []
+    summary:
+      text: Real tool/subagent trace parsing verified; trajectory/invocation now
+        consume real data; all checks green.
+      truncated: false
+    completed_at: 2026-08-20T20:20:32.883Z
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-08-20T20:13:43.233Z
