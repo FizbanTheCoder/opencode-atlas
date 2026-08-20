@@ -100,6 +100,8 @@ export interface TestCaseDef {
   prompt: string;
   assert: AssertionDef[];
   tags?: string[];
+  repeats?: number;
+  pass_threshold?: number;
 }
 
 /** Runner configuration in an eval spec. */
@@ -123,6 +125,8 @@ export interface EvalSpec {
   description?: string;
   level?: 'e2e' | 'unit';
   mode?: 'standalone' | 'subagent' | 'skill';
+  repeats?: number;
+  pass_threshold?: number;
   runner?: RunnerDef;
   test_cases: TestCaseDef[];
   metrics?: MetricsDef;
@@ -258,4 +262,31 @@ export interface InvocationReport {
   subagentsExpected: string[];
   subagentsMissing: string[];
   toolCallCount: Record<string, number>;
+}
+
+// --- Statistical Evaluation (repeats) ---
+
+/** Descriptive statistics for a metric across repeated runs. */
+export interface MetricStats {
+  mean: number;
+  median: number;
+  stdDev: number;
+  min: number;
+  max: number;
+}
+
+/** Aggregated result of a test case run multiple times. */
+export interface RepeatResult {
+  caseId: string;
+  repeats: number;
+  passCount: number;
+  failCount: number;
+  passRate: number;
+  passThreshold: number;
+  status: 'pass' | 'fail' | 'unstable';
+  tokenStats: MetricStats;
+  costStats: MetricStats;
+  durationStats: MetricStats;
+  failureBreakdown: Record<string, number>;
+  runs: TestCaseResult[];
 }

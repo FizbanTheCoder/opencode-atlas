@@ -1,0 +1,194 @@
+import type BetterSqlite3 from 'better-sqlite3';
+import type { RunResult, TestCaseResult, AssertionResult, TokenUsage, TraceEntry, GitInfo } from '../types.js';
+
+/** Flat run row returned by listRuns (no hydrated children). */
+export interface RunRow {
+  run_id: string;
+  eval_spec: string;
+  agent: string;
+  timestamp: string;
+  status: 'pass' | 'fail' | 'error';
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cost: number;
+  total_duration: number;
+}
+
+/** Options for listRuns filtering. */
+export interface ListRunsOptions {
+  agent?: string;
+  evalSpec?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/**
+ * Insert a complete RunResult into the database.
+ * Runs inside a single transaction — if any insert fails, all are rolled back.
+ */
+export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
+  const insertRunStmt = db.prepare(`
+    INSERT INTO runs (run_id, eval_spec, agent, timestamp,
+      git_branch, git_commit, git_dirty,
+      total_input_tokens, total_output_tokens,
+      total_cost, total_duration, status, meta)
+    VALUES (@run_id, @eval_spec, @agent, @timestamp,
+      @git_branch, @git_commit, @git_dirty,
+      @total_input_tokens, @total_output_tokens,
+      @total_cost, @total_duration, @status, @meta)
+  `);
+
+  const insertTestCaseStmt = db.prepare(`
+    INSERT INTO test_cases (id, run_id, case_id, status, output,
+      duration, input_tokens, output_tokens, cost, trace)
+    VALUES (@id, @run_id, @case_id, @status, @output,
+      @duration, @input_tokens, @output_tokens, @cost, @trace)
+  `);
+
+  const insertAssertionStmt = db.prepare(`
+    INSERT INTO assertions (test_case_id, type, expected, actual, passed, message)
+    VALUES (@test_case_id, @type, @expected, @actual, @passed, @message)
+  `);
+
+  const tx = db.transaction(() => {
+    insertRunStmt.run({
+      run_id: run.runId,
+      eval_spec: run.evalSpec,
+      agent: run.agent,
+      timestamp: run.timestamp.toISOString(),
+      git_branch: run.git?.branch ?? null,
+      git_commit: run.git?.commit ?? null,
+      git_dirty: run.git ? (run.git.dirty ? 1 : 0) : null,
+      total_input_tokens: run.totalTokens.input,
+      total_output_tokens: run.totalTokens.output,
+      total_cost: run.totalCost,
+      total_duration: run.totalDuration,
+      status: run.status,
+      meta: run.meta ? JSON.stringify(run.meta) : null,
+    });
+
+    for (const tc of run.testCases) {
+      insertTestCaseStmt.run({
+        id: tc.id,
+        run_id: run.runId,
+        case_id: tc.caseId,
+        status: tc.status,
+        output: tc.output,
+        duration: tc.duration,
+        input_tokens: tc.tokens.input,
+        output_tokens: tc.tokens.output,
+        cost: tc.cost,
+        trace: JSON.stringify(tc.trace),
+      });
+
+      for (const a of tc.assertions) {
+        insertAssertionStmt.run({
+          test_case_id: tc.id,
+          type: a.type,
+          expected: a.expected ?? null,
+          actual: a.actual ?? null,
+          passed: a.passed ? 1 : 0,
+          message: a.message ?? null,
+        });
+      }
+    }
+  });
+
+  tx();
+}
+
+/**
+ * Retrieve a full RunResult by runId, hydrating test cases and assertions.
+ * Returns null if the run is not found.
+ */
+export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | null {
+  const row = db.prepare('SELECT * FROM runs WHERE run_id = ?').get(runId) as Record<string, unknown> | undefined;
+  if (!row) return null;
+
+  const tcRows = db.prepare('SELECT * FROM test_cases WHERE run_id = ? ORDER BY rowid').all(runId) as Record<string, unknown>[];
+
+  const assertionStmt = db.prepare('SELECT * FROM assertions WHERE test_case_id = ? ORDER BY id');
+
+  const testCases: TestCaseResult[] = tcRows.map((tc) => {
+    const aRows = assertionStmt.all(tc['id'] as string) as Record<string, unknown>[];
+    const assertions: AssertionResult[] = aRows.map((a) => ({
+      type: a['type'] as string,
+      expected: a['expected'] as string | undefined,
+      actual: a['actual'] as string | undefined,
+      passed: a['passed'] === 1,
+      message: (a['message'] as string | null) ?? undefined,
+    }));
+
+    return {
+      id: tc['id'] as string,
+      caseId: tc['case_id'] as string,
+      status: tc['status'] as TestCaseResult['status'],
+      output: tc['output'] as string,
+      duration: tc['duration'] as number,
+      tokens: {
+        input: tc['input_tokens'] as number,
+        output: tc['output_tokens'] as number,
+      } satisfies TokenUsage,
+      cost: tc['cost'] as number,
+      assertions,
+      trace: JSON.parse(tc['trace'] as string || '[]') as TraceEntry[],
+    };
+  });
+
+  let git: GitInfo | null = null;
+  if (row['git_branch'] != null) {
+    git = {
+      branch: row['git_branch'] as string,
+      commit: row['git_commit'] as string,
+      dirty: row['git_dirty'] === 1,
+    };
+  }
+
+  return {
+    runId: row['run_id'] as string,
+    evalSpec: row['eval_spec'] as string,
+    agent: row['agent'] as string,
+    timestamp: new Date(row['timestamp'] as string),
+    git,
+    totalTokens: {
+      input: row['total_input_tokens'] as number,
+      output: row['total_output_tokens'] as number,
+    },
+    totalCost: row['total_cost'] as number,
+    totalDuration: row['total_duration'] as number,
+    status: row['status'] as RunResult['status'],
+    testCases,
+    meta: row['meta'] ? JSON.parse(row['meta'] as string) as Record<string, unknown> : undefined,
+  };
+}
+
+/**
+ * List run rows with optional filtering by agent and/or evalSpec.
+ * Returns flat rows ordered by timestamp descending.
+ */
+export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): RunRow[] {
+  const conditions: string[] = [];
+  const params: Record<string, unknown> = {};
+
+  if (opts?.agent) {
+    conditions.push('agent = @agent');
+    params['agent'] = opts.agent;
+  }
+  if (opts?.evalSpec) {
+    conditions.push('eval_spec = @evalSpec');
+    params['evalSpec'] = opts.evalSpec;
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const limit = opts?.limit ? `LIMIT @limit` : '';
+  const offset = opts?.offset ? `OFFSET @offset` : '';
+
+  if (opts?.limit) params['limit'] = opts.limit;
+  if (opts?.offset) params['offset'] = opts.offset;
+
+  const sql = `SELECT run_id, eval_spec, agent, timestamp, status,
+    total_input_tokens, total_output_tokens, total_cost, total_duration
+    FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
+
+  return db.prepare(sql).all(params) as RunRow[];
+}
