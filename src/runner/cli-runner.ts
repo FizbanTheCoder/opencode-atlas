@@ -4,6 +4,7 @@ import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput } from '../types.js';
 
 const execFileAsync = promisify(execFile);
+const IS_WIN = process.platform === 'win32';
 
 /**
  * Fallback runner using `opencode run` CLI.
@@ -20,7 +21,7 @@ export class CliRunner implements AgentRunner {
     args.push(prompt);
 
     try {
-      const { stdout } = await execFileAsync('opencode', args, {
+      const { stdout } = await execFileAsync(IS_WIN ? 'opencode.cmd' : 'opencode', args, {
         cwd: config.cwd,
         timeout: (config.timeout ?? 300) * 1000,
         maxBuffer: 10 * 1024 * 1024,
