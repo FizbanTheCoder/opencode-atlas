@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../../lib/format';
@@ -27,6 +27,7 @@ interface TestCase {
   run_id: string;
   case_id: string;
   status: string;
+  prompt: string | null;
   output: string;
   duration: number;
   input_tokens: number;
@@ -34,6 +35,14 @@ interface TestCase {
   cost: number;
   assertions: Assertion[];
   trace: TraceEntry[];
+  manual_status: 'pass' | 'fail' | null;
+  manual_note: string | null;
+  reviewed_at: string | null;
+}
+
+/** The effective status = manual override when present, else automated. */
+function effectiveStatus(tc: TestCase): string {
+  return tc.manual_status ?? tc.status;
 }
 
 interface RunDetail {
@@ -118,8 +127,8 @@ export default function RunDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [expandedCases, setExpandedCases] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    fetch(`/api/runs/${id}`)
+  const reload = useCallback(() => {
+    return fetch(`/api/runs/${id}`)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
@@ -133,6 +142,10 @@ export default function RunDetailPage() {
         setLoading(false);
       });
   }, [id]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   const toggleCase = (caseId: string) => {
     setExpandedCases((prev) => {
@@ -247,7 +260,13 @@ export default function RunDetailPage() {
               {run.testCases.map((tc) => {
                 const expanded = expandedCases.has(tc.id);
                 return (
-                  <TestCaseRow key={tc.id} tc={tc} expanded={expanded} onToggle={() => toggleCase(tc.id)} />
+                  <TestCaseRow
+                    key={tc.id}
+                    tc={tc}
+                    expanded={expanded}
+                    onToggle={() => toggleCase(tc.id)}
+                    onReviewed={reload}
+                  />
                 );
               })}
             </tbody>
@@ -258,7 +277,42 @@ export default function RunDetailPage() {
   );
 }
 
-function TestCaseRow({ tc, expanded, onToggle }: { tc: TestCase; expanded: boolean; onToggle: () => void }) {
+function TestCaseRow({
+  tc,
+  expanded,
+  onToggle,
+  onReviewed,
+}: {
+  tc: TestCase;
+  expanded: boolean;
+  onToggle: () => void;
+  onReviewed: () => Promise<void> | void;
+}) {
+  const [note, setNote] = useState(tc.manual_note ?? '');
+  const [saving, setSaving] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const eff = effectiveStatus(tc);
+  const overridden = tc.manual_status != null;
+
+  const submitReview = async (status: 'pass' | 'fail' | null) => {
+    setSaving(true);
+    setReviewError(null);
+    try {
+      const res = await fetch('/api/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ testCaseId: tc.id, status, note: status ? note : null }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      await onReviewed();
+    } catch (e) {
+      setReviewError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <>
       <tr
@@ -270,7 +324,15 @@ function TestCaseRow({ tc, expanded, onToggle }: { tc: TestCase; expanded: boole
         </td>
         <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>{tc.case_id}</td>
         <td style={tdStyle}>
-          <span style={badgeStyle(tc.status)}>{tc.status}</span>
+          <span style={badgeStyle(eff)}>{eff}</span>
+          {overridden && (
+            <span
+              title={`Manually overridden (auto was "${tc.status}")`}
+              style={{ marginLeft: '0.4rem', color: '#a78bfa', fontSize: '0.7rem', fontWeight: 700 }}
+            >
+              ● override
+            </span>
+          )}
         </td>
         <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
           {tc.input_tokens.toLocaleString()} / {tc.output_tokens.toLocaleString()}
@@ -281,6 +343,77 @@ function TestCaseRow({ tc, expanded, onToggle }: { tc: TestCase; expanded: boole
       {expanded && (
         <tr>
           <td colSpan={6} style={{ padding: '0 0.75rem 1rem', backgroundColor: '#0f172a' }}>
+            {/* Input (prompt) */}
+            <div style={{ marginTop: '0.75rem' }}>
+              <h4 style={{ color: '#94a3b8', fontSize: '0.8rem', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Input (prompt)
+              </h4>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '0.75rem',
+                  backgroundColor: '#1e293b',
+                  borderRadius: '0.25rem',
+                  color: '#e2e8f0',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  maxHeight: '200px',
+                  overflow: 'auto',
+                }}
+              >
+                {tc.prompt ?? '— (not recorded for this run)'}
+              </pre>
+            </div>
+
+            {/* Review / override controls */}
+            <div style={{ marginTop: '0.75rem', padding: '0.75rem', backgroundColor: '#131c31', borderRadius: '0.375rem', border: '1px solid #334155' }}>
+              <h4 style={{ color: '#94a3b8', fontSize: '0.8rem', margin: '0 0 0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Human review
+              </h4>
+              <div style={{ color: '#94a3b8', fontSize: '0.8rem', marginBottom: '0.5rem' }}>
+                Automated: <span style={badgeStyle(tc.status)}>{tc.status}</span>
+                {overridden && (
+                  <>
+                    {'  →  Manual: '}
+                    <span style={badgeStyle(tc.manual_status!)}>{tc.manual_status}</span>
+                    {tc.reviewed_at ? <span style={{ marginLeft: '0.5rem', color: '#64748b' }}>({new Date(tc.reviewed_at).toLocaleString()})</span> : null}
+                  </>
+                )}
+              </div>
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Optional note (why you overrode the verdict)"
+                style={{ width: '100%', boxSizing: 'border-box', backgroundColor: '#0f172a', color: '#e2e8f0', border: '1px solid #334155', borderRadius: '0.375rem', padding: '0.5rem 0.75rem', fontSize: '0.85rem', marginBottom: '0.5rem' }}
+              />
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => void submitReview('pass')}
+                  disabled={saving}
+                  style={{ backgroundColor: '#16a34a', color: '#fff', border: 'none', borderRadius: '0.375rem', padding: '0.4rem 0.9rem', cursor: saving ? 'default' : 'pointer', fontWeight: 600 }}
+                >
+                  Mark pass
+                </button>
+                <button
+                  onClick={() => void submitReview('fail')}
+                  disabled={saving}
+                  style={{ backgroundColor: '#dc2626', color: '#fff', border: 'none', borderRadius: '0.375rem', padding: '0.4rem 0.9rem', cursor: saving ? 'default' : 'pointer', fontWeight: 600 }}
+                >
+                  Mark fail
+                </button>
+                <button
+                  onClick={() => void submitReview(null)}
+                  disabled={saving || !overridden}
+                  style={{ backgroundColor: 'transparent', color: '#94a3b8', border: '1px solid #334155', borderRadius: '0.375rem', padding: '0.4rem 0.9rem', cursor: saving || !overridden ? 'default' : 'pointer' }}
+                >
+                  Clear override
+                </button>
+                {saving && <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Saving…</span>}
+                {reviewError && <span style={{ color: '#f87171', fontSize: '0.8rem' }}>{reviewError}</span>}
+              </div>
+            </div>
+
             {/* Assertions */}
             {tc.assertions.length > 0 && (
               <div style={{ marginTop: '0.75rem' }}>
