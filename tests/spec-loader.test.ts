@@ -1,0 +1,267 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  loadEvalSpec,
+  loadEvalSpecs,
+  filterByAgent,
+  filterByTag,
+  filterByLevel,
+} from '../src/eval/spec-loader.js';
+import type { EvalSpec } from '../src/types.js';
+
+describe('spec-loader', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = join(tmpdir(), `agent-eval-spec-test-${Date.now()}`);
+    mkdirSync(tmpDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const validYaml = `
+agent: my-agent
+description: "Test eval spec"
+runner:
+  model: anthropic/claude-sonnet-4-20250514
+  timeout: 60
+metrics:
+  token_budget: 10000
+  time_budget: 30
+test_cases:
+  - id: tc001
+    description: "Basic greeting"
+    prompt: "Say hello"
+    assert:
+      - type: contains
+        value: "hello"
+    tags: [smoke, fast]
+  - id: tc002
+    prompt: "Count to five"
+    assert:
+      - type: regex
+        value: "[1-5]"
+    tags: [regression]
+`;
+
+  describe('loadEvalSpec', () => {
+    it('parses valid spec with agent, test_cases, assertions, tags, metrics', () => {
+      const filepath = join(tmpDir, 'valid.eval.yaml');
+      writeFileSync(filepath, validYaml);
+
+      const spec = loadEvalSpec(filepath);
+
+      expect(spec.agent).toBe('my-agent');
+      expect(spec.description).toBe('Test eval spec');
+      expect(spec.runner?.model).toBe('anthropic/claude-sonnet-4-20250514');
+      expect(spec.runner?.timeout).toBe(60);
+      expect(spec.metrics?.token_budget).toBe(10000);
+      expect(spec.metrics?.time_budget).toBe(30);
+      expect(spec.test_cases).toHaveLength(2);
+      expect(spec.test_cases[0].id).toBe('tc001');
+      expect(spec.test_cases[0].assert[0].type).toBe('contains');
+      expect(spec.test_cases[0].assert[0].value).toBe('hello');
+      expect(spec.test_cases[0].tags).toEqual(['smoke', 'fast']);
+    });
+
+    it('parses spec with mode: skill and skill field', () => {
+      const yaml = `
+skill: code-review
+mode: skill
+description: "Skill eval"
+test_cases:
+  - id: tc_skill_01
+    prompt: "Review this code"
+    assert:
+      - type: llm-judge
+        rubric: "Provides actionable feedback"
+`;
+      const filepath = join(tmpDir, 'skill.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+
+      expect(spec.skill).toBe('code-review');
+      expect(spec.mode).toBe('skill');
+      expect(spec.agent).toBeUndefined();
+      expect(spec.test_cases[0].assert[0].type).toBe('llm-judge');
+    });
+
+    it('parses spec with level: e2e', () => {
+      const yaml = `
+agent: test-agent
+level: e2e
+test_cases:
+  - id: tc_e2e
+    prompt: "Run end-to-end"
+    assert:
+      - type: contains
+        value: "done"
+`;
+      const filepath = join(tmpDir, 'e2e.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+      expect(spec.level).toBe('e2e');
+    });
+
+    it('parses spec with level: unit', () => {
+      const yaml = `
+agent: test-agent
+level: unit
+test_cases:
+  - id: tc_unit
+    prompt: "Unit test"
+    assert:
+      - type: contains
+        value: "pass"
+`;
+      const filepath = join(tmpDir, 'unit.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+      expect(spec.level).toBe('unit');
+    });
+
+    it('throws on missing agent field when mode is not skill', () => {
+      const yaml = `
+description: "No agent"
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: contains
+        value: "hi"
+`;
+      const filepath = join(tmpDir, 'no-agent.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      expect(() => loadEvalSpec(filepath)).toThrow();
+    });
+
+    it('throws on empty test_cases', () => {
+      const yaml = `
+agent: test-agent
+test_cases: []
+`;
+      const filepath = join(tmpDir, 'empty-cases.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      expect(() => loadEvalSpec(filepath)).toThrow();
+    });
+  });
+
+  describe('loadEvalSpecs', () => {
+    it('loads only .eval.yaml and .eval.yml files', () => {
+      writeFileSync(join(tmpDir, 'one.eval.yaml'), validYaml);
+      writeFileSync(
+        join(tmpDir, 'two.eval.yml'),
+        `
+agent: second-agent
+test_cases:
+  - id: tc_two
+    prompt: "Hello"
+    assert:
+      - type: contains
+        value: "hi"
+`,
+      );
+      // These should be ignored
+      writeFileSync(join(tmpDir, 'readme.md'), '# Readme');
+      writeFileSync(join(tmpDir, 'config.yaml'), 'key: value');
+      writeFileSync(join(tmpDir, 'not-eval.yaml'), 'agent: ignored');
+
+      const specs = loadEvalSpecs(tmpDir);
+
+      expect(specs).toHaveLength(2);
+      const agents = specs.map((s) => s.agent).sort();
+      expect(agents).toEqual(['my-agent', 'second-agent']);
+    });
+  });
+
+  describe('filterByAgent', () => {
+    it('returns specs matching the agent name', () => {
+      const specs: EvalSpec[] = [
+        { agent: 'alpha', test_cases: [{ id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] }] },
+        { agent: 'beta', test_cases: [{ id: '2', prompt: 'p', assert: [{ type: 'contains', value: 'y' }] }] },
+        { agent: 'alpha', test_cases: [{ id: '3', prompt: 'p', assert: [{ type: 'contains', value: 'z' }] }] },
+      ];
+
+      const result = filterByAgent(specs, 'alpha');
+      expect(result).toHaveLength(2);
+      expect(result.every((s) => s.agent === 'alpha')).toBe(true);
+    });
+
+    it('returns empty array when no match', () => {
+      const specs: EvalSpec[] = [
+        { agent: 'alpha', test_cases: [{ id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] }] },
+      ];
+      expect(filterByAgent(specs, 'nope')).toEqual([]);
+    });
+  });
+
+  describe('filterByTag', () => {
+    it('returns specs that have at least one test case with the given tag', () => {
+      const specs: EvalSpec[] = [
+        {
+          agent: 'a',
+          test_cases: [
+            { id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }], tags: ['smoke', 'fast'] },
+          ],
+        },
+        {
+          agent: 'b',
+          test_cases: [
+            { id: '2', prompt: 'p', assert: [{ type: 'contains', value: 'y' }], tags: ['regression'] },
+          ],
+        },
+        {
+          agent: 'c',
+          test_cases: [
+            { id: '3', prompt: 'p', assert: [{ type: 'contains', value: 'z' }] },
+          ],
+        },
+      ];
+
+      const result = filterByTag(specs, 'smoke');
+      expect(result).toHaveLength(1);
+      expect(result[0].agent).toBe('a');
+    });
+
+    it('returns empty array when no test case has the tag', () => {
+      const specs: EvalSpec[] = [
+        {
+          agent: 'a',
+          test_cases: [{ id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }], tags: ['other'] }],
+        },
+      ];
+      expect(filterByTag(specs, 'missing')).toEqual([]);
+    });
+  });
+
+  describe('filterByLevel', () => {
+    it('returns specs matching the level', () => {
+      const specs: EvalSpec[] = [
+        { agent: 'a', level: 'e2e', test_cases: [{ id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] }] },
+        { agent: 'b', level: 'unit', test_cases: [{ id: '2', prompt: 'p', assert: [{ type: 'contains', value: 'y' }] }] },
+        { agent: 'c', test_cases: [{ id: '3', prompt: 'p', assert: [{ type: 'contains', value: 'z' }] }] },
+      ];
+
+      expect(filterByLevel(specs, 'e2e')).toHaveLength(1);
+      expect(filterByLevel(specs, 'e2e')[0].agent).toBe('a');
+      expect(filterByLevel(specs, 'unit')).toHaveLength(1);
+      expect(filterByLevel(specs, 'unit')[0].agent).toBe('b');
+    });
+
+    it('returns empty array when no spec matches', () => {
+      const specs: EvalSpec[] = [
+        { agent: 'a', test_cases: [{ id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] }] },
+      ];
+      expect(filterByLevel(specs, 'e2e')).toEqual([]);
+    });
+  });
+});

@@ -1,0 +1,134 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, extname } from 'node:path';
+import { parse } from 'yaml';
+import { z } from 'zod';
+import type { EvalSpec } from '../types.js';
+
+/** Zod schema for a single assertion definition. */
+const AssertionDefSchema = z.object({
+  type: z.enum([
+    'contains',
+    'not_contains',
+    'regex',
+    'schema',
+    'llm-judge',
+    'trajectory',
+    'guideline-check',
+    'agents-md-check',
+    'invocation',
+    'custom',
+  ]),
+  value: z.string().optional(),
+  pattern: z.string().optional(),
+  schema: z.record(z.unknown()).optional(),
+  rubric: z.string().optional(),
+  model: z.string().optional(),
+  expect_tools: z.array(z.string()).optional(),
+  expect_skills: z.array(z.string()).optional(),
+  forbid_skills: z.array(z.string()).optional(),
+  expect_subagents: z.array(z.string()).optional(),
+  forbid_subagents: z.array(z.string()).optional(),
+  source: z.string().optional(),
+  sections: z.array(z.string()).optional(),
+  file: z.string().optional(),
+});
+
+/** Zod schema for a test case definition. */
+const TestCaseDefSchema = z.object({
+  id: z.string(),
+  description: z.string().optional(),
+  prompt: z.string(),
+  assert: z.array(AssertionDefSchema).min(1),
+  tags: z.array(z.string()).optional(),
+});
+
+/** Zod schema for runner configuration. */
+const RunnerDefSchema = z.object({
+  model: z.string().optional(),
+  cwd: z.string().optional(),
+  timeout: z.number().optional(),
+  command: z.string().optional(),
+});
+
+/** Zod schema for metrics budgets. */
+const MetricsDefSchema = z.object({
+  token_budget: z.number().optional(),
+  time_budget: z.number().optional(),
+});
+
+/** Zod schema for a complete eval specification. */
+const EvalSpecSchema = z
+  .object({
+    agent: z.string().optional(),
+    skill: z.string().optional(),
+    description: z.string().optional(),
+    level: z.enum(['e2e', 'unit']).optional(),
+    mode: z.enum(['standalone', 'subagent', 'skill']).optional(),
+    runner: RunnerDefSchema.optional(),
+    test_cases: z.array(TestCaseDefSchema).min(1),
+    metrics: MetricsDefSchema.optional(),
+  })
+  .refine(
+    (spec) => spec.mode === 'skill' || spec.agent != null,
+    { message: 'agent is required when mode is not "skill"' },
+  );
+
+/**
+ * Load and validate a single eval spec from a YAML file.
+ * @param filepath - Path to the `.eval.yaml` file.
+ * @returns Parsed and validated EvalSpec.
+ * @throws {z.ZodError} if validation fails.
+ * @throws {Error} if the file cannot be read or parsed.
+ */
+export function loadEvalSpec(filepath: string): EvalSpec {
+  const raw = readFileSync(filepath, 'utf-8');
+  const parsed = parse(raw);
+  return EvalSpecSchema.parse(parsed) as EvalSpec;
+}
+
+/**
+ * Load all `*.eval.yaml` / `*.eval.yml` files from a directory.
+ * @param dir - Directory path to scan.
+ * @returns Array of validated EvalSpecs.
+ */
+export function loadEvalSpecs(dir: string): EvalSpec[] {
+  const entries = readdirSync(dir);
+  const specs: EvalSpec[] = [];
+
+  for (const entry of entries) {
+    if (entry.endsWith('.eval.yaml') || entry.endsWith('.eval.yml')) {
+      specs.push(loadEvalSpec(join(dir, entry)));
+    }
+  }
+
+  return specs;
+}
+
+/**
+ * Filter specs to those targeting a specific agent.
+ * @param specs - Array of EvalSpecs.
+ * @param agent - Agent name to match.
+ */
+export function filterByAgent(specs: EvalSpec[], agent: string): EvalSpec[] {
+  return specs.filter((s) => s.agent === agent);
+}
+
+/**
+ * Filter specs to those containing at least one test case with the given tag.
+ * @param specs - Array of EvalSpecs.
+ * @param tag - Tag to match.
+ */
+export function filterByTag(specs: EvalSpec[], tag: string): EvalSpec[] {
+  return specs.filter((s) =>
+    s.test_cases.some((tc) => tc.tags?.includes(tag)),
+  );
+}
+
+/**
+ * Filter specs by evaluation level.
+ * @param specs - Array of EvalSpecs.
+ * @param level - Level to match ('e2e' or 'unit').
+ */
+export function filterByLevel(specs: EvalSpec[], level: string): EvalSpec[] {
+  return specs.filter((s) => s.level === level);
+}
