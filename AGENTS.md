@@ -47,6 +47,7 @@ Non-obvious notes:
 
 - Runs are attributed to a project via `runs.project` (display name) and `runs.project_path` (absolute, the canonical scoping key). The CLI tags runs from `--project-dir` automatically; `--project-name` overrides the display name. A run without `--project-dir` is "Unassigned". `initDatabase` migrates older DBs by adding the columns (`PRAGMA table_info` + `ALTER TABLE`).
 - The dashboard's global **Project** switcher (nav) sets a single shared "current project" (`src/dashboard/lib/current-project.ts`, localStorage) that scopes stats and drives Run/Map. API routes filter via `project` param → `src/dashboard/lib/project-filter.ts` (`'unassigned'` → `project_path IS NULL`). Changing the switcher reloads so every page re-reads the scope.
+- Runs are also tagged with the git branch/commit of the project (`getGitInfo(projectDir)` in `src/cli/run.ts`), so results map to the branch's changes. A **Branch** switcher in the nav scopes stats by `git_branch` (`branchFilter`/`buildRunScope` in `project-filter.ts`, `branch` param on `/api/runs|agents|trends`). `/api/branches?project=<path>` returns the branches that have runs plus the project's live current branch (via `git -C <dir> rev-parse --abbrev-ref HEAD`). The Runs table has a Branch column. `listRuns` supports a `branch` filter (`'none'` → `git_branch IS NULL`).
 
 ### CLI runner (no external model)
 

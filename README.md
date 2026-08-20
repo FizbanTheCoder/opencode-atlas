@@ -107,9 +107,12 @@ From the dashboard you can also **manage project locations** and **run evals dir
 - The **Map** page uses the same location picker to inspect any project's agents, skills, and dependencies.
 - Running from the dashboard shells out to `agent-eval run --project-dir <path>` and therefore needs the OpenCode server (`opencode serve`) running, just like the CLI.
 
-### Project scoping
+### Project & branch scoping
 
-Every run is attributed to a project (the `.opencode` location it targets). Use the **Project** dropdown in the top nav to scope all statistics — Overview, Runs, Trends, and Compare — to a single project, or to "All projects" / "Unassigned". From the CLI, runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs made before project scoping (or without `--project-dir`) appear under "Unassigned".
+Every run is attributed to a project (the `.opencode` location it targets) and to the git branch it ran on. Use the **Project** and **Branch** dropdowns in the top nav to scope all statistics — Overview, Runs, Trends, and Compare — to a single project and/or branch (including "the branch you're on now"), or to "All".
+
+- Projects: runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs without `--project-dir` appear under "Unassigned".
+- Branches: the branch/commit are captured from the project's git repo, so results map to the changes on that branch. The Runs table shows a Branch column, and the Branch dropdown lists branches that have runs plus the project's live current branch.
 
 Try it against the bundled fixtures in `examples/greeter-project` and `examples/calculator-project`.
 
