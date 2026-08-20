@@ -116,6 +116,10 @@ Every run is attributed to a project (the `.opencode` location it targets) and t
 
 Try it against the bundled fixtures in `examples/greeter-project` and `examples/calculator-project`.
 
+### Human review & manual override
+
+Open a run's detail page to review each test case with its **input (prompt)**, output, and assertions in view. If the automated verdict is wrong, use **Mark pass / Mark fail / Clear override** (with an optional note) to set the saved verdict. The automated result is kept for the audit trail, while the **effective** status (manual override when present) drives the run status and all statistics.
+
 ## Project Discovery
 
 Scan a project to discover agents, skills, and eval coverage:
