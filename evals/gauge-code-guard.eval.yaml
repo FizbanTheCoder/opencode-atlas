@@ -1,0 +1,44 @@
+skill: gauge-code-guard
+description: "Unit test — Gauge step code convention enforcement"
+level: unit
+mode: skill
+
+runner:
+  model: anthropic/claude-sonnet-4-20250514
+  cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
+  timeout: 60
+
+test_cases:
+  - id: skill_detects_argN
+    description: "Skill flags argN naming convention violation"
+    prompt: |
+      Review this Gauge step implementation for convention violations:
+      ```typescript
+      step("Add item to cart <arg1> <arg2>", async (arg1, arg2) => {
+        const response = await addToCart(arg1, arg2);
+        assert.ok(response.status === 200);
+      });
+      ```
+    assert:
+      - type: regex
+        pattern: "(?i)(arg1|arg2|naming|convention|descriptive|parameter)"
+    tags: [unit, skill, convention]
+
+  - id: skill_approves_good_code
+    description: "Skill approves correctly formatted step"
+    prompt: |
+      Review this Gauge step implementation for convention violations:
+      ```typescript
+      step("Create cart for shop <shopId>", async (shopId: string) => {
+        const response = await createCart({ shopId });
+        assert.strictEqual(response.status, 201);
+      });
+      ```
+    assert:
+      - type: not_contains
+        value: "violation"
+    tags: [unit, skill, happy-path]
+
+metrics:
+  token_budget: 10000
+  time_budget: 30

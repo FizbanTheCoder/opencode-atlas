@@ -4,15 +4,15 @@ import type { RunConfig, RunOutput, TraceEntry } from '../types.js';
 import { TraceCollector } from '../instrument/trace-collector.js';
 
 /**
- * Agent runner using @opencode-ai/sdk.
- * Connects to a running OpenCode server or starts one.
+ * Agent runner using OpenCode REST API.
+ * Connects to a running OpenCode server (opencode serve).
  */
 export class OpenCodeRunner implements AgentRunner {
   private serverUrl: string;
   private traceListener?: (event: TraceEntry) => void;
 
   constructor(serverUrl?: string) {
-    this.serverUrl = serverUrl ?? 'http://localhost:4096';
+    this.serverUrl = (serverUrl ?? 'http://localhost:4096').replace(/\/$/, '');
   }
 
   subscribe(listener: (event: TraceEntry) => void): void {
@@ -31,66 +31,89 @@ export class OpenCodeRunner implements AgentRunner {
     }
 
     try {
-      const { createOpencodeClient } = await import('@opencode-ai/sdk');
-      const client = createOpencodeClient({ baseUrl: this.serverUrl });
-
-      const session = await (client.session as any).create({
-        body: { agent: config.agent },
+      // Create session
+      const sessionResp = await fetch(`${this.serverUrl}/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
       });
-
-      // Subscribe to events for trace collection
-      if (this.traceListener) {
-        (client.event as any).subscribe((event: Record<string, unknown>) => {
-          const entry: TraceEntry = {
-            timestamp: Date.now(),
-            type: (event['type'] as TraceEntry['type']) ?? 'model_call',
-            name: (event['name'] as string) ?? 'unknown',
-            input: event['input'] as string | undefined,
-            output: event['output'] as string | undefined,
-            duration: 0,
-          };
-          collector.push(entry);
-          this.traceListener!(entry);
-        });
+      if (!sessionResp.ok) {
+        throw new Error(`Failed to create session: ${sessionResp.status} ${await sessionResp.text()}`);
       }
+      const session = await sessionResp.json() as { id: string };
 
-      const response = await (client.session as any).prompt({
-        path: { id: session.data.id },
-        body: {
-          content: fullPrompt,
-          ...(config.model ? { model: config.model } : {}),
-        },
+      // Send message
+      const msgResp = await fetch(`${this.serverUrl}/session/${session.id}/message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          parts: [{ type: 'text', text: fullPrompt }],
+        }),
       });
+      if (!msgResp.ok) {
+        throw new Error(`Failed to send message: ${msgResp.status} ${await msgResp.text()}`);
+      }
+      const msgData = await msgResp.json() as {
+        info: {
+          cost: number;
+          tokens: {
+            total: number;
+            input: number;
+            output: number;
+            reasoning: number;
+            cache: { read: number; write: number };
+          };
+          modelID: string;
+          providerID: string;
+        };
+        parts: Array<{
+          type: string;
+          content?: string;
+          text?: string;
+        }>;
+      };
 
       const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
 
-      const messages: Array<Record<string, unknown>> = response.data?.messages ?? [];
-      let totalIn = 0;
-      let totalOut = 0;
-      let totalCost = 0;
-      let lastOutput = '';
+      // Extract output text from parts
+      const textParts = msgData.parts
+        .filter((p) => p.type === 'text')
+        .map((p) => p.content ?? p.text ?? '');
+      const output = textParts.join('\n').trim();
 
-      for (const msg of messages) {
-        if (msg['role'] === 'assistant') {
-          const tokens = msg['tokens'] as Record<string, number> | undefined;
-          totalIn += tokens?.['input'] ?? 0;
-          totalOut += tokens?.['output'] ?? 0;
-          totalCost += (msg['cost'] as number) ?? 0;
-          lastOutput = (msg['content'] as string) ?? lastOutput;
+      // Extract tokens and cost
+      const tokens = {
+        input: msgData.info?.tokens?.input ?? 0,
+        output: msgData.info?.tokens?.output ?? 0,
+      };
+      const cost = msgData.info?.cost ?? 0;
+
+      // Record model call in trace
+      collector.push({
+        timestamp: 0,
+        type: 'model_call',
+        name: `${msgData.info?.providerID ?? 'unknown'}/${msgData.info?.modelID ?? 'unknown'}`,
+        duration: elapsed,
+        tokens,
+      });
+
+      if (this.traceListener) {
+        for (const entry of collector.getEntries()) {
+          this.traceListener(entry);
         }
       }
 
       return {
-        output: lastOutput,
-        tokens: { input: totalIn, output: totalOut },
-        cost: totalCost,
+        output,
+        tokens,
+        cost,
         duration: elapsed,
         trace: collector.getEntries(),
       };
     } catch (err) {
       const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
       throw new Error(
-        `OpenCode SDK runner failed after ${elapsed.toFixed(0)}ms: ${
+        `OpenCode runner failed after ${elapsed.toFixed(0)}ms: ${
           err instanceof Error ? err.message : String(err)
         }`
       );

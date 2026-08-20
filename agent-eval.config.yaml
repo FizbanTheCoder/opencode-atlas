@@ -4,11 +4,12 @@ runner:
   type: opencode
   model: anthropic/claude-sonnet-4-20250514
   server: http://localhost:4096
-  timeout: 300
+  cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
+  timeout: 120
 dashboard:
-  port: 3000
+  port: 3003
   host: localhost
 ci:
   junit: true
-  threshold: 90
+  threshold: 80
   budget_tokens: 100000

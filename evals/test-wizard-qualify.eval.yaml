@@ -1,0 +1,42 @@
+agent: test-wizard-qualify
+description: "Unit test — shallow coverage and duplicate check"
+level: unit
+mode: subagent
+
+runner:
+  model: anthropic/claude-sonnet-4-20250514
+  cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
+  timeout: 60
+
+test_cases:
+  - id: unit_qualify_new_scenario
+    description: "Qualifies a new unique scenario for processing"
+    prompt: |
+      Check this scenario for duplicates and coverage:
+      Scenario name: "Verify cart creation with valid shop"
+      Steps:
+        - Request cart creation for shop "testShop123"
+        - Verify response status is 201
+        - Verify response contains cart ID
+    assert:
+      - type: contains
+        value: "proceed"
+    tags: [unit, qualify, happy-path]
+
+  - id: unit_qualify_returns_missing
+    description: "Reports missing steps when automation gaps exist"
+    prompt: |
+      Check this scenario for duplicates and coverage:
+      Scenario name: "Complex WebSocket streaming test"
+      Steps:
+        - Open WebSocket connection to /ws/stream
+        - Send binary frame with checksum
+        - Verify frame-level acknowledgment
+    assert:
+      - type: regex
+        pattern: "(?i)(missing|not.*found|gap|unavailable)"
+    tags: [unit, qualify, edge-case]
+
+metrics:
+  token_budget: 15000
+  time_budget: 30

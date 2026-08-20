@@ -38,7 +38,10 @@ export default function MapPage() {
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/map')
+    const params = new URLSearchParams(window.location.search);
+    const cwd = params.get('cwd');
+    const apiUrl = cwd ? `/api/map?cwd=${encodeURIComponent(cwd)}` : '/api/map';
+    fetch(apiUrl)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
       .then(setMap)
       .catch((e: Error) => setError(e.message));
