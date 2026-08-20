@@ -21,7 +21,18 @@ Non-obvious notes:
 
 - `bin/agent-eval.js` imports from `dist/`, so you must run `npm run build` (or keep `npm run dev` running) before invoking the CLI. A fresh checkout has no `dist/`.
 - Launch the dashboard from the repo root with `node bin/agent-eval.js dashboard --port <port>` (runs `next dev` in `src/dashboard`). It sets `AGENT_EVAL_DB` to `<cwd>/agent-eval.db`, so run it from the directory containing the SQLite DB you want to view. The first `dashboard` invocation runs `npm install` inside `src/dashboard` if `node_modules` is missing.
-- The `run` command invokes an external agent runner. With `runner.type: opencode` (the default) it needs an OpenCode server (default `http://localhost:4096`) or the `opencode` CLI, plus a model API key (e.g. Anthropic). Without those, `agent-eval run` still executes the full pipeline but records runs with status `error`.
-- To exercise the eval pipeline end-to-end without a paid model, set `runner.type: cli` in `agent-eval.config.yaml` and put an executable named `opencode` on `PATH` that echoes deterministic output; assertions (`contains`, `regex`, etc.) then run against that output and can pass.
+- The `run` command invokes an external agent runner. With `runner.type: opencode` (the default) it needs a running OpenCode server (default `http://localhost:4096`). Without one, `agent-eval run` still executes the full pipeline but records runs with status `error`.
+
+### Running the real OpenCode runner
+
+- Install the OpenCode CLI (one-time; not in the update script — it is a large external runtime, expected to persist via the environment snapshot): `curl -fsSL https://opencode.ai/install | bash`. It installs to `~/.opencode/bin/opencode` and adds that dir to `~/.bashrc`.
+- Start the server (long-running; run it in its own terminal/tmux session): `opencode serve --port 4096`.
+- Point the config at it: `runner.type: opencode` and `runner.server: http://localhost:4096` in `agent-eval.config.yaml`.
+- Non-obvious: `OpenCodeRunner` does NOT forward `runner.model` from the eval spec to OpenCode. The model is whatever OpenCode's own default is. Set it in `~/.config/opencode/opencode.json`, e.g. `{ "model": "anthropic/claude-sonnet-4-20250514" }`. OpenCode picks up provider keys from env (e.g. `ANTHROPIC_API_KEY`); add that as an environment secret to use Anthropic. OpenCode also ships free models (e.g. `opencode/deepseek-v4-flash-free`) usable without a key for smoke-testing the integration.
+- `runner.cwd` (in the config / spec) is the directory OpenCode opens the session in; the committed config points at a Windows path, so override it locally.
+
+### CLI runner (no external model)
+
+- To exercise the eval pipeline end-to-end without any model, set `runner.type: cli` in `agent-eval.config.yaml` and put an executable named `opencode` on `PATH` that echoes deterministic output; assertions (`contains`, `regex`, etc.) then run against that output and can pass.
 - SQLite DB files (`agent-eval.db`) are gitignored; the repo also tracks empty `agent-eval.db-shm` / `agent-eval.db-wal` sidecar files.
 - The committed `agent-eval.config.yaml` has a Windows `runner.cwd` path; override it (or the config) when running locally.
