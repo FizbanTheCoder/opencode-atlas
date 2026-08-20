@@ -45,3 +45,18 @@ export function resolveProjectDir(
   const chosen = projectDirOpt ?? specCwd;
   return chosen ? toAbsoluteDir(chosen, base) : undefined;
 }
+
+/**
+ * Derive a human-readable project name.
+ * Precedence: explicit `--project-name` flag > basename of the project path.
+ * Returns `undefined` when there is no project (run is "unassigned").
+ */
+export function resolveProjectName(
+  projectNameOpt?: string,
+  projectPath?: string,
+): string | undefined {
+  if (projectNameOpt?.trim()) return projectNameOpt.trim();
+  if (!projectPath) return undefined;
+  const parts = projectPath.split(/[\\/]/).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : undefined;
+}

@@ -1,0 +1,101 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type BetterSqlite3 from 'better-sqlite3';
+import { initDatabase } from '../../src/storage/database.js';
+import { insertRun, getRun, listRuns } from '../../src/storage/runs.js';
+import type { RunResult } from '../../src/types.js';
+
+function makeRun(overrides: Partial<RunResult> = {}): RunResult {
+  return {
+    runId: overrides.runId ?? crypto.randomUUID(),
+    evalSpec: 'spec',
+    agent: overrides.agent ?? 'agentA',
+    timestamp: new Date(),
+    project: overrides.project,
+    projectPath: overrides.projectPath,
+    git: null,
+    totalTokens: { input: 1, output: 1 },
+    totalCost: 0,
+    totalDuration: 100,
+    status: overrides.status ?? 'pass',
+    testCases: [],
+  };
+}
+
+describe('project-scoped storage', () => {
+  let tmp: string;
+  let dbPath: string;
+  let db: BetterSqlite3.Database;
+
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'proj-scope-'));
+    dbPath = join(tmp, 'test.db');
+    db = initDatabase(dbPath);
+  });
+
+  afterEach(() => {
+    db.close();
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('persists project and project_path and hydrates them back', () => {
+    const run = makeRun({ project: 'Project A', projectPath: '/abs/project-a' });
+    insertRun(db, run);
+    const loaded = getRun(db, run.runId);
+    expect(loaded?.project).toBe('Project A');
+    expect(loaded?.projectPath).toBe('/abs/project-a');
+  });
+
+  it('treats a run with no project as unassigned (undefined fields)', () => {
+    const run = makeRun();
+    insertRun(db, run);
+    const loaded = getRun(db, run.runId);
+    expect(loaded?.project).toBeUndefined();
+    expect(loaded?.projectPath).toBeUndefined();
+  });
+
+  it('filters runs by project path', () => {
+    insertRun(db, makeRun({ project: 'A', projectPath: '/p/a' }));
+    insertRun(db, makeRun({ project: 'A', projectPath: '/p/a' }));
+    insertRun(db, makeRun({ project: 'B', projectPath: '/p/b' }));
+    insertRun(db, makeRun()); // unassigned
+
+    expect(listRuns(db, { project: '/p/a' })).toHaveLength(2);
+    expect(listRuns(db, { project: '/p/b' })).toHaveLength(1);
+    expect(listRuns(db)).toHaveLength(4);
+  });
+
+  it('filters unassigned runs with the "unassigned" sentinel', () => {
+    insertRun(db, makeRun({ project: 'A', projectPath: '/p/a' }));
+    insertRun(db, makeRun());
+    insertRun(db, makeRun());
+
+    const unassigned = listRuns(db, { project: 'unassigned' });
+    expect(unassigned).toHaveLength(2);
+    expect(unassigned.every((r) => r.project_path === null)).toBe(true);
+  });
+
+  it('migrates a pre-existing runs table that lacks the project columns', () => {
+    // Simulate an old DB: drop the new columns by recreating the table without them.
+    db.exec('DROP TABLE runs');
+    db.exec(`CREATE TABLE runs (
+      run_id TEXT PRIMARY KEY, eval_spec TEXT NOT NULL, agent TEXT NOT NULL,
+      timestamp TEXT NOT NULL, git_branch TEXT, git_commit TEXT, git_dirty INTEGER,
+      total_input_tokens INTEGER, total_output_tokens INTEGER, total_cost REAL,
+      total_duration REAL, status TEXT NOT NULL, meta TEXT)`);
+    db.close();
+
+    // Re-open through initDatabase, which should add the missing columns.
+    db = initDatabase(dbPath);
+    const cols = (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toContain('project');
+    expect(cols).toContain('project_path');
+
+    // And inserts with project attribution now work.
+    const run = makeRun({ project: 'A', projectPath: '/p/a' });
+    insertRun(db, run);
+    expect(getRun(db, run.runId)?.projectPath).toBe('/p/a');
+  });
+});

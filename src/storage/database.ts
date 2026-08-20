@@ -22,6 +22,8 @@ export function initDatabase(filepath: string): Database.Database {
       git_branch     TEXT,
       git_commit     TEXT,
       git_dirty      INTEGER,
+      project        TEXT,
+      project_path   TEXT,
       total_input_tokens  INTEGER NOT NULL DEFAULT 0,
       total_output_tokens INTEGER NOT NULL DEFAULT 0,
       total_cost     REAL NOT NULL DEFAULT 0,
@@ -60,5 +62,26 @@ export function initDatabase(filepath: string): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_assertions_tc   ON assertions(test_case_id);
   `);
 
+  migrateRuns(db);
+
   return db;
+}
+
+/**
+ * Idempotently bring an existing `runs` table up to date. Older databases were
+ * created before project-scoping, so add the `project` / `project_path` columns
+ * when missing. New databases already have them from the CREATE above.
+ */
+function migrateRuns(db: Database.Database): void {
+  const columns = db.prepare(`PRAGMA table_info(runs)`).all() as { name: string }[];
+  const names = new Set(columns.map((c) => c.name));
+
+  if (!names.has('project')) {
+    db.exec(`ALTER TABLE runs ADD COLUMN project TEXT`);
+  }
+  if (!names.has('project_path')) {
+    db.exec(`ALTER TABLE runs ADD COLUMN project_path TEXT`);
+  }
+
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_path)`);
 }

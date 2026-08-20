@@ -56,6 +56,10 @@ export interface RunResult {
   evalSpec: string;
   agent: string;
   timestamp: Date;
+  /** Human-readable project name this run belongs to (optional). */
+  project?: string;
+  /** Absolute path of the project root (the `.opencode` location); canonical scoping key. */
+  projectPath?: string;
   git: GitInfo | null;
   totalTokens: TokenUsage;
   totalCost: number;

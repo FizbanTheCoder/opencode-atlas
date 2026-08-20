@@ -7,6 +7,7 @@ import {
   assertDirExists,
   resolveEvalsDir,
   resolveProjectDir,
+  resolveProjectName,
 } from '../../src/cli/run-paths.js';
 
 describe('run-paths', () => {
@@ -87,6 +88,23 @@ describe('run-paths', () => {
     it('resolves to an absolute path', () => {
       const dir = resolve('/base', 'proj');
       expect(resolveProjectDir('proj', undefined, '/base')).toBe(dir);
+    });
+  });
+
+  describe('resolveProjectName', () => {
+    it('prefers the explicit name flag', () => {
+      expect(resolveProjectName('My Project', '/abs/other')).toBe('My Project');
+    });
+
+    it('derives the name from the project path basename', () => {
+      expect(resolveProjectName(undefined, '/home/user/greeter-project')).toBe('greeter-project');
+      expect(resolveProjectName(undefined, '/home/user/greeter-project/')).toBe('greeter-project');
+      expect(resolveProjectName('  ', 'C:\\work\\calc-project')).toBe('calc-project');
+    });
+
+    it('returns undefined when there is no project', () => {
+      expect(resolveProjectName(undefined, undefined)).toBeUndefined();
+      expect(resolveProjectName('', undefined)).toBeUndefined();
     });
   });
 

@@ -7,6 +7,8 @@ export interface RunRow {
   eval_spec: string;
   agent: string;
   timestamp: string;
+  project: string | null;
+  project_path: string | null;
   status: 'pass' | 'fail' | 'error';
   total_input_tokens: number;
   total_output_tokens: number;
@@ -18,6 +20,11 @@ export interface RunRow {
 export interface ListRunsOptions {
   agent?: string;
   evalSpec?: string;
+  /**
+   * Scope by project. An absolute project path filters to that project;
+   * the literal `'unassigned'` filters to runs with no project attribution.
+   */
+  project?: string;
   limit?: number;
   offset?: number;
 }
@@ -29,11 +36,11 @@ export interface ListRunsOptions {
 export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
   const insertRunStmt = db.prepare(`
     INSERT INTO runs (run_id, eval_spec, agent, timestamp,
-      git_branch, git_commit, git_dirty,
+      git_branch, git_commit, git_dirty, project, project_path,
       total_input_tokens, total_output_tokens,
       total_cost, total_duration, status, meta)
     VALUES (@run_id, @eval_spec, @agent, @timestamp,
-      @git_branch, @git_commit, @git_dirty,
+      @git_branch, @git_commit, @git_dirty, @project, @project_path,
       @total_input_tokens, @total_output_tokens,
       @total_cost, @total_duration, @status, @meta)
   `);
@@ -59,6 +66,8 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
       git_branch: run.git?.branch ?? null,
       git_commit: run.git?.commit ?? null,
       git_dirty: run.git ? (run.git.dirty ? 1 : 0) : null,
+      project: run.project ?? null,
+      project_path: run.projectPath ?? null,
       total_input_tokens: run.totalTokens.input,
       total_output_tokens: run.totalTokens.output,
       total_cost: run.totalCost,
@@ -149,6 +158,8 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
     evalSpec: row['eval_spec'] as string,
     agent: row['agent'] as string,
     timestamp: new Date(row['timestamp'] as string),
+    project: (row['project'] as string | null) ?? undefined,
+    projectPath: (row['project_path'] as string | null) ?? undefined,
     git,
     totalTokens: {
       input: row['total_input_tokens'] as number,
@@ -178,6 +189,12 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
     conditions.push('eval_spec = @evalSpec');
     params['evalSpec'] = opts.evalSpec;
   }
+  if (opts?.project === 'unassigned') {
+    conditions.push('project_path IS NULL');
+  } else if (opts?.project) {
+    conditions.push('project_path = @project');
+    params['project'] = opts.project;
+  }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const limit = opts?.limit ? `LIMIT @limit` : '';
@@ -186,7 +203,7 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
   if (opts?.limit) params['limit'] = opts.limit;
   if (opts?.offset) params['offset'] = opts.offset;
 
-  const sql = `SELECT run_id, eval_spec, agent, timestamp, status,
+  const sql = `SELECT run_id, eval_spec, agent, timestamp, project, project_path, status,
     total_input_tokens, total_output_tokens, total_cost, total_duration
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 

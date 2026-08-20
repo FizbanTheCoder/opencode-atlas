@@ -18,7 +18,7 @@ import { initDatabase } from '../storage/database.js';
 import { insertRun } from '../storage/runs.js';
 import { printRunResult } from '../reporter/terminal.js';
 import { generateJunit } from '../reporter/junit.js';
-import { resolveEvalsDir, resolveProjectDir, assertDirExists } from './run-paths.js';
+import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
 import type {
   EvalSpec,
   TestCaseDef,
@@ -167,6 +167,7 @@ interface RunOptions {
   projectDir?: string;
   cwd?: string;
   evalsDir?: string;
+  projectName?: string;
 }
 
 export const runCommand = new Command('run')
@@ -183,12 +184,17 @@ export const runCommand = new Command('run')
   .option('--json', 'Output JSON to stdout instead of terminal report')
   .option('--project-dir <path>', 'Project directory containing .opencode/ to test against (overrides runner.cwd)')
   .option('--cwd <path>', 'Alias for --project-dir')
+  .option('--project-name <name>', 'Human-readable project name to attribute runs to (defaults to the project dir name)')
   .option('--evals-dir <path>', 'Directory containing *.eval.yaml specs (overrides config evals_dir)')
   .action(async (opts: RunOptions) => {
     const config = loadConfig();
 
     // Resolve project + evals directories (flags override config/spec; always absolute)
     const projectDirOverride = opts.projectDir ?? opts.cwd;
+    // Attribution uses only the explicit project dir: a run without --project-dir
+    // is "unassigned" rather than tagged with an unrelated config runner.cwd.
+    const runProjectPath = resolveProjectDir(projectDirOverride);
+    const runProjectName = resolveProjectName(opts.projectName, runProjectPath);
     let evalsDir: string;
     try {
       evalsDir = resolveEvalsDir(config.evals_dir, opts.evalsDir);
@@ -270,6 +276,8 @@ export const runCommand = new Command('run')
         evalSpec: spec.agent ?? spec.skill ?? 'unknown',
         agent: spec.agent ?? 'unknown',
         timestamp: new Date(),
+        project: runProjectName,
+        projectPath: runProjectPath,
         git,
         totalTokens: metrics.totalTokens,
         totalCost: metrics.totalCost,
