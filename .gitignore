@@ -5,3 +5,5 @@ dist/
 .DS_Store
 src/dashboard/.next/
 agent-eval.projects.json
+
+src/dashboard/tsconfig.tsbuildinfo
