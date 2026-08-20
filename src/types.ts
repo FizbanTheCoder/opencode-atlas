@@ -121,6 +121,7 @@ export interface EvalSpec {
   agent?: string;
   skill?: string;
   description?: string;
+  level?: 'e2e' | 'unit';
   mode?: 'standalone' | 'subagent' | 'skill';
   runner?: RunnerDef;
   test_cases: TestCaseDef[];
