@@ -36,6 +36,13 @@ Non-obvious notes:
   - After adding/rotating a key, restart `opencode serve` so it re-reads the env.
 - `runner.cwd` (in the config / spec) is the directory OpenCode opens the session in; the committed config points at a Windows path, so override it locally.
 
+### Testing multiple project locations + running from the dashboard
+
+- `agent-eval run` accepts `--project-dir <path>` (alias `--cwd`) to point at any project root containing `.opencode/`, and `--evals-dir <path>` to point at its eval specs. Both are resolved to absolute paths and validated. Storage honors the `AGENT_EVAL_DB` env var so dashboard-driven runs write to the DB the dashboard reads.
+- Dashboard "Run" page: pick/add a project location (persisted server-side in `agent-eval.projects.json`, gitignored) and run its evals. Backed by `POST /api/run` (spawns the CLI as a child process, async job + polling via `GET /api/run?jobId=`) and `GET/POST/DELETE /api/projects`. The "Map" page uses the same picker. API routes derive the repo root / CLI path / projects file from `AGENT_EVAL_DB` (or `AGENT_EVAL_ROOT`).
+- Running evals from the dashboard requires `opencode serve` to be up, exactly like the CLI. OpenCode picks the agent from `<project-dir>/.opencode/agents/<agent>.md` (injected into the prompt).
+- `examples/greeter-project` and `examples/calculator-project` are ready-made OpenCode fixtures for exercising location switching and dashboard runs.
+
 ### CLI runner (no external model)
 
 - To exercise the eval pipeline end-to-end without any model, set `runner.type: cli` in `agent-eval.config.yaml` and put an executable named `opencode` on `PATH` that echoes deterministic output; assertions (`contains`, `regex`, etc.) then run against that output and can pass.
