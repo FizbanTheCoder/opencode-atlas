@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../lib/format';
-import { getCurrentProject } from '../../lib/current-project';
+import { scopeQuery } from '../../lib/current-project';
 
 interface Run {
   id: string;
@@ -68,9 +68,7 @@ export default function RunsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const project = getCurrentProject();
-    const scope = project ? `?project=${encodeURIComponent(project)}` : '';
-    fetch(`/api/agents${scope}`)
+    fetch(`/api/agents${scopeQuery()}`)
       .then((r) => r.json())
       .then((data: AgentSummary[]) => setAgents(data.map((a) => a.agent)))
       .catch(() => {});
@@ -79,11 +77,7 @@ export default function RunsPage() {
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const project = getCurrentProject();
-    const parts: string[] = ['limit=50'];
-    if (agentFilter) parts.push(`agent=${encodeURIComponent(agentFilter)}`);
-    if (project) parts.push(`project=${encodeURIComponent(project)}`);
-    const qs = `?${parts.join('&')}`;
+    const qs = scopeQuery({ limit: '50', agent: agentFilter });
     fetch(`/api/runs${qs}`)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -176,6 +170,7 @@ export default function RunsPage() {
                 <th style={thStyle}>Tokens (in/out)</th>
                 <th style={thStyle}>Cost</th>
                 <th style={thStyle}>Duration</th>
+                <th style={thStyle}>Branch</th>
                 <th style={thStyle}>Date</th>
                 <th style={thStyle}>Commit</th>
               </tr>
@@ -203,6 +198,9 @@ export default function RunsPage() {
                   </td>
                   <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
                     {formatDurationMs(run.total_duration)}
+                  </td>
+                  <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>
+                    {run.git_branch ?? '—'}
                   </td>
                   <td style={{ ...tdStyle, color: '#94a3b8', fontSize: '0.8rem' }}>
                     {new Date(run.timestamp).toLocaleString()}

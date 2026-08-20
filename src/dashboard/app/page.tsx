@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { projectQuery } from '../lib/current-project';
+import { scopeQuery } from '../lib/current-project';
 
 interface AgentSummary {
   agent: string;
@@ -58,7 +58,7 @@ export default function OverviewPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/agents${projectQuery()}`)
+    fetch(`/api/agents${scopeQuery()}`)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();

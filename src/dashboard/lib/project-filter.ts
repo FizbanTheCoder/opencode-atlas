@@ -23,3 +23,39 @@ export function projectFilter(project: string | null | undefined): ProjectFilter
   }
   return { clause: 'project_path = ?', params: [value] };
 }
+
+/**
+ * Build a SQL fragment that scopes a `runs` query to a git branch.
+ * - empty / null / "all" → no scoping
+ * - "none"               → runs with no branch recorded (git_branch IS NULL)
+ * - any other value      → git_branch = ?
+ */
+export function branchFilter(branch: string | null | undefined): ProjectFilter {
+  const value = (branch ?? '').trim();
+  if (!value || value === 'all') {
+    return { clause: '', params: [] };
+  }
+  if (value === 'none') {
+    return { clause: 'git_branch IS NULL', params: [] };
+  }
+  return { clause: 'git_branch = ?', params: [value] };
+}
+
+/**
+ * Combine project and branch scoping into a single WHERE-ready clause + params.
+ * `clause` is empty when neither dimension is scoped.
+ */
+export function buildRunScope(
+  project: string | null | undefined,
+  branch: string | null | undefined,
+): ProjectFilter {
+  const parts: string[] = [];
+  const params: string[] = [];
+  for (const f of [projectFilter(project), branchFilter(branch)]) {
+    if (f.clause) {
+      parts.push(f.clause);
+      params.push(...f.params);
+    }
+  }
+  return { clause: parts.join(' AND '), params };
+}

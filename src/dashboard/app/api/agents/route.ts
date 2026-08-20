@@ -1,18 +1,19 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import Database from 'better-sqlite3';
-import { projectFilter } from '../../../lib/project-filter';
+import { buildRunScope } from '../../../lib/project-filter';
 
 const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
 
 export function GET(request: NextRequest) {
   const project = request.nextUrl.searchParams.get('project');
+  const branch = request.nextUrl.searchParams.get('branch');
   try {
     const db = new Database(DB_PATH, { readonly: true });
-    const pf = projectFilter(project);
-    const where = pf.clause ? `WHERE ${pf.clause}` : '';
-    // The lastStatus subquery must respect the same project scope.
-    const lastStatusScope = pf.clause ? `AND ${pf.clause}` : '';
+    const scope = buildRunScope(project, branch);
+    const where = scope.clause ? `WHERE ${scope.clause}` : '';
+    // The lastStatus subquery must respect the same scope.
+    const lastStatusScope = scope.clause ? `AND ${scope.clause}` : '';
     const summaries = db.prepare(`
       SELECT
         agent,
@@ -23,7 +24,7 @@ export function GET(request: NextRequest) {
         MAX(timestamp) as lastRunAt,
         (SELECT status FROM runs r2 WHERE r2.agent = runs.agent ${lastStatusScope} ORDER BY timestamp DESC LIMIT 1) as lastStatus
       FROM runs ${where} GROUP BY agent ORDER BY agent
-    `).all(...pf.params, ...pf.params);
+    `).all(...scope.params, ...scope.params);
     db.close();
     return NextResponse.json(summaries);
   } catch (error) {

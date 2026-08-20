@@ -36,7 +36,7 @@ export default function ProjectScope() {
   };
 
   return (
-    <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
       <span style={{ color: '#64748b', fontSize: '0.8rem' }}>Project</span>
       <select
         value={value}

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { formatDurationMs, msToSeconds } from '../../lib/format';
-import { getCurrentProject } from '../../lib/current-project';
+import { scopeQuery } from '../../lib/current-project';
 
 /* ---------- Chart.js dynamic import (fallback if not installed) ---------- */
 let Line: React.ComponentType<Record<string, unknown>> | null = null;
@@ -156,8 +156,7 @@ export default function TrendsPage() {
 
   /* Fetch agent list once */
   useEffect(() => {
-    const project = getCurrentProject();
-    fetch(`/api/agents${project ? `?project=${encodeURIComponent(project)}` : ''}`)
+    fetch(`/api/agents${scopeQuery()}`)
       .then((r) => {
         if (!r.ok) throw new Error(`Agents API ${r.status}`);
         return r.json();
@@ -172,11 +171,7 @@ export default function TrendsPage() {
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const project = getCurrentProject();
-    const params: string[] = [];
-    if (selectedAgent) params.push(`agent=${encodeURIComponent(selectedAgent)}`);
-    if (project) params.push(`project=${encodeURIComponent(project)}`);
-    const url = `/api/trends${params.length ? `?${params.join('&')}` : ''}`;
+    const url = `/api/trends${scopeQuery({ agent: selectedAgent })}`;
     fetch(url)
       .then((r) => {
         if (!r.ok) throw new Error(`Trends API ${r.status}`);
