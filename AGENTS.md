@@ -28,7 +28,12 @@ Non-obvious notes:
 - Install the OpenCode CLI (one-time; not in the update script — it is a large external runtime, expected to persist via the environment snapshot): `curl -fsSL https://opencode.ai/install | bash`. It installs to `~/.opencode/bin/opencode` and adds that dir to `~/.bashrc`.
 - Start the server (long-running; run it in its own terminal/tmux session): `opencode serve --port 4096`.
 - Point the config at it: `runner.type: opencode` and `runner.server: http://localhost:4096` in `agent-eval.config.yaml`.
-- Non-obvious: `OpenCodeRunner` does NOT forward `runner.model` from the eval spec to OpenCode. The model is whatever OpenCode's own default is. Set it in `~/.config/opencode/opencode.json`, e.g. `{ "model": "anthropic/claude-sonnet-4-20250514" }`. OpenCode picks up provider keys from env (e.g. `ANTHROPIC_API_KEY`); add that as an environment secret to use Anthropic. OpenCode also ships free models (e.g. `opencode/deepseek-v4-flash-free`) usable without a key for smoke-testing the integration.
+- Non-obvious: `OpenCodeRunner` does NOT forward `runner.model` from the eval spec to OpenCode. The model is whatever OpenCode's own default is. Set it in `~/.config/opencode/opencode.json`, e.g. `{ "model": "opencode/claude-sonnet-4-5" }`.
+- Provider auth: OpenCode reads provider keys from env when `serve` starts.
+  - **OpenCode Zen** (recommended gateway, provider id `opencode`): set `OPENCODE_API_KEY` (alias `ZEN_API_KEY`). Models use the form `opencode/<model>` (e.g. `opencode/claude-sonnet-4-5`, `opencode/gpt-5.5`, `opencode/gemini-3.7-flash`); live list at `https://opencode.ai/zen/v1/models`.
+  - **Direct Anthropic**: set `ANTHROPIC_API_KEY` and use `anthropic/<model>`.
+  - OpenCode also ships free Zen models (e.g. `opencode/deepseek-v4-flash-free`) usable without any key for smoke-testing the integration.
+  - After adding/rotating a key, restart `opencode serve` so it re-reads the env.
 - `runner.cwd` (in the config / spec) is the directory OpenCode opens the session in; the committed config points at a Windows path, so override it locally.
 
 ### CLI runner (no external model)
