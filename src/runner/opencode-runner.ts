@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry } from '../types.js';
 import { TraceCollector } from '../instrument/trace-collector.js';
@@ -6,6 +7,10 @@ import { TraceCollector } from '../instrument/trace-collector.js';
 /**
  * Agent runner using OpenCode REST API.
  * Connects to a running OpenCode server (opencode serve).
+ *
+ * OpenCode creates sessions in the context of the current working directory.
+ * To run agents defined in a different project, the runner temporarily
+ * changes cwd before creating the session.
  */
 export class OpenCodeRunner implements AgentRunner {
   private serverUrl: string;
@@ -23,24 +28,49 @@ export class OpenCodeRunner implements AgentRunner {
     const startTime = process.hrtime.bigint();
     const collector = new TraceCollector();
 
-    // Build the actual prompt — for skill mode, prepend SKILL.md content
+    // Build the full prompt with agent/skill context
     let fullPrompt = prompt;
+
+    // For skill mode — prepend SKILL.md content
     if (config.mode === 'skill' && config.skillPath) {
       const skillContent = readFileSync(config.skillPath, 'utf-8');
       fullPrompt = `You are using the following skill:\n\n${skillContent}\n\n---\n\nUser request:\n${prompt}`;
     }
 
+    // For agent/subagent mode — load agent definition as system context
+    if ((config.mode === 'standalone' || config.mode === 'subagent' || !config.mode) && config.agent && config.cwd) {
+      const agentDefPath = join(config.cwd, '.opencode', 'agents', `${config.agent}.md`);
+      if (existsSync(agentDefPath)) {
+        const agentDef = readFileSync(agentDefPath, 'utf-8');
+        fullPrompt = `You are the agent "${config.agent}". Follow these instructions:\n\n${agentDef}\n\n---\n\nUser input:\n${prompt}`;
+      }
+    }
+
+    // Temporarily change cwd so OpenCode creates session in the target project
+    const originalCwd = process.cwd();
+    if (config.cwd) {
+      process.chdir(config.cwd);
+    }
+
     try {
-      // Create session
+      // Create session with agent specified
+      const sessionBody: Record<string, unknown> = {};
+      if (config.agent) {
+        sessionBody['agent'] = config.agent;
+      }
+
       const sessionResp = await fetch(`${this.serverUrl}/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify(sessionBody),
       });
       if (!sessionResp.ok) {
         throw new Error(`Failed to create session: ${sessionResp.status} ${await sessionResp.text()}`);
       }
-      const session = await sessionResp.json() as { id: string };
+      const session = await sessionResp.json() as { id: string; projectID: string; directory: string };
+
+      // Restore cwd immediately after session creation
+      process.chdir(originalCwd);
 
       // Send message
       const msgResp = await fetch(`${this.serverUrl}/session/${session.id}/message`, {
@@ -111,6 +141,8 @@ export class OpenCodeRunner implements AgentRunner {
         trace: collector.getEntries(),
       };
     } catch (err) {
+      // Always restore cwd on error
+      process.chdir(originalCwd);
       const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
       throw new Error(
         `OpenCode runner failed after ${elapsed.toFixed(0)}ms: ${

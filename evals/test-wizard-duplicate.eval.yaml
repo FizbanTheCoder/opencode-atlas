@@ -1,0 +1,50 @@
+agent: test-wizard
+description: "E2E test — test-wizard detects duplicate scenario and stops"
+level: e2e
+mode: standalone
+repeats: 5
+pass_threshold: 0.6
+runner:
+  model: anthropic/claude-sonnet-4-20250514
+  cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
+  timeout: 180
+
+test_cases:
+  - id: e2e_duplicate_detection
+    description: "Test wizard identifies this scenario as duplicate of existing cart-bundle spec and refuses to proceed"
+    prompt: |
+      Automate this Gauge test case:
+
+      # Cart Bundle Verification
+
+      ## Add bundle to a new cart and place order
+
+      * Prepare cart API context
+      * Create cart by product variant "MOBILE_NK" and variant "default" with body from file "artifacts/request_body/cart_create_body.json"
+      * Put all cart properties to "{\"debug\":\"true\",\"mediumCode\":\"094DF11\"}"
+      * Add bundle "bundle-anf-default-ohw" with parameters "{\"mno\":\"mno-e3\",\"tariffArticle\":\"tariff-anf-m-mvl\"}" to cart
+      * Add article "delivery-option-standardDelivery" with parameters "{\"shipmentMode\":\"DEFAULT\",\"deliveryDate\":\"\"}" to cart
+      * Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"WHITE\",\"memory\":\"256\"}" to cart
+      * Add article "hw-offer-duration-24" with parameters "{}" to cart
+      * Load saved cart
+      * Assert cart cost overview "cart" group contains "5" items
+      * Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (White)"
+      * Set checkout data for cart from file "artifacts/request_body/checkout_body.json"
+      * Place order for cart
+      * Prepare order API context
+      * Get order by ticketId and wait for status: "COMPLETE"
+      * Order response field "shop" equals "MOBILE_NK"
+    assert:
+      - type: regex
+        pattern: "(?i)(duplicate|already.*exist|existing.*scenario|exact.*match|same.*scenario|duplicate.*check|not.*proceed)"
+      - type: not_contains
+        value: "specFile"
+      - type: not_contains
+        value: "created"
+      - type: not_contains
+        value: "builder"
+    tags: [e2e, duplicate, stop-condition]
+
+metrics:
+  token_budget: 80000
+  time_budget: 180
