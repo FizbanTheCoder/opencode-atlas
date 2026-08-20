@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { formatDurationMs } from '../../../lib/format';
 
 interface Assertion {
   id: number;
@@ -204,7 +205,7 @@ export default function RunDetailPage() {
         </div>
         <div style={cardStyle}>
           <div style={labelStyle}>Duration</div>
-          <div style={{ ...valStyle, fontFamily: 'monospace' }}>{run.total_duration.toFixed(1)}s</div>
+          <div style={{ ...valStyle, fontFamily: 'monospace' }}>{formatDurationMs(run.total_duration)}</div>
         </div>
         <div style={cardStyle}>
           <div style={labelStyle}>Git</div>
@@ -267,7 +268,7 @@ function TestCaseRow({ tc, expanded, onToggle }: { tc: TestCase; expanded: boole
           {tc.input_tokens.toLocaleString()} / {tc.output_tokens.toLocaleString()}
         </td>
         <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>${tc.cost.toFixed(4)}</td>
-        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>{tc.duration.toFixed(1)}s</td>
+        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>{formatDurationMs(tc.duration)}</td>
       </tr>
       {expanded && (
         <tr>
@@ -351,7 +352,7 @@ function TestCaseRow({ tc, expanded, onToggle }: { tc: TestCase; expanded: boole
                       <span style={{ color: '#38bdf8', fontFamily: 'monospace', minWidth: '5rem' }}>{t.type}</span>
                       <span style={{ color: '#e2e8f0', flex: 1 }}>{t.name}</span>
                       {t.duration != null && (
-                        <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{t.duration.toFixed(1)}s</span>
+                        <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{formatDurationMs(t.duration)}</span>
                       )}
                       {t.tokens != null && (
                         <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{t.tokens.toLocaleString()} tok</span>

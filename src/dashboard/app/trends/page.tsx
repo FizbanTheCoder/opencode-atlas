@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { formatDurationMs, msToSeconds } from '../../lib/format';
 
 /* ---------- Chart.js dynamic import (fallback if not installed) ---------- */
 let Line: React.ComponentType<Record<string, unknown>> | null = null;
@@ -134,7 +135,7 @@ function FallbackTable({ data }: { data: TrendPoint[] }) {
               <td style={cellStyle}>{Math.round(t.avgTokensIn).toLocaleString()}</td>
               <td style={cellStyle}>{Math.round(t.avgTokensOut).toLocaleString()}</td>
               <td style={cellStyle}>${t.avgCost.toFixed(4)}</td>
-              <td style={cellStyle}>{t.avgDuration.toFixed(1)}s</td>
+              <td style={cellStyle}>{formatDurationMs(t.avgDuration)}</td>
               <td style={cellStyle}>{t.runCount}</td>
             </tr>
           ))}
@@ -216,7 +217,7 @@ export default function TrendsPage() {
   const durationData = useMemo(
     () => ({
       labels,
-      datasets: [makeDataset('Avg Duration (s)', trends.map((t) => t.avgDuration), '#fb923c')],
+      datasets: [makeDataset('Avg Duration (s)', trends.map((t) => msToSeconds(t.avgDuration)), '#fb923c')],
     }),
     [labels, trends],
   );

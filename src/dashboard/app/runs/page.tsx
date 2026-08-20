@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { formatDurationMs } from '../../lib/format';
 
 interface Run {
   id: string;
@@ -194,7 +195,7 @@ export default function RunsPage() {
                     ${run.total_cost.toFixed(4)}
                   </td>
                   <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                    {run.total_duration.toFixed(1)}s
+                    {formatDurationMs(run.total_duration)}
                   </td>
                   <td style={{ ...tdStyle, color: '#94a3b8', fontSize: '0.8rem' }}>
                     {new Date(run.timestamp).toLocaleString()}
