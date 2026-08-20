@@ -34,7 +34,7 @@ export function buildInvocationReport(
     // Detect skill loads from file_read of SKILL.md paths
     if (entry.type === 'file_read' && entry.input) {
       const match = SKILL_PATH_RE.exec(entry.input);
-      if (match) {
+      if (match?.[1]) {
         skillsLoadedSet.add(match[1]);
       }
     }

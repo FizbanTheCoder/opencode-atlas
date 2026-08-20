@@ -34,8 +34,8 @@ export function loadGuidelines(filepath: string, sections?: string[]): string {
   for (const line of lines) {
     const headingMatch = line.match(/^(#{1,6})\s+(.+)/);
     if (headingMatch) {
-      const depth = headingMatch[1].length;
-      const title = headingMatch[2].trim().toLowerCase();
+      const depth = headingMatch[1]!.length;
+      const title = headingMatch[2]!.trim().toLowerCase();
 
       if (lowerSections.includes(title)) {
         capturing = true;

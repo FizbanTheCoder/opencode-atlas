@@ -1,0 +1,23 @@
+import { Command } from 'commander';
+import { runCommand } from './run.js';
+import { historyCommand } from './history.js';
+import { compareCommand } from './compare.js';
+import { initCommand } from './init.js';
+import { dashboardCommand } from './dashboard.js';
+import { generateCommand } from './generate.js';
+import { mapCommand } from './map.js';
+
+const program = new Command()
+  .name('agent-eval')
+  .description('Evaluation framework for OpenCode agents and skills')
+  .version('0.1.0');
+
+program.addCommand(runCommand);
+program.addCommand(historyCommand);
+program.addCommand(compareCommand);
+program.addCommand(initCommand);
+program.addCommand(dashboardCommand);
+program.addCommand(generateCommand);
+program.addCommand(mapCommand);
+
+program.parse();

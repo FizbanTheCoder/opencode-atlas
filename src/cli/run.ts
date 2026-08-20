@@ -1,0 +1,296 @@
+import { randomUUID } from 'node:crypto';
+import { Command } from 'commander';
+import { loadConfig } from '../config.js';
+import {
+  loadEvalSpecs,
+  filterByAgent,
+  filterByTag,
+  filterByLevel,
+} from '../eval/spec-loader.js';
+import { OpenCodeRunner } from '../runner/opencode-runner.js';
+import { CliRunner } from '../runner/cli-runner.js';
+import type { AgentRunner } from '../runner/interface.js';
+import { runAssertions } from '../assertions/engine.js';
+import { aggregateMetrics } from '../instrument/metrics.js';
+import { getGitInfo } from '../instrument/git-info.js';
+import { initDatabase } from '../storage/database.js';
+import { insertRun } from '../storage/runs.js';
+import { printRunResult } from '../reporter/terminal.js';
+import { generateJunit } from '../reporter/junit.js';
+import type {
+  EvalSpec,
+  TestCaseDef,
+  TestCaseResult,
+  RunResult,
+  RunConfig,
+  TokenUsage,
+  MetricStats,
+  RepeatResult,
+} from '../types.js';
+
+/** Compute descriptive statistics for an array of numbers. */
+function computeStats(values: number[]): MetricStats {
+  if (values.length === 0) {
+    return { mean: 0, median: 0, stdDev: 0, min: 0, max: 0 };
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const n = sorted.length;
+  const sum = sorted.reduce((a, b) => a + b, 0);
+  const mean = sum / n;
+  const median =
+    n % 2 === 1
+      ? sorted[Math.floor(n / 2)]!
+      : (sorted[n / 2 - 1]! + sorted[n / 2]!) / 2;
+  const variance =
+    sorted.reduce((acc, v) => acc + (v - mean) ** 2, 0) / n;
+  const stdDev = Math.sqrt(variance);
+  return { mean, median, stdDev, min: sorted[0]!, max: sorted[n - 1]! };
+}
+
+/** Build a RepeatResult from multiple runs of the same test case. */
+function buildRepeatResult(
+  caseId: string,
+  runs: TestCaseResult[],
+  threshold: number,
+): RepeatResult {
+  const passCount = runs.filter((r) => r.status === 'pass').length;
+  const failCount = runs.length - passCount;
+  const passRate = runs.length > 0 ? passCount / runs.length : 0;
+
+  const tokenTotals = runs.map((r) => r.tokens.input + r.tokens.output);
+  const costs = runs.map((r) => r.cost);
+  const durations = runs.map((r) => r.duration);
+
+  // Failure breakdown: count by assertion failure type
+  const failureBreakdown: Record<string, number> = {};
+  for (const r of runs) {
+    if (r.status !== 'pass') {
+      for (const a of r.assertions) {
+        if (!a.passed) {
+          failureBreakdown[a.type] = (failureBreakdown[a.type] ?? 0) + 1;
+        }
+      }
+    }
+  }
+
+  let status: 'pass' | 'fail' | 'unstable';
+  if (passRate >= threshold) {
+    status = 'pass';
+  } else if (passRate > 0) {
+    status = 'unstable';
+  } else {
+    status = 'fail';
+  }
+
+  return {
+    caseId,
+    repeats: runs.length,
+    passCount,
+    failCount,
+    passRate,
+    passThreshold: threshold,
+    status,
+    tokenStats: computeStats(tokenTotals),
+    costStats: computeStats(costs),
+    durationStats: computeStats(durations),
+    failureBreakdown,
+    runs,
+  };
+}
+
+/** Run a single test case once against the runner. */
+async function runTestCase(
+  runner: AgentRunner,
+  spec: EvalSpec,
+  tc: TestCaseDef,
+  runIndex: number,
+): Promise<TestCaseResult> {
+  const runConfig: RunConfig = {
+    model: spec.runner?.model,
+    cwd: spec.runner?.cwd,
+    timeout: spec.runner?.timeout,
+    agent: spec.agent,
+    mode: spec.mode,
+    skillPath: spec.skill,
+  };
+
+  const id = `${tc.id}_r${runIndex}`;
+
+  try {
+    const output = await runner.invoke(tc.prompt, runConfig);
+    const assertions = await runAssertions(output.output, output.trace, tc.assert);
+    const allPassed = assertions.every((a) => a.passed);
+
+    return {
+      id,
+      caseId: tc.id,
+      status: allPassed ? 'pass' : 'fail',
+      output: output.output,
+      duration: output.duration,
+      tokens: output.tokens,
+      cost: output.cost,
+      assertions,
+      trace: output.trace,
+    };
+  } catch (err) {
+    return {
+      id,
+      caseId: tc.id,
+      status: 'error',
+      output: err instanceof Error ? err.message : String(err),
+      duration: 0,
+      tokens: { input: 0, output: 0 },
+      cost: 0,
+      assertions: [],
+      trace: [],
+    };
+  }
+}
+
+interface RunOptions {
+  agent?: string;
+  tag?: string;
+  level?: string;
+  parallel?: boolean;
+  ci?: boolean;
+  junit?: string;
+  threshold?: string;
+  budgetTokens?: string;
+  repeats?: string;
+  json?: boolean;
+}
+
+export const runCommand = new Command('run')
+  .description('Run eval specs against agents')
+  .option('--agent <name>', 'Filter specs by agent name')
+  .option('--tag <tag>', 'Filter test cases by tag')
+  .option('--level <level>', 'Filter specs by level (e2e, unit)')
+  .option('--parallel', 'Run test cases in parallel')
+  .option('--ci', 'Enable CI mode (non-zero exit on failure)')
+  .option('--junit <path>', 'Write JUnit XML report to path')
+  .option('--threshold <pct>', 'Pass threshold percentage (0-100)')
+  .option('--budget-tokens <n>', 'Token budget cap')
+  .option('--repeats <n>', 'Override repeat count for all test cases')
+  .option('--json', 'Output JSON to stdout instead of terminal report')
+  .action(async (opts: RunOptions) => {
+    const config = loadConfig();
+
+    // Load and filter specs
+    let specs = loadEvalSpecs(config.evals_dir);
+    if (opts.agent) specs = filterByAgent(specs, opts.agent);
+    if (opts.tag) specs = filterByTag(specs, opts.tag);
+    if (opts.level) specs = filterByLevel(specs, opts.level);
+
+    if (specs.length === 0) {
+      console.error('No eval specs matched the given filters.');
+      process.exitCode = 1;
+      return;
+    }
+
+    // Create runner
+    const runner: AgentRunner =
+      config.runner.type === 'cli'
+        ? new CliRunner()
+        : new OpenCodeRunner(config.runner.server);
+
+    // Get git info
+    const git = await getGitInfo();
+
+    // Init storage
+    const db = initDatabase(config.storage);
+
+    const allResults: RunResult[] = [];
+
+    for (const spec of specs) {
+      const allTestCaseResults: TestCaseResult[] = [];
+      const repeatResults: RepeatResult[] = [];
+
+      for (const tc of spec.test_cases) {
+        const repeatCount = opts.repeats
+          ? parseInt(opts.repeats, 10)
+          : (tc.repeats ?? spec.repeats ?? 1);
+
+        const threshold = opts.threshold
+          ? parseInt(opts.threshold, 10) / 100
+          : (tc.pass_threshold ?? spec.pass_threshold ?? 1.0);
+
+        const runs: TestCaseResult[] = [];
+
+        for (let i = 0; i < repeatCount; i++) {
+          const result = await runTestCase(runner, spec, tc, i);
+          runs.push(result);
+        }
+
+        if (repeatCount > 1) {
+          const rr = buildRepeatResult(tc.id, runs, threshold);
+          repeatResults.push(rr);
+        }
+
+        // Add all individual runs to the result set
+        allTestCaseResults.push(...runs);
+      }
+
+      const metrics = aggregateMetrics(allTestCaseResults);
+      const allPassed = allTestCaseResults.every((tc) => tc.status === 'pass');
+      const anyError = allTestCaseResults.some((tc) => tc.status === 'error');
+
+      const runResult: RunResult = {
+        runId: randomUUID(),
+        evalSpec: spec.agent ?? spec.skill ?? 'unknown',
+        agent: spec.agent ?? 'unknown',
+        timestamp: new Date(),
+        git,
+        totalTokens: metrics.totalTokens,
+        totalCost: metrics.totalCost,
+        totalDuration: metrics.totalDuration,
+        status: anyError ? 'error' : allPassed ? 'pass' : 'fail',
+        testCases: allTestCaseResults,
+        meta: repeatResults.length > 0
+          ? { repeatResults }
+          : undefined,
+      };
+
+      // Store in database
+      try {
+        insertRun(db, runResult);
+      } catch {
+        // Storage failure is non-fatal
+      }
+
+      allResults.push(runResult);
+
+      // Output
+      if (opts.json) {
+        console.log(JSON.stringify(runResult, null, 2));
+      } else {
+        printRunResult(runResult);
+
+        // Print repeat summaries if any
+        for (const rr of repeatResults) {
+          console.log(
+            `  ↻ ${rr.caseId}: ${rr.passCount}/${rr.repeats} passed ` +
+            `(${(rr.passRate * 100).toFixed(0)}%) → ${rr.status}`
+          );
+        }
+      }
+    }
+
+    // JUnit output
+    const junitPath = opts.junit ?? (opts.ci && config.ci.junit ? 'reports/junit.xml' : undefined);
+    if (junitPath) {
+      generateJunit(allResults, junitPath);
+      if (!opts.json) {
+        console.log(`  JUnit report: ${junitPath}`);
+      }
+    }
+
+    // CI exit code
+    if (opts.ci) {
+      const anyFailure = allResults.some((r) => r.status !== 'pass');
+      if (anyFailure) {
+        process.exitCode = 1;
+      }
+    }
+
+    db.close();
+  });
