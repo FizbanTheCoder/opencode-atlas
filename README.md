@@ -16,7 +16,7 @@ agent-eval dashboard           # launch results dashboard
 
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
-| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--project-dir <path>` / `--cwd <path>`, `--evals-dir <path>`, `--parallel`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--parallel`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
 | `history` | List previous eval runs | `--agent`, `--limit <n>` |
 | `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
 | `init` | Initialize project structure | `--from-opencode` |
@@ -106,6 +106,10 @@ From the dashboard you can also **manage project locations** and **run evals dir
 - Open the **Run** page, add one or more project locations (each a folder containing `.opencode/`), select one, and click **Run evals**. The run status and log stream live, and new runs link straight into the Runs list.
 - The **Map** page uses the same location picker to inspect any project's agents, skills, and dependencies.
 - Running from the dashboard shells out to `agent-eval run --project-dir <path>` and therefore needs the OpenCode server (`opencode serve`) running, just like the CLI.
+
+### Project scoping
+
+Every run is attributed to a project (the `.opencode` location it targets). Use the **Project** dropdown in the top nav to scope all statistics — Overview, Runs, Trends, and Compare — to a single project, or to "All projects" / "Unassigned". From the CLI, runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs made before project scoping (or without `--project-dir`) appear under "Unassigned".
 
 Try it against the bundled fixtures in `examples/greeter-project` and `examples/calculator-project`.
 

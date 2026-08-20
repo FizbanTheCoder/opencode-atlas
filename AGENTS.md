@@ -43,6 +43,11 @@ Non-obvious notes:
 - Running evals from the dashboard requires `opencode serve` to be up, exactly like the CLI. OpenCode picks the agent from `<project-dir>/.opencode/agents/<agent>.md` (injected into the prompt).
 - `examples/greeter-project` and `examples/calculator-project` are ready-made OpenCode fixtures for exercising location switching and dashboard runs.
 
+### Project-scoped data
+
+- Runs are attributed to a project via `runs.project` (display name) and `runs.project_path` (absolute, the canonical scoping key). The CLI tags runs from `--project-dir` automatically; `--project-name` overrides the display name. A run without `--project-dir` is "Unassigned". `initDatabase` migrates older DBs by adding the columns (`PRAGMA table_info` + `ALTER TABLE`).
+- The dashboard's global **Project** switcher (nav) sets a single shared "current project" (`src/dashboard/lib/current-project.ts`, localStorage) that scopes stats and drives Run/Map. API routes filter via `project` param → `src/dashboard/lib/project-filter.ts` (`'unassigned'` → `project_path IS NULL`). Changing the switcher reloads so every page re-reads the scope.
+
 ### CLI runner (no external model)
 
 - To exercise the eval pipeline end-to-end without any model, set `runner.type: cli` in `agent-eval.config.yaml` and put an executable named `opencode` on `PATH` that echoes deterministic output; assertions (`contains`, `regex`, etc.) then run against that output and can pass.
