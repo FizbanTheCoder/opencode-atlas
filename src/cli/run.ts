@@ -18,6 +18,7 @@ import { initDatabase } from '../storage/database.js';
 import { insertRun } from '../storage/runs.js';
 import { printRunResult } from '../reporter/terminal.js';
 import { generateJunit } from '../reporter/junit.js';
+import { resolveEvalsDir, resolveProjectDir, assertDirExists } from './run-paths.js';
 import type {
   EvalSpec,
   TestCaseDef,
@@ -105,15 +106,17 @@ async function runTestCase(
   spec: EvalSpec,
   tc: TestCaseDef,
   runIndex: number,
+  projectDirOverride?: string,
 ): Promise<TestCaseResult> {
+  const projectCwd = resolveProjectDir(projectDirOverride, spec.runner?.cwd);
   const runConfig: RunConfig = {
     model: spec.runner?.model,
-    cwd: spec.runner?.cwd,
+    cwd: projectCwd,
     timeout: spec.runner?.timeout,
     agent: spec.agent,
     mode: spec.mode,
     skillPath: spec.mode === 'skill' && spec.skill
-      ? resolve(spec.runner?.cwd ?? process.cwd(), '.opencode', 'skills', spec.skill, 'SKILL.md')
+      ? resolve(projectCwd ?? process.cwd(), '.opencode', 'skills', spec.skill, 'SKILL.md')
       : undefined,
   };
 
@@ -161,6 +164,9 @@ interface RunOptions {
   budgetTokens?: string;
   repeats?: string;
   json?: boolean;
+  projectDir?: string;
+  cwd?: string;
+  evalsDir?: string;
 }
 
 export const runCommand = new Command('run')
@@ -175,11 +181,32 @@ export const runCommand = new Command('run')
   .option('--budget-tokens <n>', 'Token budget cap')
   .option('--repeats <n>', 'Override repeat count for all test cases')
   .option('--json', 'Output JSON to stdout instead of terminal report')
+  .option('--project-dir <path>', 'Project directory containing .opencode/ to test against (overrides runner.cwd)')
+  .option('--cwd <path>', 'Alias for --project-dir')
+  .option('--evals-dir <path>', 'Directory containing *.eval.yaml specs (overrides config evals_dir)')
   .action(async (opts: RunOptions) => {
     const config = loadConfig();
 
+    // Resolve project + evals directories (flags override config/spec; always absolute)
+    const projectDirOverride = opts.projectDir ?? opts.cwd;
+    let evalsDir: string;
+    try {
+      evalsDir = resolveEvalsDir(config.evals_dir, opts.evalsDir);
+      assertDirExists(evalsDir, 'evals directory');
+      if (projectDirOverride) {
+        assertDirExists(
+          resolveProjectDir(projectDirOverride)!,
+          'project directory',
+        );
+      }
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
+
     // Load and filter specs
-    let specs = loadEvalSpecs(config.evals_dir);
+    let specs = loadEvalSpecs(evalsDir);
     if (opts.agent) specs = filterByAgent(specs, opts.agent);
     if (opts.tag) specs = filterByTag(specs, opts.tag);
     if (opts.level) specs = filterByLevel(specs, opts.level);
@@ -199,8 +226,9 @@ export const runCommand = new Command('run')
     // Get git info
     const git = await getGitInfo();
 
-    // Init storage
-    const db = initDatabase(config.storage);
+    // Init storage (AGENT_EVAL_DB env overrides config, so dashboard-driven
+    // runs write to the exact DB the dashboard reads)
+    const db = initDatabase(process.env['AGENT_EVAL_DB'] ?? config.storage);
 
     const allResults: RunResult[] = [];
 
@@ -220,7 +248,7 @@ export const runCommand = new Command('run')
         const runs: TestCaseResult[] = [];
 
         for (let i = 0; i < repeatCount; i++) {
-          const result = await runTestCase(runner, spec, tc, i);
+          const result = await runTestCase(runner, spec, tc, i, projectDirOverride);
           runs.push(result);
         }
 
