@@ -1,0 +1,42 @@
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+
+export const metadata: Metadata = {
+  title: 'agent-eval Dashboard',
+  description: 'Evaluation results dashboard for agent-eval',
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body
+        style={{
+          margin: 0,
+          fontFamily:
+            '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+          backgroundColor: '#0f172a',
+          color: '#e2e8f0',
+          minHeight: '100vh',
+        }}
+      >
+        <nav
+          style={{
+            padding: '1rem 2rem',
+            borderBottom: '1px solid #1e293b',
+            display: 'flex',
+            gap: '1.5rem',
+            alignItems: 'center',
+          }}
+        >
+          <strong style={{ fontSize: '1.2rem', color: '#38bdf8' }}>agent-eval</strong>
+          <a href="/" style={{ color: '#94a3b8', textDecoration: 'none' }}>Overview</a>
+          <a href="/runs" style={{ color: '#94a3b8', textDecoration: 'none' }}>Runs</a>
+          <a href="/compare" style={{ color: '#94a3b8', textDecoration: 'none' }}>Compare</a>
+          <a href="/trends" style={{ color: '#94a3b8', textDecoration: 'none' }}>Trends</a>
+          <a href="/map" style={{ color: '#94a3b8', textDecoration: 'none' }}>Map</a>
+        </nav>
+        <main style={{ padding: '2rem' }}>{children}</main>
+      </body>
+    </html>
+  );
+}
