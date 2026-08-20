@@ -7,3 +7,8 @@ src/dashboard/.next/
 agent-eval.projects.json
 
 src/dashboard/tsconfig.tsbuildinfo
+# >>> Comet managed project state >>>
+!/.comet/
+/.comet/*
+!/.comet/config.yaml
+# <<< Comet managed project state <<<
