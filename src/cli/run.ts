@@ -117,7 +117,7 @@ async function runTestCase(
       : undefined,
   };
 
-  const id = `${tc.id}_r${runIndex}`;
+  const id = randomUUID();
 
   try {
     const output = await runner.invoke(tc.prompt, runConfig);
@@ -256,8 +256,8 @@ export const runCommand = new Command('run')
       // Store in database
       try {
         insertRun(db, runResult);
-      } catch {
-        // Storage failure is non-fatal
+      } catch (storageErr) {
+        console.error(`  ⚠ Storage error: ${storageErr instanceof Error ? storageErr.message : String(storageErr)}`);
       }
 
       allResults.push(runResult);

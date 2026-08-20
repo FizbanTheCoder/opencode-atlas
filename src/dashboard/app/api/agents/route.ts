@@ -13,8 +13,8 @@ export function GET() {
         AVG(CASE WHEN status = 'pass' THEN 1.0 ELSE 0.0 END) as passRate,
         AVG(total_cost) as avgCost,
         AVG(total_duration) as avgDuration,
-        MAX(started_at) as lastRunAt,
-        (SELECT status FROM runs r2 WHERE r2.agent = runs.agent ORDER BY started_at DESC LIMIT 1) as lastStatus
+        MAX(timestamp) as lastRunAt,
+        (SELECT status FROM runs r2 WHERE r2.agent = runs.agent ORDER BY timestamp DESC LIMIT 1) as lastStatus
       FROM runs GROUP BY agent ORDER BY agent
     `).all();
     db.close();

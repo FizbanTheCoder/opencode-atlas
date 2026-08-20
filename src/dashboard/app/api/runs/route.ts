@@ -10,14 +10,16 @@ export function GET(request: NextRequest) {
 
   try {
     const db = new Database(DB_PATH, { readonly: true });
-    let sql = 'SELECT * FROM runs';
+    let sql = `SELECT run_id as id, agent, eval_spec, status, timestamp,
+      total_input_tokens, total_output_tokens, total_cost, total_duration,
+      git_branch, git_commit FROM runs`;
     const params: unknown[] = [];
 
     if (agent) {
       sql += ' WHERE agent = ?';
       params.push(agent);
     }
-    sql += ' ORDER BY started_at DESC LIMIT ?';
+    sql += ' ORDER BY timestamp DESC LIMIT ?';
     params.push(limit);
 
     const runs = db.prepare(sql).all(...params);

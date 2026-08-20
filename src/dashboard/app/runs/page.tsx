@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 interface Run {
-  run_id: string;
+  id: string;
   agent: string;
   eval_spec: string;
   status: string;
@@ -174,13 +174,13 @@ export default function RunsPage() {
             </thead>
             <tbody>
               {runs.map((run) => (
-                <tr key={run.run_id} style={{ transition: 'background 0.15s' }}>
+                <tr key={run.id} style={{ transition: 'background 0.15s' }}>
                   <td style={tdStyle}>
                     <Link
-                      href={`/runs/${run.run_id}`}
+                      href={`/runs/${run.id}`}
                       style={{ color: '#38bdf8', textDecoration: 'none', fontFamily: 'monospace', fontSize: '0.8rem' }}
                     >
-                      {run.run_id.slice(0, 8)}
+                      {run.id.slice(0, 8)}
                     </Link>
                   </td>
                   <td style={tdStyle}>{run.agent}</td>

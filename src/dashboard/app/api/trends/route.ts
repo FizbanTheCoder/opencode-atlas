@@ -11,9 +11,9 @@ export function GET(request: NextRequest) {
     const db = new Database(DB_PATH, { readonly: true });
     let sql = `
       SELECT
-        date(started_at) as date,
-        AVG(total_tokens_in) as avgTokensIn,
-        AVG(total_tokens_out) as avgTokensOut,
+        date(timestamp) as date,
+        AVG(total_input_tokens) as avgTokensIn,
+        AVG(total_output_tokens) as avgTokensOut,
         AVG(total_cost) as avgCost,
         AVG(total_duration) as avgDuration,
         AVG(CASE WHEN status = 'pass' THEN 1.0 ELSE 0.0 END) as passRate,
@@ -25,7 +25,7 @@ export function GET(request: NextRequest) {
       sql += ' WHERE agent = ?';
       params.push(agent);
     }
-    sql += ' GROUP BY date(started_at) ORDER BY date(started_at)';
+    sql += ' GROUP BY date(timestamp) ORDER BY date(timestamp)';
 
     const trends = db.prepare(sql).all(...params);
     db.close();
