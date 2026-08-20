@@ -1,0 +1,14 @@
+evals_dir: ./evals
+storage: ./agent-eval.db
+runner:
+  type: opencode
+  model: anthropic/claude-sonnet-4-20250514
+  server: http://localhost:4096
+  timeout: 300
+dashboard:
+  port: 3000
+  host: localhost
+ci:
+  junit: true
+  threshold: 90
+  budget_tokens: 100000

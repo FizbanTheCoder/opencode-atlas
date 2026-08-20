@@ -1,0 +1,19 @@
+agent: example-agent
+description: "Example eval — replace with your agent"
+
+runner:
+  model: anthropic/claude-sonnet-4-20250514
+  timeout: 60
+
+test_cases:
+  - id: tc001_hello
+    description: "Agent responds to a greeting"
+    prompt: "Say hello and introduce yourself."
+    assert:
+      - type: contains
+        value: "hello"
+    tags: [smoke]
+
+metrics:
+  token_budget: 10000
+  time_budget: 30
