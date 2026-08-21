@@ -80,6 +80,14 @@ Agents that create or edit code can otherwise leak side effects into the project
 
 Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode run --dir` (attaching to a running `opencode serve` when `runner.server` is set). Config equivalents: `runner.isolation`, `runner.parallel`. The legacy fixed-cwd server runner remains available with `runner.exec: server`.
 
+On Windows, `opencode run` is invoked as `opencode.cmd` (Node cannot spawn the extensionless npm shim). Override with `AGENT_EVAL_OPENCODE_BIN`. Specs whose agent or skill is missing from `--project-dir/.opencode` are skipped, so stubs like `example-agent` never run against a real project.
+
+For Weles:
+
+```bash
+node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --isolation copy
+```
+
 ## Statistical Evaluation
 
 When `repeats` is set (at spec or test-case level), each test case is executed N times. Results are aggregated:

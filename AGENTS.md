@@ -58,7 +58,7 @@ Non-obvious notes:
 
 - Each test-case execution can run in an isolated workspace so an agent that writes/edits code cannot leak into the project, the agent-eval repo, or another run (incl. `repeats`). `src/runner/isolation.ts` `prepareWorkspace(dir, mode)`: `none` (in place), `worktree` (detached `git worktree` at HEAD; requires git), `copy` (fs copy excluding `.git`/`node_modules`). Flags `--isolation`, config `runner.isolation`.
 - `--parallel <n>` / `runner.parallel`: `src/cli/parallel.ts` `mapWithConcurrency` runs test-case executions concurrently, each with its own workspace. `--parallel > 1` requires isolation != none (guarded).
-- The opencode agent now runs IN the workspace via `opencode run --dir` (`src/runner/opencode-cli-runner.ts` `OpenCodeCliRunner`, attaching to `runner.server` when set) — this fixes the old bug where the shared server always ran in its own cwd. `parseRunEvents` parses the `--format json` JSONL stream (text/tokens/cost + tool trace via `parseOpenCodeTrace`). Set `AGENT_EVAL_OPENCODE_BIN` to inject a stub `opencode` for tests. The legacy fixed-cwd server runner stays available with `runner.exec: 'server'`.
+- The opencode agent now runs IN the workspace via `opencode run --dir` (`src/runner/opencode-cli-runner.ts` `OpenCodeCliRunner`, attaching to `runner.server` when set) — this fixes the old bug where the shared server always ran in its own cwd. `parseRunEvents` parses the `--format json` JSONL stream (text/tokens/cost + tool trace via `parseOpenCodeTrace`). On Windows the runner invokes `opencode.cmd` (Node `spawn('opencode')` cannot see the npm shim). Override with `AGENT_EVAL_OPENCODE_BIN` (also used to inject a stub `opencode` for tests). `--agent` is only passed for primary/standalone agents; `mode: subagent` inlines the agent definition so OpenCode does not reject hidden subagents. Specs whose agent/skill is missing from `--project-dir/.opencode` are skipped. The legacy fixed-cwd server runner stays available with `runner.exec: 'server'`.
 
 ### LLM-backed assertions
 
@@ -69,7 +69,7 @@ Non-obvious notes:
 
 - To exercise the eval pipeline end-to-end without any model, set `runner.type: cli` in `agent-eval.config.yaml` and put an executable named `opencode` on `PATH` that echoes deterministic output; assertions (`contains`, `regex`, etc.) then run against that output and can pass.
 - SQLite DB files (`agent-eval.db`) are gitignored; the repo also tracks empty `agent-eval.db-shm` / `agent-eval.db-wal` sidecar files.
-- The committed `agent-eval.config.yaml` has a Windows `runner.cwd` path; override it (or the config) when running locally.
+- The committed `agent-eval.config.yaml` has a Windows `runner.cwd` path; override it (or pass `--project-dir`) when running locally. Prefer `--evals-dir` in this repo (`./evals`) together with `--project-dir` pointing at the Weles checkout that contains `.opencode/`.
 
 <comet-ambient-resume>
 <!-- Managed by Comet. Edits inside this block may be replaced by comet init/update. -->

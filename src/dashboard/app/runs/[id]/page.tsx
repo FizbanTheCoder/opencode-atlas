@@ -341,6 +341,23 @@ function TestCaseRow({
               ● override
             </span>
           )}
+          {(tc.status === 'error' || tc.status === 'timeout') && tc.output && (
+            <div
+              title={tc.output}
+              style={{
+                marginTop: '0.25rem',
+                color: '#fbbf24',
+                fontSize: '0.7rem',
+                fontFamily: 'monospace',
+                maxWidth: '28rem',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {tc.output.replace(/\s+/g, ' ').trim()}
+            </div>
+          )}
         </td>
         <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
           {tc.input_tokens.toLocaleString()} / {tc.output_tokens.toLocaleString()}
@@ -455,9 +472,9 @@ function TestCaseRow({
 
             {/* Output */}
             {tc.output && (
-              <details style={{ marginTop: '0.75rem' }}>
+              <details open={tc.status === 'error' || tc.status === 'timeout'} style={{ marginTop: '0.75rem' }}>
                 <summary style={{ color: '#94a3b8', fontSize: '0.8rem', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
-                  Output
+                  {tc.status === 'error' || tc.status === 'timeout' ? 'Error' : 'Output'}
                 </summary>
                 <pre
                   style={{

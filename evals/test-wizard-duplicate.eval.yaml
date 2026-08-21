@@ -2,11 +2,9 @@ agent: test-wizard
 description: "E2E test — test-wizard detects duplicate scenario and stops"
 level: e2e
 mode: standalone
-repeats: 5
-pass_threshold: 0.6
+repeats: 1
+pass_threshold: 1.0
 runner:
-  model: anthropic/claude-sonnet-4-20250514
-  cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
   timeout: 180
 
 test_cases:

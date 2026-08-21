@@ -25,6 +25,10 @@ export function formatRunSummary(
 
   for (const tc of run.testCases) {
     lines.push(formatTestCase(tc));
+    if (tc.status === 'error' || tc.status === 'timeout') {
+      const detail = (tc.output || 'runner error').replace(/\s+/g, ' ').trim();
+      lines.push(`    └─ ERROR: ${detail.slice(0, 400)}`);
+    }
     const failures = tc.assertions.filter((a) => !a.passed);
     for (const f of failures) {
       lines.push(

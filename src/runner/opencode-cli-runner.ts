@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { parseOpenCodeTrace } from './trace-parse.js';
+import { resolveOpenCodeExecutable } from './opencode-bin.js';
+import { stripAnsi } from '../reporter/ansi.js';
 
 export interface OpenCodeCliOptions {
   /** OpenCode server to attach to (reuses a running `opencode serve`). */
@@ -68,6 +71,81 @@ export function parseRunEvents(stdout: string): RunEventsResult {
   };
 }
 
+/**
+ * Wrap the user prompt for skill / subagent modes.
+ *
+ * OpenCode `run --agent <name>` only accepts *primary* agents. Subagents
+ * (`mode: subagent` in frontmatter) exit 1 with "is a subagent, not a primary
+ * agent". For those evals we run the default agent and inject the definition.
+ * Skill mode already inlined SKILL.md; keep that behavior here so the CLI
+ * runner matches the legacy server runner.
+ */
+export function prepareOpenCodePrompt(prompt: string, config: RunConfig): string {
+  if (config.mode === 'skill' && config.skillPath && existsSync(config.skillPath)) {
+    const skill = readFileSync(config.skillPath, 'utf-8');
+    return `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
+  }
+
+  if (config.mode === 'subagent' && config.agent && config.cwd) {
+    const agentDefPath = join(config.cwd, '.opencode', 'agents', `${config.agent}.md`);
+    if (existsSync(agentDefPath)) {
+      const agentDef = readFileSync(agentDefPath, 'utf-8');
+      return `You are the agent "${config.agent}". Follow these instructions:\n\n${agentDef}\n\n---\n\nUser input:\n${prompt}`;
+    }
+  }
+
+  return prompt;
+}
+
+/**
+ * Build `opencode run` argv (excluding the executable). `--agent` is omitted
+ * for skill and subagent modes: skills are inlined, and subagents cannot be
+ * selected as the primary `--agent`.
+ */
+export function buildOpenCodeCliArgs(
+  prompt: string,
+  config: RunConfig,
+  server?: string,
+): string[] {
+  const args = ['run', '--format', 'json', '--auto'];
+  if (config.cwd) args.push('--dir', config.cwd);
+  if (server) args.push('--attach', server);
+  if (config.model) args.push('--model', config.model);
+  const passAgent = Boolean(config.agent) && config.mode !== 'skill' && config.mode !== 'subagent';
+  if (passAgent && config.agent) args.push('--agent', config.agent);
+  args.push(prepareOpenCodePrompt(prompt, config));
+  return args;
+}
+
+/** Prefer stderr, then stdout; strip color; surface OpenCode JSON error messages. */
+export function formatOpenCodeFailure(code: number | null, stderr: string, stdout: string): string {
+  const raw = stripAnsi((stderr || stdout).trim());
+  const jsonMsg = extractJsonErrorMessage(raw) ?? extractJsonErrorMessage(stripAnsi(stdout));
+  const detail = jsonMsg ?? raw.slice(0, 1500);
+  return `opencode run exited ${String(code)}: ${detail}`;
+}
+
+function extractJsonErrorMessage(text: string): string | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s.startsWith('{')) continue;
+    try {
+      const parsed = JSON.parse(s) as {
+        type?: string;
+        error?: { name?: string; data?: { message?: string; ref?: string } };
+      };
+      const data = parsed.error?.data;
+      if (parsed.type === 'error' && data?.message) {
+        const ref = data.ref ? ` (${data.ref})` : '';
+        return `${parsed.error?.name ?? 'Error'}: ${data.message}${ref}`;
+      }
+    } catch {
+      /* not json */
+    }
+  }
+  return undefined;
+}
+
 interface SpawnResult {
   stdout: string;
   stderr: string;
@@ -76,7 +154,10 @@ interface SpawnResult {
 
 function runProcess(exe: string, args: string[], timeoutMs: number): Promise<SpawnResult> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const isJs = /\.(mjs|cjs|js)$/i.test(exe);
+    const child = isJs
+      ? spawn(process.execPath, [exe, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
@@ -105,28 +186,14 @@ export class OpenCodeCliRunner implements AgentRunner {
 
   async invoke(prompt: string, config: RunConfig): Promise<RunOutput> {
     const startTime = process.hrtime.bigint();
-    const exe = this.opts.executable ?? 'opencode';
-
-    const args = ['run', '--format', 'json', '--auto'];
-    if (config.cwd) args.push('--dir', config.cwd);
-    if (this.opts.server) args.push('--attach', this.opts.server);
-    if (config.model) args.push('--model', config.model);
-    if (config.agent && config.mode !== 'skill') args.push('--agent', config.agent);
-
-    let fullPrompt = prompt;
-    if (config.mode === 'skill' && config.skillPath && existsSync(config.skillPath)) {
-      const skill = readFileSync(config.skillPath, 'utf-8');
-      fullPrompt = `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
-    }
-    args.push(fullPrompt);
+    const exe = resolveOpenCodeExecutable(this.opts.executable);
+    const args = buildOpenCodeCliArgs(prompt, config, this.opts.server);
 
     const result = await runProcess(exe, args, (config.timeout ?? 300) * 1000);
     const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
 
     if (result.code !== 0) {
-      throw new Error(
-        `opencode run exited ${String(result.code)}: ${(result.stderr || result.stdout).slice(0, 500)}`,
-      );
+      throw new Error(formatOpenCodeFailure(result.code, result.stderr, result.stdout));
     }
 
     const parsed = parseRunEvents(result.stdout);

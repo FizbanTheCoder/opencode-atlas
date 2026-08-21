@@ -24,6 +24,8 @@ import { printRunResult } from '../reporter/terminal.js';
 import { generateJunit } from '../reporter/junit.js';
 import { mapWithConcurrency } from './parallel.js';
 import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
+import { filterSpecsForProject } from '../eval/spec-filter.js';
+import { stripAnsi } from '../reporter/ansi.js';
 import type {
   EvalSpec,
   TestCaseDef,
@@ -130,6 +132,7 @@ async function runTestCase(
   };
 
   const id = randomUUID();
+  const started = Date.now();
 
   try {
     const output = await runner.invoke(tc.prompt, runConfig);
@@ -157,8 +160,8 @@ async function runTestCase(
       caseId: tc.id,
       status: 'error',
       prompt: tc.prompt,
-      output: err instanceof Error ? err.message : String(err),
-      duration: 0,
+      output: stripAnsi(err instanceof Error ? err.message : String(err)),
+      duration: Date.now() - started,
       tokens: { input: 0, output: 0 },
       cost: 0,
       assertions: [],
@@ -233,8 +236,19 @@ export const runCommand = new Command('run')
     if (opts.tag) specs = filterByTag(specs, opts.tag);
     if (opts.level) specs = filterByLevel(specs, opts.level);
 
+    const filtered = filterSpecsForProject(specs, resolveProjectDir(projectDirOverride));
+    for (const skip of filtered.skipped) {
+      console.warn(`  skipping ${skip.name}: ${skip.reason}`);
+    }
+    specs = filtered.specs;
+
     if (specs.length === 0) {
       console.error('No eval specs matched the given filters.');
+      if (filtered.skipped.length > 0) {
+        console.error(
+          `  (${String(filtered.skipped.length)} spec(s) skipped because the agent/skill is not in the project)`,
+        );
+      }
       process.exitCode = 1;
       return;
     }
