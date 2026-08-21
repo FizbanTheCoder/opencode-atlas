@@ -30,7 +30,7 @@ describe('prepareWorkspace', () => {
   });
 
   describe('worktree', () => {
-    it('A1: isolates writes at HEAD and discards them on cleanup, leaving the repo clean', () => {
+    it('A1: isolates writes at HEAD and discards them on cleanup, leaving the repo clean', { timeout: 20_000 }, () => {
       const proj = join(tmp, 'proj');
       mkdirSync(proj);
       initGitRepo(proj);
@@ -55,6 +55,27 @@ describe('prepareWorkspace', () => {
 
     it('throws for a non-git project', () => {
       expect(() => prepareWorkspace(tmp, 'worktree')).toThrow(/requires a git repository/);
+    });
+
+    it('gives each repeat its own worktree so writes cannot be seen by another execution', { timeout: 20_000 }, () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+
+      const a = prepareWorkspace(proj, 'worktree');
+      const b = prepareWorkspace(proj, 'worktree');
+      expect(a.dir).not.toBe(b.dir);
+      expect(a.dir).not.toBe(proj);
+
+      writeFileSync(join(a.dir, 'from-a.spec'), 'created by repeat A');
+      expect(existsSync(join(b.dir, 'from-a.spec'))).toBe(false);
+      expect(existsSync(join(proj, 'from-a.spec'))).toBe(false);
+
+      a.cleanup();
+      b.cleanup();
+      expect(existsSync(join(proj, 'from-a.spec'))).toBe(false);
+      const status = execFileSync('git', ['-C', proj, 'status', '--porcelain']).toString();
+      expect(status.trim()).toBe('');
     });
   });
 

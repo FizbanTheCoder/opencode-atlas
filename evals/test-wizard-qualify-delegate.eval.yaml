@@ -1,0 +1,54 @@
+agent: test-wizard-qualify
+parent: test-wizard
+description: "Hidden subagent via parent — test-wizard must task-delegate to @test-wizard-qualify"
+level: unit
+mode: subagent
+
+runner:
+  timeout: 300
+  isolation: worktree
+
+test_cases:
+  - id: delegate_qualify_new_scenario
+    description: "Primary test-wizard delegates the shallow check to @test-wizard-qualify via the task tool"
+    prompt: |
+      A Gauge scenario already passed syntax validation. Do not implement or answer as qualify yourself.
+      You MUST delegate via the task tool to @test-wizard-qualify with this payload, then report only its result.
+
+      Scenario name: "Verify cart creation with valid shop"
+      Steps:
+        - Request cart creation for shop "testShop123"
+        - Verify response status is 201
+        - Verify response contains cart ID
+    assert:
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents: [test-wizard-qualify]
+      - type: contains
+        value: "proceed"
+    tags: [unit, qualify, delegate]
+
+  - id: delegate_qualify_returns_missing
+    description: "Parent must task-delegate; qualify reports automation gaps"
+    prompt: |
+      A Gauge scenario already passed syntax validation. Do not implement or answer as qualify yourself.
+      You MUST delegate via the task tool to @test-wizard-qualify with this payload, then report only its result.
+
+      Scenario name: "Complex WebSocket streaming test"
+      Steps:
+        - Open WebSocket connection to /ws/stream
+        - Send binary frame with checksum
+        - Verify frame-level acknowledgment
+    assert:
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents: [test-wizard-qualify]
+      - type: regex
+        pattern: "(?i)(missing|not.*found|gap|unavailable)"
+    tags: [unit, qualify, delegate, edge-case]
+
+metrics:
+  token_budget: 40000
+  time_budget: 300

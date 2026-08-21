@@ -34,6 +34,7 @@ interface TestCase {
   id: string;
   run_id: string;
   case_id: string;
+  description: string | null;
   status: string;
   prompt: string | null;
   output: string;
@@ -57,10 +58,12 @@ interface RunDetail {
   run_id: string;
   agent: string;
   eval_spec: string;
+  description: string | null;
   status: string;
   timestamp: string;
   project: string | null;
   project_path: string | null;
+  runner: string | null;
   git_branch: string | null;
   git_commit: string | null;
   git_dirty: number | null;
@@ -212,6 +215,16 @@ export default function RunDetailPage() {
           <div style={labelStyle}>Agent</div>
           <div style={valStyle}>{run.agent}</div>
         </div>
+        <div style={{ ...cardStyle, gridColumn: 'span 2' }}>
+          <div style={labelStyle}>Description</div>
+          <div style={{ ...valStyle, fontSize: '0.95rem', fontWeight: 500, color: '#e2e8f0' }}>
+            {run.description?.trim() || '—'}
+          </div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Runner</div>
+          <div style={valStyle}>{run.runner ?? '—'}</div>
+        </div>
         <div style={cardStyle}>
           <div style={labelStyle}>Project</div>
           <div style={{ ...valStyle, fontSize: '0.95rem' }} title={run.project_path ?? ''}>
@@ -258,6 +271,7 @@ export default function RunDetailPage() {
               <tr>
                 <th style={thStyle}></th>
                 <th style={thStyle}>Case ID</th>
+                <th style={thStyle}>Description</th>
                 <th style={thStyle}>Status</th>
                 <th style={thStyle}>Tokens (in/out)</th>
                 <th style={thStyle}>Cost</th>
@@ -331,6 +345,9 @@ function TestCaseRow({
           {expanded ? '▼' : '▶'}
         </td>
         <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>{tc.case_id}</td>
+        <td style={{ ...tdStyle, color: '#cbd5e1', maxWidth: '22rem' }}>
+          {tc.description?.trim() || '—'}
+        </td>
         <td style={tdStyle}>
           <span style={badgeStyle(eff)}>{eff}</span>
           {overridden && (
@@ -341,6 +358,23 @@ function TestCaseRow({
               ● override
             </span>
           )}
+          {(tc.status === 'error' || tc.status === 'timeout') && tc.output && (
+            <div
+              title={tc.output}
+              style={{
+                marginTop: '0.25rem',
+                color: '#fbbf24',
+                fontSize: '0.7rem',
+                fontFamily: 'monospace',
+                maxWidth: '28rem',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {tc.output.replace(/\s+/g, ' ').trim()}
+            </div>
+          )}
         </td>
         <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
           {tc.input_tokens.toLocaleString()} / {tc.output_tokens.toLocaleString()}
@@ -350,7 +384,17 @@ function TestCaseRow({
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={6} style={{ padding: '0 0.75rem 1rem', backgroundColor: '#0f172a' }}>
+          <td colSpan={7} style={{ padding: '0 0.75rem 1rem', backgroundColor: '#0f172a' }}>
+            {/* Description */}
+            {tc.description?.trim() && (
+              <div style={{ marginTop: '0.75rem' }}>
+                <h4 style={{ color: '#94a3b8', fontSize: '0.8rem', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Description
+                </h4>
+                <p style={{ margin: 0, color: '#e2e8f0', fontSize: '0.9rem' }}>{tc.description}</p>
+              </div>
+            )}
+
             {/* Input (prompt) */}
             <div style={{ marginTop: '0.75rem' }}>
               <h4 style={{ color: '#94a3b8', fontSize: '0.8rem', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -455,9 +499,9 @@ function TestCaseRow({
 
             {/* Output */}
             {tc.output && (
-              <details style={{ marginTop: '0.75rem' }}>
+              <details open={tc.status === 'error' || tc.status === 'timeout'} style={{ marginTop: '0.75rem' }}>
                 <summary style={{ color: '#94a3b8', fontSize: '0.8rem', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
-                  Output
+                  {tc.status === 'error' || tc.status === 'timeout' ? 'Error' : 'Output'}
                 </summary>
                 <pre
                   style={{

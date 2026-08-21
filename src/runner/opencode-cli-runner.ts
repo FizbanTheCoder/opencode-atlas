@@ -1,8 +1,15 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { parseOpenCodeTrace } from './trace-parse.js';
+import { resolveOpenCodeExecutable } from './opencode-bin.js';
+import { stripAnsi } from '../reporter/ansi.js';
+import {
+  buildCheckpointContinuation,
+  isOrchestratorIncomplete,
+} from './orchestrator-continue.js';
 
 export interface OpenCodeCliOptions {
   /** OpenCode server to attach to (reuses a running `opencode serve`). */
@@ -13,6 +20,8 @@ export interface OpenCodeCliOptions {
 
 export interface RunEventsResult {
   output: string;
+  /** Latest OpenCode session id seen in the JSONL stream (for `--session`). */
+  sessionId?: string;
   tokens: TokenUsage;
   cost: number;
   trace: TraceEntry[];
@@ -25,6 +34,10 @@ export interface RunEventsResult {
  * Events look like `{ type, timestamp, sessionID, part: {...} }`. Text comes
  * from `part.type === 'text'`, token/cost from `step_finish` parts, and the tool
  * / subtask parts are mapped through `parseOpenCodeTrace`.
+ *
+ * All text parts are kept (orchestrators emit incremental STATE blocks). When
+ * `continueOnCheckpoint` is set, the runner may `--session` continue until the
+ * orchestrator reaches a terminal stop — assertions then see the full transcript.
  */
 export function parseRunEvents(stdout: string): RunEventsResult {
   const texts: string[] = [];
@@ -32,16 +45,25 @@ export function parseRunEvents(stdout: string): RunEventsResult {
   let input = 0;
   let output = 0;
   let cost = 0;
+  let sessionId: string | undefined;
 
   for (const line of stdout.split(/\r?\n/)) {
     const s = line.trim();
     if (!s) continue;
-    let event: { type?: string; part?: Record<string, unknown> };
+    let event: {
+      type?: string;
+      sessionID?: string;
+      sessionId?: string;
+      part?: Record<string, unknown>;
+    };
     try {
       event = JSON.parse(s) as typeof event;
     } catch {
       continue;
     }
+    const sid = event.sessionID ?? event.sessionId;
+    if (typeof sid === 'string' && sid.length > 0) sessionId = sid;
+
     const part = event.part;
     if (part && typeof part === 'object') {
       parts.push(part);
@@ -62,10 +84,106 @@ export function parseRunEvents(stdout: string): RunEventsResult {
 
   return {
     output: texts.join('\n').trim(),
+    sessionId,
     tokens: { input, output },
     cost,
     trace: parseOpenCodeTrace(parts),
   };
+}
+
+/**
+ * Wrap the user prompt for skill / subagent modes.
+ *
+ * OpenCode `run --agent <name>` only accepts *primary* agents. Subagents
+ * (`mode: subagent` in frontmatter) exit 1 with "is a subagent, not a primary
+ * agent". For those evals we run the default agent and inject the definition.
+ * Skill mode already inlined SKILL.md; keep that behavior here so the CLI
+ * runner matches the legacy server runner.
+ */
+export function prepareOpenCodePrompt(prompt: string, config: RunConfig): string {
+  if (config.mode === 'skill' && config.skillPath && existsSync(config.skillPath)) {
+    const skill = readFileSync(config.skillPath, 'utf-8');
+    return `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
+  }
+
+  // Real wiring: run the primary parent and require a task-tool delegation.
+  if (config.mode === 'subagent' && config.parentAgent && config.agent) {
+    return [
+      `You are the "${config.parentAgent}" orchestrator.`,
+      `Do not implement the work yourself and do not answer as the subagent.`,
+      `You MUST delegate via the task tool to @${config.agent} (hidden subagent).`,
+      `Pass the user request below as the task prompt, then report only the subagent result.`,
+      '',
+      'User request:',
+      prompt,
+    ].join('\n');
+  }
+
+  if (config.mode === 'subagent' && config.agent && config.cwd) {
+    const agentDefPath = join(config.cwd, '.opencode', 'agents', `${config.agent}.md`);
+    if (existsSync(agentDefPath)) {
+      const agentDef = readFileSync(agentDefPath, 'utf-8');
+      return `You are the agent "${config.agent}". Follow these instructions:\n\n${agentDef}\n\n---\n\nUser input:\n${prompt}`;
+    }
+  }
+
+  return prompt;
+}
+
+/**
+ * Build `opencode run` argv (excluding the executable). `--agent` is omitted
+ * for skill and subagent modes: skills are inlined, and subagents cannot be
+ * selected as the primary `--agent`. Pass `sessionId` to continue an existing
+ * orchestrator session past a human checkpoint (`opencode run --session`).
+ */
+export function buildOpenCodeCliArgs(
+  prompt: string,
+  config: RunConfig,
+  server?: string,
+  sessionId?: string,
+): string[] {
+  const args = ['run', '--format', 'json', '--auto'];
+  if (config.cwd) args.push('--dir', config.cwd);
+  if (server) args.push('--attach', server);
+  if (config.model) args.push('--model', config.model);
+  if (sessionId) {
+    args.push('--session', sessionId);
+  } else if (config.mode === 'subagent' && config.parentAgent) {
+    args.push('--agent', config.parentAgent);
+  } else if (config.agent && config.mode !== 'skill' && config.mode !== 'subagent') {
+    args.push('--agent', config.agent);
+  }
+  args.push(prepareOpenCodePrompt(prompt, config));
+  return args;
+}
+
+/** Prefer stderr, then stdout; strip color; surface OpenCode JSON error messages. */
+export function formatOpenCodeFailure(code: number | null, stderr: string, stdout: string): string {
+  const raw = stripAnsi((stderr || stdout).trim());
+  const jsonMsg = extractJsonErrorMessage(raw) ?? extractJsonErrorMessage(stripAnsi(stdout));
+  const detail = jsonMsg ?? raw.slice(0, 1500);
+  return `opencode run exited ${String(code)}: ${detail}`;
+}
+
+function extractJsonErrorMessage(text: string): string | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s.startsWith('{')) continue;
+    try {
+      const parsed = JSON.parse(s) as {
+        type?: string;
+        error?: { name?: string; data?: { message?: string; ref?: string } };
+      };
+      const data = parsed.error?.data;
+      if (parsed.type === 'error' && data?.message) {
+        const ref = data.ref ? ` (${data.ref})` : '';
+        return `${parsed.error?.name ?? 'Error'}: ${data.message}${ref}`;
+      }
+    } catch {
+      /* not json */
+    }
+  }
+  return undefined;
 }
 
 interface SpawnResult {
@@ -74,9 +192,22 @@ interface SpawnResult {
   code: number | null;
 }
 
+function spawnOpenCode(exe: string, args: string[]): ChildProcess {
+  const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
+  if (/\.(mjs|cjs|js)$/i.test(exe)) {
+    return spawn(process.execPath, [exe, ...args], { stdio });
+  }
+  // Node cannot CreateProcess a .cmd/.bat without a shell (EINVAL).
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
+    const comspec = process.env['ComSpec'] || 'cmd.exe';
+    return spawn(comspec, ['/d', '/s', '/c', exe, ...args], { stdio, windowsHide: true });
+  }
+  return spawn(exe, args, { stdio });
+}
+
 function runProcess(exe: string, args: string[], timeoutMs: number): Promise<SpawnResult> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawnOpenCode(exe, args);
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
@@ -84,8 +215,8 @@ function runProcess(exe: string, args: string[], timeoutMs: number): Promise<Spa
       reject(new Error(`opencode run timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
-    child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
-    child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+    child.stdout?.on('data', (d: Buffer) => { stdout += d.toString(); });
+    child.stderr?.on('data', (d: Buffer) => { stderr += d.toString(); });
     child.on('error', (err) => { clearTimeout(timer); reject(err); });
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -99,54 +230,76 @@ function runProcess(exe: string, args: string[], timeoutMs: number): Promise<Spa
  * `opencode run --dir <cwd> --format json --auto` (optionally `--attach`ing to a
  * running server). Because it honors `runConfig.cwd`, it works with per-run
  * isolated workspaces — unlike the fixed-cwd server runner.
+ *
+ * For orchestrators (`continueOnCheckpoint`), when the first turn stops at a
+ * human gate / mid-STATE (e.g. test-wizard `C gaps: 2 | scenario: not created`),
+ * the runner continues the same OpenCode `--session` with unattended replies
+ * until a terminal stop or `maxContinues` / timeout budget is exhausted.
  */
 export class OpenCodeCliRunner implements AgentRunner {
   constructor(private opts: OpenCodeCliOptions = {}) {}
 
   async invoke(prompt: string, config: RunConfig): Promise<RunOutput> {
     const startTime = process.hrtime.bigint();
-    const exe = this.opts.executable ?? 'opencode';
+    const exe = resolveOpenCodeExecutable(this.opts.executable);
+    const timeoutMs = (config.timeout ?? 300) * 1000;
+    const maxContinues = Math.max(0, config.maxContinues ?? 5);
+    const wantContinue = Boolean(config.continueOnCheckpoint);
 
-    const args = ['run', '--format', 'json', '--auto'];
-    if (config.cwd) args.push('--dir', config.cwd);
-    if (this.opts.server) args.push('--attach', this.opts.server);
-    if (config.model) args.push('--model', config.model);
-    if (config.agent && config.mode !== 'skill') args.push('--agent', config.agent);
+    let combinedStdout = '';
+    let sessionId: string | undefined;
+    let continues = 0;
+    let nextPrompt = prompt;
 
-    let fullPrompt = prompt;
-    if (config.mode === 'skill' && config.skillPath && existsSync(config.skillPath)) {
-      const skill = readFileSync(config.skillPath, 'utf-8');
-      fullPrompt = `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
+    while (true) {
+      const elapsedMs = Number(process.hrtime.bigint() - startTime) / 1e6;
+      const remaining = Math.max(1_000, timeoutMs - elapsedMs);
+      const args = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
+      const result = await runProcess(exe, args, remaining);
+
+      if (result.code !== 0) {
+        throw new Error(formatOpenCodeFailure(result.code, result.stderr, result.stdout));
+      }
+
+      combinedStdout = combinedStdout
+        ? `${combinedStdout}\n${result.stdout}`
+        : result.stdout;
+
+      const latest = parseRunEvents(result.stdout);
+      if (latest.sessionId) sessionId = latest.sessionId;
+
+      const soFar = parseRunEvents(combinedStdout);
+      const incomplete = isOrchestratorIncomplete(soFar.output);
+      const canContinue =
+        wantContinue &&
+        incomplete &&
+        Boolean(sessionId) &&
+        continues < maxContinues &&
+        Number(process.hrtime.bigint() - startTime) / 1e6 < timeoutMs - 5_000;
+
+      if (!canContinue) {
+        const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
+        const trace: TraceEntry[] = [
+          ...soFar.trace,
+          {
+            timestamp: 0,
+            type: 'model_call',
+            name: config.model ?? 'opencode',
+            duration: elapsed,
+            tokens: soFar.tokens,
+          },
+        ];
+        return {
+          output: soFar.output,
+          tokens: soFar.tokens,
+          cost: soFar.cost,
+          duration: elapsed,
+          trace,
+        };
+      }
+
+      continues += 1;
+      nextPrompt = buildCheckpointContinuation(soFar.output);
     }
-    args.push(fullPrompt);
-
-    const result = await runProcess(exe, args, (config.timeout ?? 300) * 1000);
-    const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
-
-    if (result.code !== 0) {
-      throw new Error(
-        `opencode run exited ${String(result.code)}: ${(result.stderr || result.stdout).slice(0, 500)}`,
-      );
-    }
-
-    const parsed = parseRunEvents(result.stdout);
-    const trace: TraceEntry[] = [
-      ...parsed.trace,
-      {
-        timestamp: 0,
-        type: 'model_call',
-        name: config.model ?? 'opencode',
-        duration: elapsed,
-        tokens: parsed.tokens,
-      },
-    ];
-
-    return {
-      output: parsed.output,
-      tokens: parsed.tokens,
-      cost: parsed.cost,
-      duration: elapsed,
-      trace,
-    };
   }
 }

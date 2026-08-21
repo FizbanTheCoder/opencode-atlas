@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
+import { initDatabase } from '../storage/database.js';
 
 const IS_WIN = process.platform === 'win32';
 
@@ -46,12 +47,17 @@ export const dashboardCommand = new Command('dashboard')
       }
     }
 
+    // Migrate the eval DB before Next opens it read-only (adds columns like
+    // `runner` that older databases may lack).
+    const dbPath = resolve(process.cwd(), 'agent-eval.db');
+    initDatabase(dbPath).close();
+
     console.log(`Starting dashboard (next ${cmd}) on port ${opts.port}...`);
     console.log(`  → http://localhost:${opts.port}`);
 
     const child = xSpawn('npx', ['next', cmd, '--port', opts.port], dashboardDir, {
       ...process.env,
-      AGENT_EVAL_DB: resolve(process.cwd(), 'agent-eval.db'),
+      AGENT_EVAL_DB: dbPath,
       AGENT_EVAL_ROOT: process.cwd(),
     });
 

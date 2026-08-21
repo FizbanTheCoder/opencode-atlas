@@ -40,6 +40,8 @@ const TestCaseDefSchema = z.object({
   prompt: z.string(),
   assert: z.array(AssertionDefSchema).min(1),
   tags: z.array(z.string()).optional(),
+  repeats: z.number().int().positive().optional(),
+  pass_threshold: z.number().optional(),
 });
 
 /** Zod schema for runner configuration. */
@@ -48,6 +50,10 @@ const RunnerDefSchema = z.object({
   cwd: z.string().optional(),
   timeout: z.number().optional(),
   command: z.string().optional(),
+  isolation: z.enum(['none', 'worktree', 'copy']).optional(),
+  parallel: z.number().int().positive().optional(),
+  continue_on_checkpoint: z.boolean().optional(),
+  max_continues: z.number().int().nonnegative().optional(),
 });
 
 /** Zod schema for metrics budgets. */
@@ -61,11 +67,14 @@ const EvalSpecSchema = z
   .object({
     agent: z.string().optional(),
     skill: z.string().optional(),
+    parent: z.string().optional(),
     description: z.string().optional(),
     level: z.enum(['e2e', 'unit']).optional(),
     mode: z.enum(['standalone', 'subagent', 'skill']).optional(),
     repeats: z.number().optional(),
     pass_threshold: z.number().optional(),
+    /** Restrict which backends may run this spec; omit = all backends. */
+    runners: z.array(z.enum(['opencode', 'copilot'])).min(1).optional(),
     runner: RunnerDefSchema.optional(),
     test_cases: z.array(TestCaseDefSchema).min(1),
     metrics: MetricsDefSchema.optional(),
@@ -77,6 +86,10 @@ const EvalSpecSchema = z
   .refine(
     (spec) => spec.mode !== 'skill' || spec.skill != null,
     { message: 'skill is required when mode is "skill"' },
+  )
+  .refine(
+    (spec) => spec.parent == null || spec.mode === 'subagent',
+    { message: 'parent is only valid when mode is "subagent"' },
   );
 
 /**
@@ -137,4 +150,18 @@ export function filterByTag(specs: EvalSpec[], tag: string): EvalSpec[] {
  */
 export function filterByLevel(specs: EvalSpec[], level: string): EvalSpec[] {
   return specs.filter((s) => s.level === level);
+}
+
+/**
+ * Filter specs to those that target a runner backend.
+ * Specs without a `runners` list apply to every backend.
+ */
+export function filterByBackend(
+  specs: EvalSpec[],
+  backend: 'opencode' | 'copilot',
+): EvalSpec[] {
+  return specs.filter((s) => {
+    if (!s.runners || s.runners.length === 0) return true;
+    return s.runners.includes(backend);
+  });
 }

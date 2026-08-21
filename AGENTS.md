@@ -57,8 +57,8 @@ Non-obvious notes:
 ### Isolation & parallel runs
 
 - Each test-case execution can run in an isolated workspace so an agent that writes/edits code cannot leak into the project, the agent-eval repo, or another run (incl. `repeats`). `src/runner/isolation.ts` `prepareWorkspace(dir, mode)`: `none` (in place), `worktree` (detached `git worktree` at HEAD; requires git), `copy` (fs copy excluding `.git`/`node_modules`). Flags `--isolation`, config `runner.isolation`.
-- `--parallel <n>` / `runner.parallel`: `src/cli/parallel.ts` `mapWithConcurrency` runs test-case executions concurrently, each with its own workspace. `--parallel > 1` requires isolation != none (guarded).
-- The opencode agent now runs IN the workspace via `opencode run --dir` (`src/runner/opencode-cli-runner.ts` `OpenCodeCliRunner`, attaching to `runner.server` when set) — this fixes the old bug where the shared server always ran in its own cwd. `parseRunEvents` parses the `--format json` JSONL stream (text/tokens/cost + tool trace via `parseOpenCodeTrace`). Set `AGENT_EVAL_OPENCODE_BIN` to inject a stub `opencode` for tests. The legacy fixed-cwd server runner stays available with `runner.exec: 'server'`.
+- `--parallel <n>` / spec `runner.parallel` / config `runner.parallel`: `src/cli/parallel.ts` `mapWithConcurrency` runs test-case executions concurrently, each with its own workspace. `--parallel > 1` requires isolation != none (guarded). The dashboard does not pass `--parallel`; specs that need concurrency must set `runner.parallel` (and `runner.isolation`). Isolation `none` lets `repeats` share a dirty tree. `expandExecutions` in `src/eval/run-plan.ts` schedules one isolated execution per repeat (`repeatCountFor`: CLI > test-case `repeats` > spec `repeats` > 1).
+- The opencode agent now runs IN the workspace via `opencode run --dir` (`src/runner/opencode-cli-runner.ts` `OpenCodeCliRunner`, attaching to `runner.server` when set) — this fixes the old bug where the shared server always ran in its own cwd. `parseRunEvents` parses the `--format json` JSONL stream (text/tokens/cost + tool trace via `parseOpenCodeTrace`). On Windows the runner invokes `opencode.cmd` (Node `spawn('opencode')` cannot see the npm shim). Override with `AGENT_EVAL_OPENCODE_BIN` (also used to inject a stub `opencode` for tests). `--agent` is only passed for primary/standalone agents; `mode: subagent` inlines the agent definition so OpenCode does not reject hidden subagents. Set `parent: <primary>` on a subagent spec to run the orchestrator instead (`--agent <parent>`) and require a `task` delegation to `@<agent>` — that matches real wiring. Invocation tracking also treats `task` tool payloads (`subagent_type` / `@name`) as subagent calls. Specs whose agent/skill is missing from `--project-dir/.opencode` are skipped. The legacy fixed-cwd server runner stays available with `runner.exec: 'server'`.
 
 ### LLM-backed assertions
 
@@ -69,7 +69,15 @@ Non-obvious notes:
 
 - To exercise the eval pipeline end-to-end without any model, set `runner.type: cli` in `agent-eval.config.yaml` and put an executable named `opencode` on `PATH` that echoes deterministic output; assertions (`contains`, `regex`, etc.) then run against that output and can pass.
 - SQLite DB files (`agent-eval.db`) are gitignored; the repo also tracks empty `agent-eval.db-shm` / `agent-eval.db-wal` sidecar files.
-- The committed `agent-eval.config.yaml` has a Windows `runner.cwd` path; override it (or the config) when running locally.
+- The committed `agent-eval.config.yaml` has a Windows `runner.cwd` path; override it (or pass `--project-dir`) when running locally. Prefer `--evals-dir` in this repo (`./evals`) together with `--project-dir` pointing at the Weles checkout that contains `.opencode/`.
+
+### GitHub Copilot runner
+
+- `runner.type: copilot` or CLI `--runner copilot` (also `all` to run OpenCode + Copilot). Specs may set `runners: [opencode]`, `[copilot]`, or both; omit = every selected backend.
+- Invokes Copilot CLI non-interactively: `copilot -p … -C <workspace> --allow-all-tools --output-format json` (`CopilotCliRunner`). Override binary with `AGENT_EVAL_COPILOT_BIN`.
+- **Auth:** Copilot Pro subscription + `copilot login`, or fine-grained PAT with **Copilot Requests** via `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN`. There is no separate completions API key. https://github.com/settings/copilot/features is for enabling product features, not storing keys. PAT create: https://github.com/settings/personal-access-tokens/new
+- OpenCode agent defs are inlined into the prompt (Copilot does not read `.opencode/agents` natively). Token/cost parsing is best-effort. LLM judges stay OpenCode-only.
+- Runs store `runner` (`opencode`/`copilot`/`cli`) in SQLite and show it in the CLI report + dashboard.
 
 <comet-ambient-resume>
 <!-- Managed by Comet. Edits inside this block may be replaced by comet init/update. -->

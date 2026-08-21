@@ -16,6 +16,7 @@ function makeRun(overrides: Partial<RunResult> & { branch?: string } = {}): RunR
     timestamp: new Date(),
     project: rest.project,
     projectPath: rest.projectPath,
+    runner: rest.runner,
     git: branch ? { branch, commit: 'a'.repeat(40), dirty: false } : (rest.git ?? null),
     totalTokens: { input: 1, output: 1 },
     totalCost: 0,
@@ -111,10 +112,31 @@ describe('project-scoped storage', () => {
     const cols = (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain('project');
     expect(cols).toContain('project_path');
+    expect(cols).toContain('runner');
 
     // And inserts with project attribution now work.
     const run = makeRun({ project: 'A', projectPath: '/p/a' });
     insertRun(db, run);
     expect(getRun(db, run.runId)?.projectPath).toBe('/p/a');
+  });
+
+  it('migrates a pre-existing runs table that lacks the runner column', () => {
+    db.exec('DROP TABLE runs');
+    db.exec(`CREATE TABLE runs (
+      run_id TEXT PRIMARY KEY, eval_spec TEXT NOT NULL, agent TEXT NOT NULL,
+      timestamp TEXT NOT NULL, git_branch TEXT, git_commit TEXT, git_dirty INTEGER,
+      project TEXT, project_path TEXT,
+      total_input_tokens INTEGER, total_output_tokens INTEGER, total_cost REAL,
+      total_duration REAL, status TEXT NOT NULL, meta TEXT)`);
+    db.close();
+
+    db = initDatabase(dbPath);
+    const cols = (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toContain('runner');
+
+    const run = makeRun({ runner: 'copilot', project: 'A', projectPath: '/p/a' });
+    insertRun(db, run);
+    expect(getRun(db, run.runId)?.runner).toBe('copilot');
+    expect(listRuns(db, { agent: run.agent })[0]?.runner).toBe('copilot');
   });
 });
