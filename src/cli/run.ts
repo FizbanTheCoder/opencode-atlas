@@ -23,6 +23,7 @@ import { insertRun } from '../storage/runs.js';
 import { printRunResult } from '../reporter/terminal.js';
 import { generateJunit } from '../reporter/junit.js';
 import { mapWithConcurrency } from './parallel.js';
+import { checkBudgets, resolveTokenBudget, type Budgets } from '../instrument/budgets.js';
 import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
 import type {
   EvalSpec,
@@ -116,6 +117,7 @@ async function runTestCase(
   runIndex: number,
   cwd?: string,
   judge?: Judge,
+  budgets?: Budgets,
 ): Promise<TestCaseResult> {
   void runIndex;
   const runConfig: RunConfig = {
@@ -137,7 +139,14 @@ async function runTestCase(
       judge,
       cwd,
     });
-    const allPassed = assertions.every((a) => a.passed);
+    // Enforce token/time budgets as additional (failing) assertions.
+    const budgetResults = checkBudgets(
+      output.tokens.input + output.tokens.output,
+      output.duration,
+      budgets ?? {},
+    );
+    const allAssertions = [...assertions, ...budgetResults];
+    const allPassed = allAssertions.every((a) => a.passed);
 
     return {
       id,
@@ -148,7 +157,7 @@ async function runTestCase(
       duration: output.duration,
       tokens: output.tokens,
       cost: output.cost,
-      assertions,
+      assertions: allAssertions,
       trace: output.trace,
     };
   } catch (err) {
@@ -322,8 +331,12 @@ export const runCommand = new Command('run')
         dir = ws.dir;
         cleanup = ws.cleanup;
       }
+      const budgets: Budgets = {
+        tokens: resolveTokenBudget(opts.budgetTokens, spec.metrics?.token_budget, config.ci.budget_tokens),
+        timeSec: spec.metrics?.time_budget,
+      };
       try {
-        return await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge);
+        return await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge, budgets);
       } finally {
         cleanup();
       }
