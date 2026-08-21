@@ -60,6 +60,11 @@ Non-obvious notes:
 - `--parallel <n>` / `runner.parallel`: `src/cli/parallel.ts` `mapWithConcurrency` runs test-case executions concurrently, each with its own workspace. `--parallel > 1` requires isolation != none (guarded).
 - The opencode agent now runs IN the workspace via `opencode run --dir` (`src/runner/opencode-cli-runner.ts` `OpenCodeCliRunner`, attaching to `runner.server` when set) — this fixes the old bug where the shared server always ran in its own cwd. `parseRunEvents` parses the `--format json` JSONL stream (text/tokens/cost + tool trace via `parseOpenCodeTrace`). Set `AGENT_EVAL_OPENCODE_BIN` to inject a stub `opencode` for tests. The legacy fixed-cwd server runner stays available with `runner.exec: 'server'`.
 
+### Copilot runner
+
+- `runner.type: copilot` evaluates GitHub Copilot agents via the Copilot CLI (`@github/copilot`): `src/runner/copilot-runner.ts` `CopilotRunner` shells `copilot -p <prompt> --output-format json --allow-all-tools -C <cwd> [--model] [--agent] --no-color`. It honors `runConfig.cwd` (via `-C`), so it composes with `--isolation`/`--parallel` like the OpenCode CLI runner. `parseCopilotEvents` parses the JSONL stream (assistant text → output, tool events → trace, usage → tokens/cost). Inject a stub via `AGENT_EVAL_COPILOT_BIN` for tests.
+- Auth: needs `COPILOT_GITHUB_TOKEN`/`GH_TOKEN`/`GITHUB_TOKEN` with Copilot access (install the CLI with `npm i -g @github/copilot`). The `llm-judge`/`guideline-check` assertions still use the OpenCode server, so point `runner.server` at a running `opencode serve` if a Copilot eval needs them.
+
 ### LLM-backed assertions
 
 - `llm-judge`, `guideline-check`, and `agents-md-check` call a real model through the OpenCode server (`src/assertions/judge.ts` → `OpenCodeJudge`). They are NOT stubs anymore: without an OpenCode judge (e.g. `runner.type: cli`) they fail with a clear message rather than auto-passing. `run.ts` builds the judge for the `opencode` runner and threads it (plus the project `cwd`, used to resolve relative `source` paths) through `runAssertions(..., { judge, cwd })`.

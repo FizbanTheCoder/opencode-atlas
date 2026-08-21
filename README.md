@@ -80,6 +80,12 @@ Agents that create or edit code can otherwise leak side effects into the project
 
 Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode run --dir` (attaching to a running `opencode serve` when `runner.server` is set). Config equivalents: `runner.isolation`, `runner.parallel`. The legacy fixed-cwd server runner remains available with `runner.exec: server`.
 
+## Runners
+
+- `runner.type: opencode` (default) — runs the agent via `opencode run --dir` (honors isolation).
+- `runner.type: copilot` — evaluates GitHub Copilot agents via the Copilot CLI (`@github/copilot`): `copilot -p --output-format json --allow-all-tools -C <cwd>`. Honors isolation/parallel; auth via `COPILOT_GITHUB_TOKEN`/`GH_TOKEN`.
+- `runner.type: cli` — a minimal fallback that shells `opencode run` (no token/trace capture).
+
 ## Statistical Evaluation
 
 When `repeats` is set (at spec or test-case level), each test case is executed N times. Results are aggregated:

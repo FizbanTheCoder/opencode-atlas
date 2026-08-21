@@ -10,6 +10,7 @@ import {
 } from '../eval/spec-loader.js';
 import { OpenCodeRunner } from '../runner/opencode-runner.js';
 import { OpenCodeCliRunner } from '../runner/opencode-cli-runner.js';
+import { CopilotRunner } from '../runner/copilot-runner.js';
 import { CliRunner } from '../runner/cli-runner.js';
 import type { AgentRunner } from '../runner/interface.js';
 import { prepareWorkspace, type IsolationMode } from '../runner/isolation.js';
@@ -267,6 +268,8 @@ export const runCommand = new Command('run')
     let runner: AgentRunner;
     if (config.runner.type === 'cli') {
       runner = new CliRunner();
+    } else if (config.runner.type === 'copilot') {
+      runner = new CopilotRunner({ executable: process.env['AGENT_EVAL_COPILOT_BIN'] });
     } else if (config.runner.exec === 'server') {
       runner = new OpenCodeRunner(config.runner.server);
     } else {
