@@ -70,6 +70,31 @@ describe('runs storage', () => {
   });
 
   describe('insertRun + getRun', () => {
+    it('persists eval and case descriptions', () => {
+      const run = makeRun({
+        description: 'Spec-level description',
+        testCases: [
+          {
+            id: 'run-desc-tc',
+            caseId: 'case-with-desc',
+            description: 'Case-level description',
+            status: 'pass',
+            output: 'ok',
+            duration: 1,
+            tokens: { input: 1, output: 1 },
+            cost: 0,
+            assertions: [],
+            trace: [],
+          },
+        ],
+      });
+      insertRun(db, run);
+      const got = getRun(db, run.runId)!;
+      expect(got.description).toBe('Spec-level description');
+      expect(got.testCases[0]!.description).toBe('Case-level description');
+      expect(listRuns(db)[0]!.description).toBe('Spec-level description');
+    });
+
     it('round-trips a full RunResult', () => {
       const run = makeRun();
       insertRun(db, run);
@@ -92,6 +117,13 @@ describe('runs storage', () => {
       const tc2 = got!.testCases[1]!;
       expect(tc2.assertions[0]!.passed).toBe(false);
       expect(tc2.assertions[0]!.message).toBe('not found');
+    });
+
+    it('round-trips runner backend on a RunResult', () => {
+      const run = makeRun({ runner: 'copilot' });
+      insertRun(db, run);
+      const got = getRun(db, 'run-1');
+      expect(got!.runner).toBe('copilot');
     });
 
     it('returns null for non-existent run', () => {

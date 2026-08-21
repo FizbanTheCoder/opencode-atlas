@@ -56,6 +56,34 @@ describe('filterSpecsForProject', () => {
     ]);
   });
 
+  it('skips parent-delegated specs when the parent agent is missing', () => {
+    const specs = [
+      spec({
+        agent: 'test-wizard-qualify',
+        parent: 'no-such-parent',
+        mode: 'subagent',
+        test_cases: [hello],
+      }),
+    ];
+    const r = filterSpecsForProject(specs, dir);
+    expect(r.specs).toHaveLength(0);
+    expect(r.skipped[0]?.reason).toContain('parent agent');
+  });
+
+  it('keeps parent-delegated specs when both agents exist', () => {
+    const specs = [
+      spec({
+        agent: 'test-wizard-qualify',
+        parent: 'test-wizard',
+        mode: 'subagent',
+        test_cases: [hello],
+      }),
+    ];
+    const r = filterSpecsForProject(specs, dir);
+    expect(r.skipped).toHaveLength(0);
+    expect(r.specs).toHaveLength(1);
+  });
+
   it('keeps subagent specs when the agent markdown exists', () => {
     const specs = [
       spec({ agent: 'test-wizard-qualify', mode: 'subagent', test_cases: [hello] }),

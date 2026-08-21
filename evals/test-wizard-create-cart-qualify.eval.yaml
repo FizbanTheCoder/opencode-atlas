@@ -1,0 +1,38 @@
+# Inline hidden subagent (no parent) — OpenCodeCliRunner does not pass --agent
+agent: test-wizard-qualify
+description: "Inline qualify — unique phone-cart title must proceed (not a duplicate)"
+level: unit
+mode: subagent
+
+runner:
+  timeout: 180
+  isolation: worktree
+
+test_cases:
+  - id: unit_qualify_phone_cart_proceeds
+    description: "Qualify returns proceed true for Add phone and validate created cart"
+    prompt: |
+      Check this scenario for duplicates and coverage. Return JSON only.
+
+      scenario_name: "Add phone and validate created cart"
+      steps:
+        - Prepare cart API context
+        - Create cart by product variant "MOBILE_NK" and variant "default"
+        - Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"BLACK\",\"memory\":\"256\"}" to cart
+        - Load saved cart
+        - Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+        - Cart response status is "200"
+        - Assert required headers
+        - Assert cart payload
+        - Mock cart-service checkoutData endpoint
+        - Send checkoutData request to mocked endpoint and confirm successful checkout
+    assert:
+      - type: regex
+        pattern: "(?i)proceed[\"']?\\s*:\\s*true"
+      - type: not_contains
+        value: "Duplicate scenario. Stop."
+    tags: [unit, qualify, create-path]
+
+metrics:
+  token_budget: 30000
+  time_budget: 180

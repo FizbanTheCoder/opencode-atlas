@@ -36,6 +36,19 @@ describe('parseRunEvents', () => {
     const r = parseRunEvents('\nnot json\n{"type":"text","part":{"type":"text","text":"ok"}}\n');
     expect(r.output).toBe('ok');
   });
+
+  it('keeps incremental STATE text and records sessionID for --session continue', () => {
+    const stream = [
+      '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"STATE  cycle: 1/3 | scenario: not created"}}',
+      '{"type":"tool_use","sessionID":"ses_abc","part":{"type":"tool","tool":"task","state":{"status":"completed","input":{"subagent_type":"test-wizard-qualify"},"output":"ok","time":{"start":0,"end":10}}}}',
+      '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"STATE  cycle: 1/3 | C gaps: 2 | scenario: not created"}}',
+    ].join('\n');
+    const r = parseRunEvents(stream);
+    expect(r.sessionId).toBe('ses_abc');
+    expect(r.output).toContain('scenario: not created');
+    expect(r.output).toContain('C gaps: 2');
+    expect(r.trace.some((t) => t.name === 'task')).toBe(true);
+  });
 });
 
 describe('OpenCodeCliRunner (stub executable)', () => {

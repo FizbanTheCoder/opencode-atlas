@@ -1,0 +1,45 @@
+# Inline hidden subagent (no parent) — OpenCodeCliRunner does not pass --agent
+agent: test-wizard-deep-analyzer
+description: "Inline analyzer — initial classification of the unique phone-cart scenario"
+level: unit
+mode: subagent
+
+runner:
+  timeout: 300
+  isolation: worktree
+
+test_cases:
+  - id: unit_analyzer_phone_cart_initial
+    description: "Analyzer mode initial returns gap classifications for the phone-cart steps"
+    prompt: |
+      Classify this scenario. Return JSON only (no markdown fences).
+
+      mode: "initial"
+      scenarioTitle: "Add phone and validate created cart"
+      scenarioSteps:
+        - Prepare cart API context
+        - Create cart by product variant "MOBILE_NK" and variant "default"
+        - Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"BLACK\",\"memory\":\"256\"}" to cart
+        - Load saved cart
+        - Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+        - Cart response status is "200"
+        - Assert required headers
+        - Assert cart payload
+        - Mock cart-service checkoutData endpoint
+        - Send checkoutData request to mocked endpoint and confirm successful checkout
+      qualifyReport:
+        proceed: true
+        existing_spec_path: null
+        matched_steps: []
+        missing_steps:
+          - Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+    assert:
+      - type: regex
+        pattern: "(?i)(gapId|classification)"
+      - type: regex
+        pattern: "\"(A|B|C)\""
+    tags: [unit, analyzer, create-path]
+
+metrics:
+  token_budget: 40000
+  time_budget: 300

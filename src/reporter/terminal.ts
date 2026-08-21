@@ -21,7 +21,7 @@ export function formatRunSummary(
   previous?: RunResult
 ): string {
   const lines: string[] = [];
-  lines.push(`agent-eval — ${run.evalSpec}\n`);
+  lines.push(`agent-eval — ${run.evalSpec}${run.runner ? ` [${run.runner}]` : ''}\n`);
 
   for (const tc of run.testCases) {
     lines.push(formatTestCase(tc));

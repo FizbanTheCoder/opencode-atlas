@@ -35,6 +35,8 @@ export interface TestCaseResult {
   id: string;
   caseId: string;
   status: 'pass' | 'fail' | 'error' | 'timeout';
+  /** Spec test-case description (shown in dashboard). */
+  description?: string;
   /** The prompt/input sent to the agent (persisted for review/preview). */
   prompt?: string;
   output: string;
@@ -56,16 +58,23 @@ export interface GitInfo {
   dirty: boolean;
 }
 
+/** Agent execution backend that produced a run (`opencode` | `copilot` | `cli`). */
+export type RunBackend = 'opencode' | 'copilot' | 'cli';
+
 /** Complete result of an evaluation run. */
 export interface RunResult {
   runId: string;
   evalSpec: string;
   agent: string;
+  /** Eval YAML `description` (shown in dashboard instead of repeating agent). */
+  description?: string;
   timestamp: Date;
   /** Human-readable project name this run belongs to (optional). */
   project?: string;
   /** Absolute path of the project root (the `.opencode` location); canonical scoping key. */
   projectPath?: string;
+  /** Which runner backend executed this run. */
+  runner?: RunBackend;
   git: GitInfo | null;
   totalTokens: TokenUsage;
   totalCost: number;
@@ -120,6 +129,21 @@ export interface RunnerDef {
   cwd?: string;
   timeout?: number;
   command?: string;
+  /** Per-spec isolation; used when the CLI/config flag is omitted. */
+  isolation?: 'none' | 'worktree' | 'copy';
+  /**
+   * Max concurrent executions for this spec (honored when the CLI flag is
+   * omitted). `--parallel > 1` still requires isolation != none.
+   */
+  parallel?: number;
+  /**
+   * When true, OpenCodeCliRunner continues the same `--session` with unattended
+   * replies if the orchestrator pauses at a human checkpoint / mid-STATE
+   * (needed for test-wizard create-path).
+   */
+  continue_on_checkpoint?: boolean;
+  /** Max session continues after checkpoints (default 5). */
+  max_continues?: number;
 }
 
 /** Metrics budgets in an eval spec. */
@@ -132,11 +156,22 @@ export interface MetricsDef {
 export interface EvalSpec {
   agent?: string;
   skill?: string;
+  /**
+   * Primary agent used to invoke a hidden subagent. When set with
+   * `mode: subagent`, OpenCode runs `--agent <parent>` and the prompt requires
+   * a `task` delegation to `@<agent>` (OpenCode rejects `--agent` on subagents).
+   */
+  parent?: string;
   description?: string;
   level?: 'e2e' | 'unit';
   mode?: 'standalone' | 'subagent' | 'skill';
   repeats?: number;
   pass_threshold?: number;
+  /**
+   * Which runner backends this spec applies to (`opencode`, `copilot`).
+   * When omitted, the spec runs on every selected backend.
+   */
+  runners?: Array<'opencode' | 'copilot'>;
   runner?: RunnerDef;
   test_cases: TestCaseDef[];
   metrics?: MetricsDef;
@@ -157,8 +192,13 @@ export interface RunConfig {
   cwd?: string;
   timeout?: number;
   agent?: string;
+  /** Primary orchestrator when evaluating a hidden subagent via task delegation. */
+  parentAgent?: string;
   mode?: 'standalone' | 'subagent' | 'skill';
   skillPath?: string;
+  /** Continue OpenCode `--session` past human checkpoints (orchestrators). */
+  continueOnCheckpoint?: boolean;
+  maxContinues?: number;
 }
 
 /** Application configuration (agent-eval.config.yaml). */
@@ -166,6 +206,10 @@ export interface Config {
   evals_dir: string;
   storage: string;
   runner: {
+    /**
+     * Default backend selection: `opencode` | `copilot` | `all` | `cli`.
+     * Overridden by `--runner` / `--backend` on the CLI.
+     */
     type: string;
     model?: string;
     server?: string;

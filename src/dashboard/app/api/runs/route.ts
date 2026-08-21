@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import Database from 'better-sqlite3';
 import { buildRunScope } from '../../../lib/project-filter';
-
-const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
+import { openDashboardDb } from '../../../lib/db';
 
 export function GET(request: NextRequest) {
   const agent = request.nextUrl.searchParams.get('agent');
@@ -12,9 +10,9 @@ export function GET(request: NextRequest) {
   const limit = Number(request.nextUrl.searchParams.get('limit')) || 50;
 
   try {
-    const db = new Database(DB_PATH, { readonly: true });
-    let sql = `SELECT run_id as id, agent, eval_spec, status, timestamp,
-      project, project_path,
+    const db = openDashboardDb({ readonly: true });
+    let sql = `SELECT run_id as id, agent, eval_spec, description, status, timestamp,
+      project, project_path, runner,
       total_input_tokens, total_output_tokens, total_cost, total_duration,
       git_branch, git_commit FROM runs`;
     const params: unknown[] = [];

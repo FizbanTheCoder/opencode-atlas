@@ -1,0 +1,44 @@
+# parent: test-wizard → --agent test-wizard; must task-delegate to @test-wizard-qualify
+agent: test-wizard-qualify
+parent: test-wizard
+description: "Parent delegates qualify for the unique phone-cart scenario (must proceed)"
+level: unit
+mode: subagent
+
+runner:
+  timeout: 400
+  isolation: worktree
+
+test_cases:
+  - id: delegate_qualify_phone_cart
+    description: "Primary test-wizard task-delegates to @test-wizard-qualify; unique title must proceed"
+    prompt: |
+      A Gauge scenario already passed syntax validation. Do not implement or answer as qualify yourself.
+      You MUST delegate via the task tool to @test-wizard-qualify with this payload, then report only its result.
+
+      Scenario name: "Add phone and validate created cart"
+      Steps:
+        - Prepare cart API context
+        - Create cart by product variant "MOBILE_NK" and variant "default"
+        - Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"BLACK\",\"memory\":\"256\"}" to cart
+        - Load saved cart
+        - Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+        - Cart response status is "200"
+        - Assert required headers
+        - Assert cart payload
+        - Mock cart-service checkoutData endpoint
+        - Send checkoutData request to mocked endpoint and confirm successful checkout
+    assert:
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents: [test-wizard-qualify]
+      - type: regex
+        pattern: "(?i)proceed[\"']?\\s*:\\s*true"
+      - type: not_contains
+        value: "Duplicate scenario. Stop."
+    tags: [unit, qualify, delegate, create-path]
+
+metrics:
+  token_budget: 50000
+  time_budget: 400

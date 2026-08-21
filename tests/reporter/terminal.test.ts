@@ -33,6 +33,11 @@ describe('formatRunSummary', () => {
     expect(output).toContain('run-001');
   });
 
+  it('includes runner backend in the header when set', () => {
+    const output = formatRunSummary(makeRun({ runner: 'copilot' }));
+    expect(output).toContain('[copilot]');
+  });
+
   it('shows failure details', () => {
     const run = makeRun({
       status: 'fail',

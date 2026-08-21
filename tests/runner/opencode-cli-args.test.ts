@@ -30,6 +30,20 @@ describe('buildOpenCodeCliArgs', () => {
     expect(args).not.toContain('test-wizard-qualify');
   });
 
+  it('passes --agent parent when a hidden subagent is delegated', () => {
+    const args = buildOpenCodeCliArgs('check dupes', {
+      cwd: '/proj',
+      agent: 'test-wizard-qualify',
+      parentAgent: 'test-wizard',
+      mode: 'subagent',
+    });
+    expect(args).toContain('--agent');
+    expect(args).toContain('test-wizard');
+    expect(args).not.toContain('test-wizard-qualify');
+    expect(args[args.length - 1]).toContain('@test-wizard-qualify');
+    expect(args[args.length - 1]).toContain('task tool');
+  });
+
   it('does not pass --agent for skill mode', () => {
     const args = buildOpenCodeCliArgs('hello', {
       agent: 'unused',
@@ -54,6 +68,20 @@ describe('prepareOpenCodePrompt', () => {
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('requires task-delegation when parentAgent is set (does not inline the child)', () => {
+    const prompt = prepareOpenCodePrompt('check dupes', {
+      cwd: dir,
+      agent: 'test-wizard-qualify',
+      parentAgent: 'test-wizard',
+      mode: 'subagent',
+    });
+    expect(prompt).toContain('You are the "test-wizard" orchestrator');
+    expect(prompt).toContain('@test-wizard-qualify');
+    expect(prompt).toContain('task tool');
+    expect(prompt).toContain('check dupes');
+    expect(prompt).not.toContain('You are qualify.');
   });
 
   it('inlines the subagent definition instead of selecting it with --agent', () => {

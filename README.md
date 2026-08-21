@@ -16,7 +16,7 @@ agent-eval dashboard           # launch results dashboard
 
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
-| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--runner` / `--backend` (`opencode`, `copilot`, `all`, `cli`), `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
 | `history` | List previous eval runs | `--agent`, `--limit <n>` |
 | `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
 | `init` | Initialize project structure | `--from-opencode` |
@@ -39,6 +39,12 @@ pass_threshold: 0.8           # 80% of repeats must pass
 runner:
   model: anthropic/claude-sonnet-4-20250514
   timeout: 60
+
+# Optional: restrict which backends may run this spec.
+# Omit to allow every selected backend (opencode and/or copilot).
+# runners: [opencode]
+# runners: [copilot]
+# runners: [opencode, copilot]
 
 test_cases:
   - id: tc001_hello
@@ -76,16 +82,61 @@ Agents that create or edit code can otherwise leak side effects into the project
 - `--isolation worktree` — a detached `git worktree` at HEAD (fast; requires a git project).
 - `--isolation copy` — a filesystem copy excluding `.git`/`node_modules` (works for any project, incl. sub-directories).
 
-`--parallel <n>` runs up to N test-case executions concurrently; each gets its own isolated workspace, so parallel runs never contaminate each other. Because concurrent runs sharing one directory are unsafe, `--parallel > 1` requires `--isolation worktree|copy`.
+`--parallel <n>` runs up to N test-case executions concurrently; each gets its own isolated workspace, so parallel runs never contaminate each other. Because concurrent runs sharing one directory are unsafe, `--parallel > 1` requires `--isolation worktree|copy` (CLI or spec `runner.isolation`). Isolation `none` lets repeats share a dirty tree — created files remain in the real project.
+
+Each `repeats` execution is a separate `prepareWorkspace()` call. Specs can set `runner.isolation` and `runner.parallel` (the dashboard does not pass `--parallel`; the runner takes the max spec `parallel`). CLI flags still win.
 
 Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode run --dir` (attaching to a running `opencode serve` when `runner.server` is set). Config equivalents: `runner.isolation`, `runner.parallel`. The legacy fixed-cwd server runner remains available with `runner.exec: server`.
 
 On Windows, `opencode run` is invoked as `opencode.cmd` (Node cannot spawn the extensionless npm shim). Override with `AGENT_EVAL_OPENCODE_BIN`. Specs whose agent or skill is missing from `--project-dir/.opencode` are skipped, so stubs like `example-agent` never run against a real project.
 
-For Weles:
+## Runner backends (OpenCode vs Copilot)
+
+Choose the agent harness with `--runner` / `--backend` (or `runner.type` in `agent-eval.config.yaml`):
+
+| Selection | Behavior |
+|-----------|----------|
+| `opencode` (default) | Existing OpenCode CLI/server path |
+| `copilot` | GitHub Copilot CLI (`copilot -p … --allow-all-tools`) |
+| `all` | Run matching specs once per backend; each stored run records `runner` |
+| `cli` | Deterministic stub path (no live model) |
 
 ```bash
-node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --isolation copy
+agent-eval run --runner opencode --project-dir <path> --evals-dir ./evals
+agent-eval run --runner copilot  --project-dir <path> --evals-dir ./evals
+agent-eval run --runner all      --project-dir <path> --evals-dir ./evals
+```
+
+Mark a spec for specific backends with top-level `runners:` (omit = every backend):
+
+```yaml
+agent: my-agent
+runners: [copilot]          # Copilot-only
+# runners: [opencode]       # OpenCode-only
+# runners: [opencode, copilot]
+```
+
+### Copilot Pro auth (no completions API key)
+
+There is **no** classic OpenAI-style Copilot completions API key. Auth is your GitHub Copilot Pro subscription plus either:
+
+1. `copilot login` (stores credentials under `~/.copilot`), or
+2. A fine-grained PAT with Account permission **Copilot Requests**, exported as `COPILOT_GITHUB_TOKEN` (also accepts `GH_TOKEN` / `GITHUB_TOKEN`). Create at https://github.com/settings/personal-access-tokens/new
+
+The product page https://github.com/settings/copilot/features enables Copilot **features in the UI** — it is not an API key store.
+
+Override the binary with `AGENT_EVAL_COPILOT_BIN` (Windows prefers the npm `copilot.cmd` shim).
+
+**Limitations:** Copilot does not load OpenCode `.opencode/agents` natively; agent-eval inlines the agent/skill markdown into the prompt. Token/cost metrics are best-effort from Copilot JSONL (often `0` if the CLI does not emit usage). LLM-backed assertions (`llm-judge`, `guideline-check`, `agents-md-check`) still require the OpenCode judge and are only wired for `--runner opencode`. Live CLI smoke is opt-in: `AGENT_EVAL_LIVE_COPILOT=1 npm test -- tests/runner/copilot-live.smoke.test.ts` (skipped unless the binary resolves and auth looks available).
+
+For Weles (git repo → prefer `worktree`; use `copy` only for non-git subdirs):
+
+```bash
+node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --isolation worktree --parallel 3
+# 10 isolated create-path threads, concurrency 3 (spec already sets both):
+node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --tag create-cart
+# smoke one thread:
+node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --tag create-cart --repeats 1
 ```
 
 ## Statistical Evaluation

@@ -65,6 +65,16 @@ export function filterSpecsForProject(
       });
       continue;
     }
+    if (spec.parent) {
+      const parentMd = join(projectDir, '.opencode', 'agents', `${spec.parent}.md`);
+      if (!existsSync(parentMd)) {
+        skipped.push({
+          name: specName(spec),
+          reason: `parent agent "${spec.parent}" not found in project .opencode/agents`,
+        });
+        continue;
+      }
+    }
     kept.push(spec);
   }
 

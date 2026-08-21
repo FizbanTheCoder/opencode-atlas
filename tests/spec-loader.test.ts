@@ -68,6 +68,23 @@ test_cases:
       expect(spec.test_cases[0].tags).toEqual(['smoke', 'fast']);
     });
 
+    it('parses optional runners backend list', () => {
+      const yaml = `
+agent: my-agent
+runners: [opencode, copilot]
+test_cases:
+  - id: tc001
+    prompt: "Say hello"
+    assert:
+      - type: contains
+        value: "hello"
+`;
+      const filepath = join(tmpDir, 'runners.eval.yaml');
+      writeFileSync(filepath, yaml);
+      const spec = loadEvalSpec(filepath);
+      expect(spec.runners).toEqual(['opencode', 'copilot']);
+    });
+
     it('parses spec with mode: skill and skill field', () => {
       const yaml = `
 skill: code-review
@@ -184,6 +201,72 @@ test_cases:
       expect(spec.repeats).toBe(3);
       expect(spec.pass_threshold).toBe(0.8);
       expect(spec.agent).toBeUndefined();
+    });
+
+    it('parses parent + runner.isolation for hidden-subagent delegation', () => {
+      const yaml = `
+agent: test-wizard-qualify
+parent: test-wizard
+mode: subagent
+runner:
+  timeout: 300
+  isolation: worktree
+  parallel: 3
+test_cases:
+  - id: tc_delegate
+    prompt: "Qualify this"
+    assert:
+      - type: invocation
+        expect_subagents: [test-wizard-qualify]
+`;
+      const filepath = join(tmpDir, 'parent.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+      expect(spec.parent).toBe('test-wizard');
+      expect(spec.mode).toBe('subagent');
+      expect(spec.runner?.isolation).toBe('worktree');
+      expect(spec.runner?.parallel).toBe(3);
+    });
+
+    it('keeps test-case repeats and pass_threshold (not stripped by Zod)', () => {
+      const yaml = `
+agent: test-wizard
+repeats: 1
+test_cases:
+  - id: tc_rep
+    repeats: 5
+    pass_threshold: 0.6
+    prompt: "hello"
+    assert:
+      - type: contains
+        value: "hello"
+`;
+      const filepath = join(tmpDir, 'case-repeats.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+      expect(spec.repeats).toBe(1);
+      expect(spec.test_cases[0].repeats).toBe(5);
+      expect(spec.test_cases[0].pass_threshold).toBe(0.6);
+    });
+
+    it('throws when parent is set without mode: subagent', () => {
+      const yaml = `
+agent: test-wizard
+parent: test-wizard
+mode: standalone
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: contains
+        value: "hi"
+`;
+      const filepath = join(tmpDir, 'parent-standalone.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      expect(() => loadEvalSpec(filepath)).toThrow();
     });
 
     it('throws on empty test_cases', () => {

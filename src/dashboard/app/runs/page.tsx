@@ -10,8 +10,10 @@ interface Run {
   id: string;
   agent: string;
   eval_spec: string;
+  description: string | null;
   status: string;
   timestamp: string;
+  runner: string | null;
   total_input_tokens: number;
   total_output_tokens: number;
   total_cost: number;
@@ -165,7 +167,12 @@ export default function RunsPage() {
             <thead>
               <tr>
                 <th style={thStyle}>Run ID</th>
-                <th style={thStyle}>Agent</th>
+                {agentFilter ? (
+                  <th style={thStyle}>Test</th>
+                ) : (
+                  <th style={thStyle}>Agent</th>
+                )}
+                <th style={thStyle}>Runner</th>
                 <th style={thStyle}>Status</th>
                 <th style={thStyle}>Tokens (in/out)</th>
                 <th style={thStyle}>Cost</th>
@@ -186,7 +193,14 @@ export default function RunsPage() {
                       {run.id.slice(0, 8)}
                     </Link>
                   </td>
-                  <td style={tdStyle}>{run.agent}</td>
+                  <td style={tdStyle}>
+                    {agentFilter
+                      ? (run.description?.trim() || run.eval_spec || '—')
+                      : run.agent}
+                  </td>
+                  <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>
+                    {run.runner ?? '—'}
+                  </td>
                   <td style={tdStyle}>
                     <span style={badgeStyle(run.status)}>{run.status}</span>
                   </td>
