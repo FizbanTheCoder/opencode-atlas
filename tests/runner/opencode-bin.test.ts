@@ -17,8 +17,24 @@ describe('resolveOpenCodeExecutable', () => {
     ).toBe('/stub/opencode');
   });
 
-  it('uses opencode.cmd on Windows so spawn can see the npm shim', () => {
-    expect(resolveOpenCodeExecutable(undefined, 'win32', {})).toBe('opencode.cmd');
+  it('defaults to opencode.exe on Windows when no npm prefix is known', () => {
+    expect(resolveOpenCodeExecutable(undefined, 'win32', {})).toBe('opencode.exe');
+  });
+
+  it('prefers opencode.exe over the npm .cmd shim', () => {
+    const appdata = join(tmpdir(), `npm-exe-${Date.now()}`);
+    const bin = join(appdata, 'npm', 'node_modules', 'opencode-ai', 'bin');
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(join(appdata, 'npm'), { recursive: true });
+    const exe = join(bin, 'opencode.exe');
+    const shim = join(appdata, 'npm', 'opencode.cmd');
+    writeFileSync(exe, '');
+    writeFileSync(shim, '@echo off\n');
+    try {
+      expect(resolveOpenCodeExecutable(undefined, 'win32', { APPDATA: appdata })).toBe(exe);
+    } finally {
+      rmSync(appdata, { recursive: true, force: true });
+    }
   });
 
   it('resolves the npm global shim when APPDATA is set', () => {

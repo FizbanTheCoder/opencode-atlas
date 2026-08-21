@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentRunner } from './interface.js';
@@ -152,12 +152,22 @@ interface SpawnResult {
   code: number | null;
 }
 
+function spawnOpenCode(exe: string, args: string[]): ChildProcess {
+  const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
+  if (/\.(mjs|cjs|js)$/i.test(exe)) {
+    return spawn(process.execPath, [exe, ...args], { stdio });
+  }
+  // Node cannot CreateProcess a .cmd/.bat without a shell (EINVAL).
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
+    const comspec = process.env['ComSpec'] || 'cmd.exe';
+    return spawn(comspec, ['/d', '/s', '/c', exe, ...args], { stdio, windowsHide: true });
+  }
+  return spawn(exe, args, { stdio });
+}
+
 function runProcess(exe: string, args: string[], timeoutMs: number): Promise<SpawnResult> {
   return new Promise((resolvePromise, reject) => {
-    const isJs = /\.(mjs|cjs|js)$/i.test(exe);
-    const child = isJs
-      ? spawn(process.execPath, [exe, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
-      : spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawnOpenCode(exe, args);
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
@@ -165,8 +175,8 @@ function runProcess(exe: string, args: string[], timeoutMs: number): Promise<Spa
       reject(new Error(`opencode run timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
-    child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
-    child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+    child.stdout?.on('data', (d: Buffer) => { stdout += d.toString(); });
+    child.stderr?.on('data', (d: Buffer) => { stderr += d.toString(); });
     child.on('error', (err) => { clearTimeout(timer); reject(err); });
     child.on('close', (code) => {
       clearTimeout(timer);
