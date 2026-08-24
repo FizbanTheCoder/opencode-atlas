@@ -96,6 +96,8 @@ export interface AssertionDef {
     | 'guideline-check'
     | 'agents-md-check'
     | 'invocation'
+    | 'file_exists'
+    | 'file_contains'
     | 'custom';
   value?: string;
   pattern?: string;

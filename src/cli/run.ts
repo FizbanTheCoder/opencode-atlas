@@ -134,10 +134,11 @@ async function runTestCase(
   cwd?: string,
   judge?: Judge,
   budgets?: Budgets,
+  defaultModel?: string,
 ): Promise<TestCaseResult> {
   void runIndex;
   const runConfig: RunConfig = {
-    model: spec.runner?.model,
+    model: spec.runner?.model ?? defaultModel,
     cwd,
     timeout: spec.runner?.timeout,
     agent: spec.agent,
@@ -246,6 +247,7 @@ interface BackendRunContext {
   budgetTokens?: string;
   ciBudgetTokens?: number;
   json?: boolean;
+  defaultModel?: string;
   db: BetterSqlite3.Database;
   git: Awaited<ReturnType<typeof getGitInfo>>;
 }
@@ -293,7 +295,7 @@ async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult
       timeSec: spec.metrics?.time_budget,
     };
     try {
-      return await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge, budgets);
+      return await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge, budgets, ctx.defaultModel);
     } finally {
       cleanup();
     }
@@ -529,6 +531,7 @@ export const runCommand = new Command('run')
           budgetTokens: opts.budgetTokens,
           ciBudgetTokens: config.ci.budget_tokens,
           json: opts.json,
+          defaultModel: config.runner.model,
           db,
           git,
         });

@@ -9,6 +9,7 @@ export type CheckpointKind =
   | 'b-correction'
   | 'c-gaps'
   | 'cycles'
+  | 'infrastructure'
   | 'generic'
   | null;
 
@@ -35,6 +36,11 @@ export function isOrchestratorIncomplete(output: string): boolean {
   const t = output.trim();
   if (!t) return false;
 
+  // Infrastructure errors are always incomplete (need auto-retry)
+  if (/quota.*exceeded|exceeded.*quota|infrastructure blocked|subagent dispatch failed/i.test(t)) {
+    return true;
+  }
+
   if (/accept proposition|need tags|missing `tags:`|syntax gate failed/i.test(t)) {
     return true;
   }
@@ -44,7 +50,7 @@ export function isOrchestratorIncomplete(output: string): boolean {
   const gaps = t.match(/C gaps:\s*(\d+)/i);
   if (gaps && Number(gaps[1]) > 0) return true;
 
-  if (/options:\s*\(1\)/i.test(t) || /\(1\)\s*approve/i.test(t)) return true;
+  if (/options:/i.test(t) && /^\s*\d+\./m.test(t)) return true;
 
   return false;
 }
@@ -52,6 +58,12 @@ export function isOrchestratorIncomplete(output: string): boolean {
 export function classifyCheckpoint(output: string): CheckpointKind {
   if (!isOrchestratorIncomplete(output)) return null;
   const t = output;
+  
+  // Infrastructure failures take precedence - always auto-retry
+  if (/quota.*exceeded|exceeded.*quota|infrastructure blocked|subagent dispatch failed/i.test(t)) {
+    return 'infrastructure';
+  }
+  
   if (/accept proposition|need tags|missing `tags:`|syntax gate failed|syntax-only/i.test(t)) {
     return 'syntax';
   }
@@ -72,11 +84,18 @@ export function classifyCheckpoint(output: string): CheckpointKind {
 export function buildCheckpointContinuation(output: string): string {
   const kind = classifyCheckpoint(output);
   switch (kind) {
+    case 'infrastructure':
+      return [
+        'UNATTENDED EVAL AUTO-RETRY:',
+        'Infrastructure/quota error detected. Select option 1 (retry/fix environment).',
+        'Re-send the original request to restart the workflow from Phase 1.',
+        'Do not wait for human input.',
+      ].join(' ');
     case 'syntax':
       return [
         'UNATTENDED EVAL CONTINUE:',
         'Accept the validator proposition (syntax-only fix) and continue Phase 1.',
-        'Re-validate if needed, then run qualify and deep-analyzer.',
+        'Re-validate if needed, then delegate to @test-wizard-qualify and @test-wizard-deep-analyzer.',
         'Do not wait for a human.',
       ].join(' ');
     case 'b-correction':
@@ -106,7 +125,8 @@ export function buildCheckpointContinuation(output: string): string {
         'UNATTENDED EVAL CONTINUE:',
         'Continue the orchestrator workflow from the current STATE.',
         'Auto-approve syntax-only and B-only corrections.',
-        'For C gaps, continue builder attempts while eligible.',
+        'For C gaps, delegate to @test-wizard-builder while eligible.',
+        'Delegate to @test-wizard-qualify and @test-wizard-deep-analyzer as needed.',
         'Persist the scenario when every step is A.',
         'Do not wait for a human at checkpoints.',
       ].join(' ');

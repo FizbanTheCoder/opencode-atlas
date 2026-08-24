@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import net from 'node:net';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { parseOpenCodeTrace } from './trace-parse.js';
@@ -62,7 +63,10 @@ export function parseRunEvents(stdout: string): RunEventsResult {
       continue;
     }
     const sid = event.sessionID ?? event.sessionId;
-    if (typeof sid === 'string' && sid.length > 0) sessionId = sid;
+      if (typeof sid === 'string') {
+        const t = sid.trim();
+        if (t) sessionId = t;
+      }
 
     const part = event.part;
     if (part && typeof part === 'object') {
@@ -143,11 +147,14 @@ export function buildOpenCodeCliArgs(
   sessionId?: string,
 ): string[] {
   const args = ['run', '--format', 'json', '--auto'];
-  if (config.cwd) args.push('--dir', config.cwd);
+  // When continuing an existing session, the session already has a cwd. Passing
+  // `--dir` again can break continuation when the server canonicalizes the path
+  // differently than the client provides (leading to "Session not found").
+  if (!sessionId && config.cwd) args.push('--dir', config.cwd);
   if (server) args.push('--attach', server);
   if (config.model) args.push('--model', config.model);
   if (sessionId) {
-    args.push('--session', sessionId);
+    args.push('--session', sessionId.trim());
   } else if (config.mode === 'subagent' && config.parentAgent) {
     args.push('--agent', config.parentAgent);
   } else if (config.agent && config.mode !== 'skill' && config.mode !== 'subagent') {
@@ -225,6 +232,47 @@ function runProcess(exe: string, args: string[], timeoutMs: number): Promise<Spa
   });
 }
 
+
+function normalizeServerUrl(server: string): URL | undefined {
+  const raw = server.trim();
+  if (!raw) return undefined;
+  try {
+    return new URL(raw.includes('://') ? raw : `http://${raw}`);
+  } catch {
+    return undefined;
+  }
+}
+
+async function assertAttachServerReachable(server: string, timeoutMs = 1500): Promise<void> {
+  const url = normalizeServerUrl(server);
+  if (!url) return;
+  const host = url.hostname;
+  const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;
+  if (!Number.isFinite(port) || port <= 0) return;
+
+  await new Promise<void>((resolvePromise, reject) => {
+    const socket = net.connect({ host, port });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error('timeout'));
+    }, timeoutMs);
+    socket.on('connect', () => {
+      clearTimeout(timer);
+      socket.end();
+      resolvePromise();
+    });
+    socket.on('error', (err) => {
+      clearTimeout(timer);
+      socket.destroy();
+      reject(err);
+    });
+  }).catch(() => {
+    throw new Error(
+      `OpenCode server is not reachable at ${server}. Start it with \`opencode serve\` (default port 4096) or update runner.server.`,
+    );
+  });
+}
+
 /**
  * Runner that executes an agent IN a specific directory via
  * `opencode run --dir <cwd> --format json --auto` (optionally `--attach`ing to a
@@ -251,11 +299,22 @@ export class OpenCodeCliRunner implements AgentRunner {
     let continues = 0;
     let nextPrompt = prompt;
 
+    if (this.opts.server) {
+      await assertAttachServerReachable(this.opts.server);
+    }
+
     while (true) {
       const elapsedMs = Number(process.hrtime.bigint() - startTime) / 1e6;
       const remaining = Math.max(1_000, timeoutMs - elapsedMs);
       const args = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
       const result = await runProcess(exe, args, remaining);
+
+      const jsonErr =
+        extractJsonErrorMessage(stripAnsi(result.stdout)) ??
+        extractJsonErrorMessage(stripAnsi(result.stderr));
+      if (jsonErr) {
+        throw new Error(`opencode run reported an error: ${jsonErr}`);
+      }
 
       if (result.code !== 0) {
         throw new Error(formatOpenCodeFailure(result.code, result.stderr, result.stdout));

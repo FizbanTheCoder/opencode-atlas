@@ -1,40 +1,131 @@
 import { describe, it, expect } from 'vitest';
 import {
-  buildCheckpointContinuation,
-  classifyCheckpoint,
   isOrchestratorIncomplete,
   isOrchestratorTerminal,
+  classifyCheckpoint,
+  buildCheckpointContinuation,
 } from '../../src/runner/orchestrator-continue.js';
 
 describe('orchestrator-continue', () => {
-  const midState = [
-    'STATE  cycle: 1/3 | scenario: not created',
-    '',
-    'STATE  cycle: 1/3 | C gaps: 2 | scenario: not created',
-  ].join('\n');
+  describe('infrastructure checkpoints', () => {
+    const quotaOutput = `
+      | Phase reached | Phase 1, step 1 (syntax validation) |
+      | Delegations attempted | 2 × @test-wizard-gauge-validator |
+      | Failure | You have exceeded your monthly quota |
+      
+      Options:
+      1. Fix environment — restore quota/availability, then re-send
+      2. Abort — stop here
+      
+      Stopping now.
+    `;
 
-  it('treats create-cart smoke STATE as incomplete (not terminal)', () => {
-    expect(isOrchestratorIncomplete(midState)).toBe(true);
-    expect(isOrchestratorTerminal(midState)).toBe(false);
-    expect(classifyCheckpoint(midState)).toBe('c-gaps');
+    it('detects quota exceeded as incomplete', () => {
+      expect(isOrchestratorIncomplete(quotaOutput)).toBe(true);
+      expect(isOrchestratorTerminal(quotaOutput)).toBe(false);
+    });
+
+    it('classifies as infrastructure checkpoint', () => {
+      expect(classifyCheckpoint(quotaOutput)).toBe('infrastructure');
+    });
+
+    it('builds auto-retry continuation', () => {
+      const cont = buildCheckpointContinuation(quotaOutput);
+      expect(cont).toContain('UNATTENDED EVAL AUTO-RETRY');
+      expect(cont).toContain('option 1');
+      expect(cont).toContain('Do not wait for human');
+    });
+
+    it('detects infrastructure blocked', () => {
+      const output = `
+        HUMAN CHECKPOINT — infrastructure blocked
+        Subagent dispatch failing due to infrastructure issues.
+      `;
+      expect(classifyCheckpoint(output)).toBe('infrastructure');
+    });
+
+    it('detects subagent dispatch failed', () => {
+      const output = `
+        Subagent dispatch failed: quota.
+        Cannot proceed.
+      `;
+      expect(classifyCheckpoint(output)).toBe('infrastructure');
+    });
   });
 
-  it('treats duplicate stop as terminal', () => {
-    const out = 'Duplicate scenario. Stop.\nExact title match in gauge/specs/mobile_order_flow.spec';
-    expect(isOrchestratorTerminal(out)).toBe(true);
-    expect(isOrchestratorIncomplete(out)).toBe(false);
+  describe('options detection', () => {
+    it('detects numbered options list', () => {
+      const output = `
+        Options:
+        1. Fix quota
+        2. Abort
+      `;
+      expect(isOrchestratorIncomplete(output)).toBe(true);
+    });
+
+    it('does not detect options without numbers', () => {
+      const output = `
+        Options available but no list provided.
+      `;
+      // Will still be incomplete if other patterns match
+      expect(isOrchestratorIncomplete(output)).toBe(false);
+    });
   });
 
-  it('classifies syntax gate pauses', () => {
-    const out = 'Syntax gate failed. missing `tags:` line.\nAccept proposition or give fixed version.';
-    expect(classifyCheckpoint(out)).toBe('syntax');
-    expect(buildCheckpointContinuation(out)).toMatch(/Accept the validator proposition/i);
+  describe('C gaps checkpoint', () => {
+    const cGapsOutput = `
+      STATE  cycle: 1/3 | C gaps: 2 | attempts: 0 | scenario: not created
+      
+      HUMAN CHECKPOINT (C)
+      
+      Options:
+      1. Continue building
+      2. Stop here
+    `;
+
+    it('detects C gaps', () => {
+      expect(classifyCheckpoint(cGapsOutput)).toBe('c-gaps');
+    });
+
+    it('builds c-gaps continuation', () => {
+      const cont = buildCheckpointContinuation(cGapsOutput);
+      expect(cont).toContain('GAP RESOLUTION');
+      expect(cont).toContain('@test-wizard-builder');
+      expect(cont).toContain('@test-wizard-deep-analyzer');
+    });
   });
 
-  it('builds a C-gap continuation that pushes builder + post-build analyzer', () => {
-    const msg = buildCheckpointContinuation(midState);
-    expect(msg).toMatch(/test-wizard-builder/);
-    expect(msg).toMatch(/post-build/);
-    expect(msg).toMatch(/Do not wait for a human/);
+  describe('syntax checkpoint', () => {
+    const syntaxOutput = `
+      Validator proposes syntax-only fix: quote the numeric parameter.
+      
+      Accept proposition and continue?
+    `;
+
+    it('classifies as syntax', () => {
+      expect(classifyCheckpoint(syntaxOutput)).toBe('syntax');
+    });
+
+    it('builds syntax continuation', () => {
+      const cont = buildCheckpointContinuation(syntaxOutput);
+      expect(cont).toContain('Accept the validator proposition');
+      expect(cont).toContain('@test-wizard-qualify');
+      expect(cont).toContain('@test-wizard-deep-analyzer');
+    });
+  });
+
+  describe('terminal conditions', () => {
+    it('detects duplicate scenario stop', () => {
+      expect(isOrchestratorTerminal('Duplicate scenario. Stop.')).toBe(true);
+    });
+
+    it('detects scenario created', () => {
+      expect(isOrchestratorTerminal('scenario: created')).toBe(true);
+      expect(isOrchestratorTerminal('scenario: not created')).toBe(false);
+    });
+
+    it('detects max cycles exhausted', () => {
+      expect(isOrchestratorTerminal('max_cycles exhausted')).toBe(true);
+    });
   });
 });

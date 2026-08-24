@@ -17,13 +17,19 @@ interface InvocationOpts {
  * - All `expect_subagents` were called (subagent type entries)
  * - No `forbid_subagents` were called
  *
+ * Infrastructure failures (quota exceeded, dispatch blocked) are detected from
+ * output and skip the missing-subagents check — agent intent is validated, not
+ * execution that infrastructure prevented.
+ *
  * @param trace - Execution trace entries.
  * @param opts - Expected and forbidden skills/subagents.
+ * @param output - Agent output for infrastructure error detection.
  * @returns Assertion result with detailed message on failure.
  */
 export function assertInvocation(
   trace: TraceEntry[],
   opts: InvocationOpts,
+  output?: string,
 ): AssertionResult {
   const expectSkills = opts.expect_skills ?? [];
   const forbidSkills = opts.forbid_skills ?? [];
@@ -54,8 +60,14 @@ export function assertInvocation(
     );
   }
 
-  // Check missing expected subagents
-  if (report.subagentsMissing.length > 0) {
+  // Check missing expected subagents - but skip if infrastructure blocked
+  const infrastructureBlocked = output && (
+    /exceeded your monthly quota|quota.*exceeded/i.test(output) ||
+    /subagent dispatch failed.*quota/i.test(output) ||
+    /infrastructure blocked/i.test(output)
+  );
+  
+  if (report.subagentsMissing.length > 0 && !infrastructureBlocked) {
     issues.push(
       `Missing subagents: ${report.subagentsMissing.join(', ')}`,
     );

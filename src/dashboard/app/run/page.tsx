@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import ProjectPicker from '../components/ProjectPicker';
 import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
@@ -44,6 +44,14 @@ export default function RunPage() {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const logEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom when log updates
+  useLayoutEffect(() => {
+    if (job?.status === 'running' && logEndRef.current) {
+      logEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [job?.log, job?.status]);
 
   useEffect(() => {
     const cur = getCurrentProject();
@@ -209,9 +217,10 @@ export default function RunPage() {
           <pre style={{
             backgroundColor: '#0f172a', borderRadius: '0.375rem', padding: '1rem',
             color: '#cbd5e1', fontSize: '0.8rem', lineHeight: 1.5,
-            maxHeight: '340px', overflow: 'auto', whiteSpace: 'pre-wrap', margin: 0,
+            maxHeight: '400px', overflow: 'auto', whiteSpace: 'pre-wrap', margin: 0,
           }}>
             {job.log || 'Waiting for output…'}
+            <div ref={logEndRef} />
           </pre>
         </div>
       )}

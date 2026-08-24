@@ -7,6 +7,8 @@ import { assertLlmJudge } from './llm-judge.js';
 import { assertCustom } from './custom.js';
 import { assertGuidelineCheck, assertAgentsMdCheck } from './guideline-check.js';
 import { assertInvocation } from './invocation.js';
+import { assertFileExists } from './file-exists.js';
+import { assertFileContains } from './file-contains.js';
 import type { Judge } from './judge.js';
 
 /** Context available to assertions that call an LLM or read project files. */
@@ -98,7 +100,17 @@ export async function runAssertions(
             forbid_skills: def.forbid_skills,
             expect_subagents: def.expect_subagents,
             forbid_subagents: def.forbid_subagents,
-          }),
+          }, output),
+        );
+        break;
+
+      case 'file_exists':
+        results.push(assertFileExists(def.file ?? '', ctx.cwd));
+        break;
+
+      case 'file_contains':
+        results.push(
+          assertFileContains(def.file ?? '', def.value, def.pattern, ctx.cwd),
         );
         break;
 

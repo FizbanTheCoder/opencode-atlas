@@ -2,7 +2,7 @@ evals_dir: ./evals
 storage: ./agent-eval.db
 runner:
   type: opencode
-  model: anthropic/claude-sonnet-4-20250514
+  model: zai-coding-plan/glm-4.7  # Free tier - no quota limits
   server: http://localhost:4096
   cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
   timeout: 120

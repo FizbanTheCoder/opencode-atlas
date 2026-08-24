@@ -21,6 +21,7 @@ Non-obvious notes:
 
 - `bin/agent-eval.js` imports from `dist/`, so you must run `npm run build` (or keep `npm run dev` running) before invoking the CLI. A fresh checkout has no `dist/`.
 - Launch the dashboard from the repo root with `node bin/agent-eval.js dashboard --port <port>` (runs `next dev` in `src/dashboard`). It sets `AGENT_EVAL_DB` to `<cwd>/agent-eval.db`, so run it from the directory containing the SQLite DB you want to view. The first `dashboard` invocation runs `npm install` inside `src/dashboard` if `node_modules` is missing.
+- **Dashboard dev performance:** `next dev --turbopack` (already configured) compiles API routes on-demand (~500ms first hit, cached after). `serverExternalPackages: ['better-sqlite3']` in `next.config.ts` prevents bundling the native module. First compile shows ~650 modules (Next.js + deps) — normal. Production (`next build`) pre-compiles everything.
 - The `run` command invokes an external agent runner. With `runner.type: opencode` (the default) it needs a running OpenCode server (default `http://localhost:4096`). Without one, `agent-eval run` still executes the full pipeline but records runs with status `error`.
 
 ### Running the real OpenCode runner
