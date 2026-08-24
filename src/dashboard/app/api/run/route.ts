@@ -43,7 +43,7 @@ function existingRunIds(): Set<string> {
 }
 
 export async function POST(request: NextRequest) {
-  let body: { projectPath?: string; projectName?: string; evalsDir?: string; agent?: string; tag?: string };
+  let body: { projectPath?: string; projectName?: string; evalsDir?: string; agent?: string; tag?: string; spec?: string; case?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -80,6 +80,8 @@ export async function POST(request: NextRequest) {
   if (body.projectName?.trim()) args.push('--project-name', body.projectName.trim());
   if (body.agent?.trim()) args.push('--agent', body.agent.trim());
   if (body.tag?.trim()) args.push('--tag', body.tag.trim());
+  if (body.spec?.trim()) args.push('--spec', body.spec.trim());
+  if (body.case?.trim()) args.push('--case', body.case.trim());
 
   const before = existingRunIds();
   const id = randomUUID();

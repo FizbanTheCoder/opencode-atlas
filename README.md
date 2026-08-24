@@ -33,13 +33,28 @@ agent-eval is cross-platform (portable filesystem copies, `git`/`git worktree` v
 
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
-| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--runner` / `--backend` (`opencode`, `copilot`, `all`, `cli`), `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--spec <name>`, `--case <id>`, `--runner` / `--backend` (`opencode`, `copilot`, `all`, `cli`), `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
 | `history` | List previous eval runs | `--agent`, `--limit <n>` |
 | `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
 | `init` | Initialize project structure | `--from-opencode` |
 | `generate` | Generate eval specs from project analysis | `--agent` |
 | `map` | Discover and map project agents and skills | `--dir <path>` |
 | `dashboard` | Launch the eval results dashboard | `--port <port>` |
+
+### Running a single spec or test case
+
+Narrow a run to exactly one spec file or one test case — handy while iterating:
+
+```bash
+# one spec (by file name, with or without .eval.yaml, or by agent/skill name)
+agent-eval run --project-dir <path> --spec calculator
+# one test case by id (across the loaded specs)
+agent-eval run --project-dir <path> --case tc002_multiply
+# combine to pin a single case in a single spec
+agent-eval run --project-dir <path> --spec calculator --case tc001_add
+```
+
+`--spec` and `--case` compose with `--agent` / `--tag` / `--level`. In the dashboard, the **Editor** page has a **Run this spec** button that runs the spec you have open.
 
 ## Eval Spec Format
 
