@@ -19,7 +19,11 @@ export function GET(request: NextRequest) {
   if (!project) {
     return NextResponse.json({ error: 'project is required' }, { status: 400 });
   }
-  const dir = evalsDirFor(project);
+  const projAbs = resolve(project);
+  if (!existsSync(projAbs) || !statSync(projAbs).isDirectory()) {
+    return NextResponse.json({ error: `Not a directory: ${projAbs}` }, { status: 400 });
+  }
+  const dir = evalsDirFor(projAbs);
   try {
     if (name) {
       const file = join(dir, basename(name));
