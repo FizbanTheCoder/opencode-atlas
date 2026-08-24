@@ -6,9 +6,11 @@ export interface RunRow {
   run_id: string;
   eval_spec: string;
   agent: string;
+  description: string | null;
   timestamp: string;
   project: string | null;
   project_path: string | null;
+  runner: string | null;
   git_branch: string | null;
   status: 'pass' | 'fail' | 'error';
   total_input_tokens: number;
@@ -41,20 +43,20 @@ export interface ListRunsOptions {
  */
 export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
   const insertRunStmt = db.prepare(`
-    INSERT INTO runs (run_id, eval_spec, agent, timestamp,
-      git_branch, git_commit, git_dirty, project, project_path,
+    INSERT INTO runs (run_id, eval_spec, agent, description, timestamp,
+      git_branch, git_commit, git_dirty, project, project_path, runner,
       total_input_tokens, total_output_tokens,
       total_cost, total_duration, status, meta)
-    VALUES (@run_id, @eval_spec, @agent, @timestamp,
-      @git_branch, @git_commit, @git_dirty, @project, @project_path,
+    VALUES (@run_id, @eval_spec, @agent, @description, @timestamp,
+      @git_branch, @git_commit, @git_dirty, @project, @project_path, @runner,
       @total_input_tokens, @total_output_tokens,
       @total_cost, @total_duration, @status, @meta)
   `);
 
   const insertTestCaseStmt = db.prepare(`
-    INSERT INTO test_cases (id, run_id, case_id, status, prompt, output,
+    INSERT INTO test_cases (id, run_id, case_id, description, status, prompt, output,
       duration, input_tokens, output_tokens, cost, trace)
-    VALUES (@id, @run_id, @case_id, @status, @prompt, @output,
+    VALUES (@id, @run_id, @case_id, @description, @status, @prompt, @output,
       @duration, @input_tokens, @output_tokens, @cost, @trace)
   `);
 
@@ -68,12 +70,14 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
       run_id: run.runId,
       eval_spec: run.evalSpec,
       agent: run.agent,
+      description: run.description ?? null,
       timestamp: run.timestamp.toISOString(),
       git_branch: run.git?.branch ?? null,
       git_commit: run.git?.commit ?? null,
       git_dirty: run.git ? (run.git.dirty ? 1 : 0) : null,
       project: run.project ?? null,
       project_path: run.projectPath ?? null,
+      runner: run.runner ?? null,
       total_input_tokens: run.totalTokens.input,
       total_output_tokens: run.totalTokens.output,
       total_cost: run.totalCost,
@@ -87,6 +91,7 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
         id: tc.id,
         run_id: run.runId,
         case_id: tc.caseId,
+        description: tc.description ?? null,
         status: tc.status,
         prompt: tc.prompt ?? null,
         output: tc.output,
@@ -139,6 +144,7 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
       id: tc['id'] as string,
       caseId: tc['case_id'] as string,
       status: tc['status'] as TestCaseResult['status'],
+      description: (tc['description'] as string | null) ?? undefined,
       prompt: (tc['prompt'] as string | null) ?? undefined,
       output: tc['output'] as string,
       duration: tc['duration'] as number,
@@ -168,9 +174,11 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
     runId: row['run_id'] as string,
     evalSpec: row['eval_spec'] as string,
     agent: row['agent'] as string,
+    description: (row['description'] as string | null) ?? undefined,
     timestamp: new Date(row['timestamp'] as string),
     project: (row['project'] as string | null) ?? undefined,
     projectPath: (row['project_path'] as string | null) ?? undefined,
+    runner: (row['runner'] as RunResult['runner'] | null) ?? undefined,
     git,
     totalTokens: {
       input: row['total_input_tokens'] as number,
@@ -220,7 +228,7 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
   if (opts?.limit) params['limit'] = opts.limit;
   if (opts?.offset) params['offset'] = opts.offset;
 
-  const sql = `SELECT run_id, eval_spec, agent, timestamp, project, project_path, git_branch, status,
+  const sql = `SELECT run_id, eval_spec, agent, description, timestamp, project, project_path, runner, git_branch, status,
     total_input_tokens, total_output_tokens, total_cost, total_duration
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 

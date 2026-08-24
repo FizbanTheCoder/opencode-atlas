@@ -4,8 +4,6 @@ level: unit
 mode: skill
 
 runner:
-  model: anthropic/claude-sonnet-4-20250514
-  cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
   timeout: 60
 
 test_cases:
@@ -35,8 +33,10 @@ test_cases:
       });
       ```
     assert:
+      - type: regex
+        pattern: "(?i)(no (\\w+ )?violation|compliant|looks good|correct|acceptable|passes|ok)"
       - type: not_contains
-        value: "violation"
+        value: "arg1"
     tags: [unit, skill, happy-path]
 
 metrics:

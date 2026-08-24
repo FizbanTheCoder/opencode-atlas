@@ -10,8 +10,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body
+        suppressHydrationWarning
         style={{
           margin: 0,
           fontFamily:
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <a href="/" style={{ color: '#94a3b8', textDecoration: 'none' }}>Overview</a>
           <a href="/runs" style={{ color: '#94a3b8', textDecoration: 'none' }}>Runs</a>
           <a href="/run" style={{ color: '#94a3b8', textDecoration: 'none' }}>Run</a>
+          <a href="/editor" style={{ color: '#94a3b8', textDecoration: 'none' }}>Editor</a>
           <a href="/compare" style={{ color: '#94a3b8', textDecoration: 'none' }}>Compare</a>
           <a href="/trends" style={{ color: '#94a3b8', textDecoration: 'none' }}>Trends</a>
           <a href="/map" style={{ color: '#94a3b8', textDecoration: 'none' }}>Map</a>

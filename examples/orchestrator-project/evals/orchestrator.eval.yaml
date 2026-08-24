@@ -1,0 +1,24 @@
+agent: orchestrator
+description: "Orchestrator delegates arithmetic to the calc-helper subagent via the task tool"
+level: e2e
+mode: standalone
+
+runner:
+  timeout: 120
+
+test_cases:
+  - id: tc_delegate_add
+    description: "Primary delegates to @calc-helper via the task tool and reports the result"
+    prompt: "Compute 17 + 25 by delegating to your calc-helper subagent via the task tool. Report only the result and end with DONE."
+    assert:
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents: [calc-helper]
+      - type: contains
+        value: "42"
+    tags: [orchestration, delegate]
+
+metrics:
+  token_budget: 40000
+  time_budget: 120

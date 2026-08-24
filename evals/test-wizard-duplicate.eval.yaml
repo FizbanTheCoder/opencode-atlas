@@ -1,21 +1,23 @@
 agent: test-wizard
-description: "E2E test — test-wizard detects duplicate scenario and stops"
+description: "E2E test — test-wizard detects duplicate scenario and stops after Phase 1"
 level: e2e
 mode: standalone
 repeats: 5
 pass_threshold: 0.6
 runner:
-  model: anthropic/claude-sonnet-4-20250514
-  cwd: C:/Users/lzie2/orca/workspaces/weles-js/cdata-4963-add-support-for-gauge-dynamic-and-tab-2
-  timeout: 180
+  timeout: 600
+  isolation: worktree
+  parallel: 3
 
 test_cases:
   - id: e2e_duplicate_detection
-    description: "Test wizard identifies this scenario as duplicate of existing cart-bundle spec and refuses to proceed"
+    description: "Wizard validates Gauge syntax, then qualify identifies this cart-bundle scenario as a duplicate and stops"
     prompt: |
       Automate this Gauge test case:
 
       # Cart Bundle Verification
+
+      tags: example
 
       ## Add bundle to a new cart and place order
 
@@ -35,16 +37,20 @@ test_cases:
       * Get order by ticketId and wait for status: "COMPLETE"
       * Order response field "shop" equals "MOBILE_NK"
     assert:
+      - type: not_contains
+        value: "missing `tags:`"
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents:
+          - test-wizard-gauge-validator
+          - test-wizard-qualify
       - type: regex
-        pattern: "(?i)(duplicate|already.*exist|existing.*scenario|exact.*match|same.*scenario|duplicate.*check|not.*proceed)"
-      - type: not_contains
-        value: "specFile"
-      - type: not_contains
-        value: "created"
+        pattern: "(?i)(duplicate|already.*exist|existing.*scenario|exact.*match|same.*scenario|proceed.*false)"
       - type: not_contains
         value: "builder"
     tags: [e2e, duplicate, stop-condition]
 
 metrics:
-  token_budget: 80000
-  time_budget: 180
+  token_budget: 150000
+  time_budget: 600

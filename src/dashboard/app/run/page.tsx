@@ -102,7 +102,7 @@ export default function RunPage() {
   const busy = starting || job?.status === 'running';
 
   return (
-    <div>
+    <div suppressHydrationWarning>
       <h1 style={{ marginTop: 0 }}>Run Evals</h1>
       <p style={{ color: '#94a3b8', marginTop: 0 }}>
         Pick a project location (its <code>.opencode</code> agents are tested), then run its eval specs.
