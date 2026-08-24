@@ -8,6 +8,8 @@ import {
   filterByAgent,
   filterByTag,
   filterByLevel,
+  filterBySpec,
+  filterByCase,
 } from '../src/eval/spec-loader.js';
 import type { EvalSpec } from '../src/types.js';
 
@@ -306,6 +308,70 @@ test_cases:
       expect(specs).toHaveLength(2);
       const agents = specs.map((s) => s.agent).sort();
       expect(agents).toEqual(['my-agent', 'second-agent']);
+    });
+
+    it('records each spec source file name', () => {
+      writeFileSync(join(tmpDir, 'one.eval.yaml'), validYaml);
+      const specs = loadEvalSpecs(tmpDir);
+      expect(specs[0].sourceFile).toBe('one.eval.yaml');
+    });
+  });
+
+  describe('filterBySpec', () => {
+    const specs: EvalSpec[] = [
+      { agent: 'alpha', sourceFile: 'alpha.eval.yaml', test_cases: [{ id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] }] },
+      { skill: 'review', mode: 'skill', sourceFile: 'review.eval.yaml', test_cases: [{ id: '2', prompt: 'p', assert: [{ type: 'contains', value: 'y' }] }] },
+    ];
+
+    it('matches by file name with the .eval.yaml suffix', () => {
+      expect(filterBySpec(specs, 'alpha.eval.yaml')).toHaveLength(1);
+      expect(filterBySpec(specs, 'alpha.eval.yaml')[0].agent).toBe('alpha');
+    });
+
+    it('matches by file name without the suffix', () => {
+      expect(filterBySpec(specs, 'alpha')[0].agent).toBe('alpha');
+    });
+
+    it('falls back to agent / skill name', () => {
+      expect(filterBySpec(specs, 'review')).toHaveLength(1);
+      expect(filterBySpec(specs, 'review')[0].skill).toBe('review');
+    });
+
+    it('returns empty array when nothing matches', () => {
+      expect(filterBySpec(specs, 'nope')).toEqual([]);
+    });
+  });
+
+  describe('filterByCase', () => {
+    const specs: EvalSpec[] = [
+      {
+        agent: 'a',
+        test_cases: [
+          { id: 'keep', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] },
+          { id: 'drop', prompt: 'p', assert: [{ type: 'contains', value: 'y' }] },
+        ],
+      },
+      {
+        agent: 'b',
+        test_cases: [{ id: 'other', prompt: 'p', assert: [{ type: 'contains', value: 'z' }] }],
+      },
+    ];
+
+    it('narrows to a single case by id and drops non-matching specs', () => {
+      const result = filterByCase(specs, 'keep');
+      expect(result).toHaveLength(1);
+      expect(result[0].agent).toBe('a');
+      expect(result[0].test_cases).toHaveLength(1);
+      expect(result[0].test_cases[0].id).toBe('keep');
+    });
+
+    it('does not mutate the input specs', () => {
+      filterByCase(specs, 'keep');
+      expect(specs[0].test_cases).toHaveLength(2);
+    });
+
+    it('returns empty array when the id is not found', () => {
+      expect(filterByCase(specs, 'missing')).toEqual([]);
     });
   });
 

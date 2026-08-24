@@ -116,7 +116,9 @@ export function loadEvalSpecs(dir: string): EvalSpec[] {
 
   for (const entry of entries) {
     if (entry.endsWith('.eval.yaml') || entry.endsWith('.eval.yml')) {
-      specs.push(loadEvalSpec(join(dir, entry)));
+      const spec = loadEvalSpec(join(dir, entry));
+      spec.sourceFile = entry;
+      specs.push(spec);
     }
   }
 
@@ -150,6 +152,44 @@ export function filterByTag(specs: EvalSpec[], tag: string): EvalSpec[] {
  */
 export function filterByLevel(specs: EvalSpec[], level: string): EvalSpec[] {
   return specs.filter((s) => s.level === level);
+}
+
+/** Strip the `.eval.yaml` / `.eval.yml` suffix for name comparisons. */
+function stripSpecSuffix(value: string): string {
+  return value.replace(/\.eval\.ya?ml$/i, '');
+}
+
+/**
+ * Select a single spec by its source file name (with or without the
+ * `.eval.yaml` suffix) or, as a fallback, by its `agent` / `skill` name.
+ * @param specs - Array of EvalSpecs.
+ * @param name - Spec file name or agent/skill name to match.
+ */
+export function filterBySpec(specs: EvalSpec[], name: string): EvalSpec[] {
+  const target = stripSpecSuffix(name);
+  return specs.filter(
+    (s) =>
+      (s.sourceFile != null && stripSpecSuffix(s.sourceFile) === target) ||
+      s.agent === name ||
+      s.skill === name,
+  );
+}
+
+/**
+ * Narrow specs to a single test case by its `id`, dropping specs (and cases)
+ * that do not match. Enables running one test case in isolation.
+ * @param specs - Array of EvalSpecs.
+ * @param caseId - Test-case id to keep.
+ */
+export function filterByCase(specs: EvalSpec[], caseId: string): EvalSpec[] {
+  const out: EvalSpec[] = [];
+  for (const s of specs) {
+    const cases = s.test_cases.filter((tc) => tc.id === caseId);
+    if (cases.length > 0) {
+      out.push({ ...s, test_cases: cases });
+    }
+  }
+  return out;
 }
 
 /**
