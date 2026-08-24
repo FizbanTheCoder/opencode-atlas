@@ -25,6 +25,25 @@ describe('buildInvocationReport', () => {
     expect(report.skillsLoaded).toHaveLength(2);
   });
 
+  it('detects hidden subagents from OpenCode task-tool payloads', () => {
+    const trace: TraceEntry[] = [
+      entry(
+        'tool_call',
+        'task',
+        JSON.stringify({
+          subagent_type: 'test-wizard-qualify',
+          prompt: 'check coverage',
+        }),
+      ),
+      entry('tool_call', 'task', 'delegate to @test-wizard-gauge-validator'),
+    ];
+
+    const report = buildInvocationReport(trace, 'test-wizard', [], []);
+
+    expect(report.subagentsCalled).toContain('test-wizard-qualify');
+    expect(report.subagentsCalled).toContain('test-wizard-gauge-validator');
+  });
+
   it('detects subagent calls from subagent type entries', () => {
     const trace: TraceEntry[] = [
       entry('subagent', 'scout'),

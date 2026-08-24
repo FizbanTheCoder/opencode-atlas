@@ -1,8 +1,7 @@
 agent: example-agent
-description: "Example eval — replace with your agent"
+description: "Stub eval for `agent-eval init`. Skipped automatically when --project-dir has no matching .opencode agent."
 
 runner:
-  model: anthropic/claude-sonnet-4-20250514
   timeout: 60
 
 test_cases:

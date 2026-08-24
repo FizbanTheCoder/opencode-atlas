@@ -33,6 +33,11 @@ describe('formatRunSummary', () => {
     expect(output).toContain('run-001');
   });
 
+  it('includes runner backend in the header when set', () => {
+    const output = formatRunSummary(makeRun({ runner: 'copilot' }));
+    expect(output).toContain('[copilot]');
+  });
+
   it('shows failure details', () => {
     const run = makeRun({
       status: 'fail',
@@ -50,6 +55,22 @@ describe('formatRunSummary', () => {
     expect(output).toContain('0/1 passed');
     expect(output).toContain('FAIL');
     expect(output).toContain('does not contain');
+  });
+
+  it('shows error output when a case status is error', () => {
+    const run = makeRun({
+      status: 'error',
+      testCases: [{
+        id: '1', caseId: 'tc001', status: 'error',
+        output: 'spawn opencode ENOENT',
+        duration: 0, tokens: { input: 0, output: 0 }, cost: 0,
+        assertions: [],
+        trace: [],
+      }],
+    });
+    const output = formatRunSummary(run);
+    expect(output).toContain('ERROR');
+    expect(output).toContain('spawn opencode ENOENT');
   });
 
   it('shows delta vs previous run', () => {

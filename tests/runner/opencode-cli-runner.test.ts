@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseRunEvents, OpenCodeCliRunner } from '../../src/runner/opencode-cli-runner.js';
@@ -36,6 +36,19 @@ describe('parseRunEvents', () => {
     const r = parseRunEvents('\nnot json\n{"type":"text","part":{"type":"text","text":"ok"}}\n');
     expect(r.output).toBe('ok');
   });
+
+  it('keeps incremental STATE text and records sessionID for --session continue', () => {
+    const stream = [
+      '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"STATE  cycle: 1/3 | scenario: not created"}}',
+      '{"type":"tool_use","sessionID":"ses_abc","part":{"type":"tool","tool":"task","state":{"status":"completed","input":{"subagent_type":"test-wizard-qualify"},"output":"ok","time":{"start":0,"end":10}}}}',
+      '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"STATE  cycle: 1/3 | C gaps: 2 | scenario: not created"}}',
+    ].join('\n');
+    const r = parseRunEvents(stream);
+    expect(r.sessionId).toBe('ses_abc');
+    expect(r.output).toContain('scenario: not created');
+    expect(r.output).toContain('C gaps: 2');
+    expect(r.trace.some((t) => t.name === 'task')).toBe(true);
+  });
 });
 
 describe('OpenCodeCliRunner (stub executable)', () => {
@@ -44,27 +57,24 @@ describe('OpenCodeCliRunner (stub executable)', () => {
 
   beforeEach(() => {
     tmp = mkdtempSync(join(tmpdir(), 'occli-'));
-    stub = join(tmp, 'opencode-stub.sh');
-    // Stub: find --dir, write a file there, emit canned JSONL.
+    stub = join(tmp, 'opencode-stub.mjs');
     writeFileSync(
       stub,
       [
-        '#!/usr/bin/env bash',
-        'dir="."',
-        'prev=""',
-        'for a in "$@"; do',
-        '  if [ "$prev" = "--dir" ]; then dir="$a"; fi',
-        '  prev="$a"',
-        'done',
-        'echo "created" > "$dir/stub-created.txt"',
-        `echo '{"type":"tool_use","part":{"type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"echo"},"output":"ok","time":{"start":0,"end":5}}}}'`,
-        `echo '{"type":"text","part":{"type":"text","text":"DONE"}}'`,
-        `echo '{"type":"step_finish","part":{"type":"step-finish","tokens":{"input":10,"output":2},"cost":0.01}}'`,
-        'exit 0',
+        'import { writeFileSync } from "node:fs";',
+        'import { join } from "node:path";',
+        'const args = process.argv.slice(2);',
+        'let dir = ".";',
+        'for (let i = 0; i < args.length; i++) {',
+        '  if (args[i] === "--dir") dir = args[i + 1] ?? dir;',
+        '}',
+        'writeFileSync(join(dir, "stub-created.txt"), "created\\n");',
+        'console.log(JSON.stringify({type:"tool_use",part:{type:"tool",tool:"bash",state:{status:"completed",input:{command:"echo"},output:"ok",time:{start:0,end:5}}}}));',
+        'console.log(JSON.stringify({type:"text",part:{type:"text",text:"DONE"}}));',
+        'console.log(JSON.stringify({type:"step_finish",part:{type:"step-finish",tokens:{input:10,output:2},cost:0.01}}));',
       ].join('\n'),
       'utf-8',
     );
-    chmodSync(stub, 0o755);
   });
 
   afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
@@ -86,9 +96,8 @@ describe('OpenCodeCliRunner (stub executable)', () => {
   });
 
   it('throws when the executable exits non-zero', async () => {
-    const bad = join(tmp, 'bad.sh');
-    writeFileSync(bad, '#!/usr/bin/env bash\necho boom 1>&2\nexit 3\n', 'utf-8');
-    chmodSync(bad, 0o755);
+    const bad = join(tmp, 'bad.mjs');
+    writeFileSync(bad, 'console.error("boom"); process.exit(3);\n', 'utf-8');
     const runner = new OpenCodeCliRunner({ executable: bad });
     await expect(runner.invoke('x', { cwd: tmp, timeout: 30 })).rejects.toThrow(/exited 3/);
   });

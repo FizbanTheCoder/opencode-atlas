@@ -1,0 +1,68 @@
+# Inline hidden subagent (no parent) — OpenCodeCliRunner does not pass --agent
+agent: test-wizard-gauge-validator
+description: "Inline validator — phone-cart Gauge syntax is valid"
+level: unit
+mode: subagent
+
+runner:
+  timeout: 120
+  isolation: worktree
+
+test_cases:
+  - id: unit_validator_phone_cart
+    description: "Validator accepts the tagged phone-cart scenario"
+    prompt: |
+      Validate this Gauge scenario for syntax correctness:
+
+      # Cart Service Contract
+
+      tags: example
+
+      ## Add phone and validate created cart
+
+      * Prepare cart API context
+      * Create cart by product variant "MOBILE_NK" and variant "default"
+      * Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"BLACK\",\"memory\":\"256\"}" to cart
+      * Load saved cart
+      * Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+      * Cart response status is "200"
+      * Assert required headers
+      * Assert cart payload
+      * Mock cart-service checkoutData endpoint
+      * Send checkoutData request to mocked endpoint and confirm successful checkout
+    assert:
+      - type: regex
+        pattern: "(?i)(valid|syntax|tags)"
+      - type: not_contains
+        value: "missing `tags:`"
+    tags: [unit, validator, create-path]
+
+  - id: unit_validator_phone_cart_unquoted_status
+    description: "Verbatim user paste with unquoted 200 is a syntax fail (observed in smoke 481a4e1e)"
+    prompt: |
+      Validate this Gauge scenario for syntax correctness:
+
+      # Cart Service Contract
+
+      tags: example
+
+      ## Add phone and validate created cart
+
+      * Prepare cart API context
+      * Create cart by product variant "MOBILE_NK" and variant "default"
+      * Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"BLACK\",\"memory\":\"256\"}" to cart
+      * Load saved cart
+      * Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+      * Cart response status is 200
+      * Assert required headers
+      * Assert cart payload
+      * Mock cart-service checkoutData endpoint
+      * Send checkoutData request to mocked endpoint and confirm successful checkout
+    assert:
+      - type: regex
+        pattern: "(?i)(quote|\"200\"|invalid|syntax|proposition)"
+    tags: [unit, validator, create-path, edge-case]
+
+metrics:
+  token_budget: 20000
+  time_budget: 120
