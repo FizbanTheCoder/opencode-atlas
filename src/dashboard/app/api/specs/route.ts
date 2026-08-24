@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { resolve, join, basename } from 'node:path';
+import { resolve, join, basename, sep } from 'node:path';
 import { validateSpecContent, specFileName } from '../../../lib/spec-validate';
 
 export const dynamic = 'force-dynamic';
@@ -67,10 +67,10 @@ export async function POST(request: NextRequest) {
   }
 
   const fileName = specFileName(rawName);
-  const dir = evalsDirFor(projAbs);
-  const target = join(dir, fileName);
+  const dir = resolve(evalsDirFor(projAbs));
+  const target = resolve(dir, fileName);
   // Guard against path traversal — the resolved target must stay in the evals dir.
-  if (!target.startsWith(dir + '/') && target !== join(dir, fileName)) {
+  if (target !== dir && !target.startsWith(`${dir}${sep}`)) {
     return NextResponse.json({ error: 'Invalid spec name' }, { status: 400 });
   }
 
