@@ -199,6 +199,10 @@ Scan a project to discover agents, skills, and eval coverage:
 agent-eval map --dir .
 ```
 
+## Budgets
+
+Token and time budgets are enforced: a test case that exceeds its budget fails with a `budget` assertion (e.g. `Token budget exceeded: 105 > 50`), even if its other assertions pass. The token budget is resolved with precedence `--budget-tokens` > spec `metrics.token_budget` > `ci.budget_tokens`; the time budget comes from spec `metrics.time_budget` (seconds).
+
 ## CI Integration
 
 Run evals in CI with non-zero exit codes on failure and JUnit output:
