@@ -166,17 +166,28 @@ Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <p
 
 ## Dashboard
 
-The results dashboard is a Next.js application for browsing eval runs, comparing results, and tracking regressions.
+The results dashboard is a Next.js application for browsing eval runs, comparing results, tracking regressions, authoring specs, and launching runs.
 
 ```bash
 agent-eval dashboard --port 3000
 ```
 
-From the dashboard you can also **manage project locations** and **run evals directly from the UI**:
+From the dashboard you can also **manage project locations**, **author eval specs**, and **run evals directly from the UI**:
 
 - Open the **Run** page, add one or more project locations (each a folder containing `.opencode/`), select one, and click **Run evals**. The run status and log stream live, and new runs link straight into the Runs list.
+- The **Editor** page lets you author eval specs in the browser (see [Spec editor](#spec-editor) below).
 - The **Map** page uses the same location picker to inspect any project's agents, skills, and dependencies.
 - Running from the dashboard shells out to `agent-eval run --project-dir <path>` and therefore needs the OpenCode server (`opencode serve`) running, just like the CLI.
+
+### Spec editor
+
+The **Editor** page creates and edits eval specs directly in the browser, so you can add test cases without leaving the dashboard:
+
+- Pick a project location, then **open an existing spec** or start a **new spec** from a template.
+- Edit the YAML, click **Validate** for an instant structural check (YAML parses, an `agent`/`skill` is set, and every case has an `id`, `prompt`, and non-empty `assert`), then **Save**.
+- Saved files land in `<project>/evals/<name>.eval.yaml` (filenames are sanitized) and are immediately runnable from the **Run** page or the CLI.
+
+The editor performs a lightweight validation for fast feedback; the CLI still applies the full schema at run time.
 
 ### Project & branch scoping
 
