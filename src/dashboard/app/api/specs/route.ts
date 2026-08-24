@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { resolve, join, basename, relative, isAbsolute } from 'node:path';
-import { validateSpecContent, specFileName } from '../../../lib/spec-validate';
+import { validateSpecContent, specFileName, isValidSpecName } from '../../../lib/spec-validate';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,12 +19,23 @@ export function GET(request: NextRequest) {
   if (!project) {
     return NextResponse.json({ error: 'project is required' }, { status: 400 });
   }
-  const dir = evalsDirFor(project);
+  const projAbs = resolve(project);
+  if (!existsSync(projAbs) || !statSync(projAbs).isDirectory()) {
+    return NextResponse.json({ error: `Not a directory: ${projAbs}` }, { status: 400 });
+  }
+  const dir = evalsDirFor(projAbs);
   try {
     if (name) {
-      const file = join(dir, basename(name));
+      const safeName = basename(name);
+      if (
+        !isValidSpecName(safeName) ||
+        (!safeName.endsWith('.eval.yaml') && !safeName.endsWith('.eval.yml'))
+      ) {
+        return NextResponse.json({ error: 'Invalid spec name' }, { status: 400 });
+      }
+      const file = join(dir, safeName);
       if (!existsSync(file)) return NextResponse.json({ error: 'Spec not found' }, { status: 404 });
-      return NextResponse.json({ name: basename(name), content: readFileSync(file, 'utf-8') });
+      return NextResponse.json({ name: safeName, content: readFileSync(file, 'utf-8') });
     }
     const specs = existsSync(dir)
       ? readdirSync(dir).filter((f) => f.endsWith('.eval.yaml') || f.endsWith('.eval.yml')).sort()
@@ -67,8 +78,8 @@ export async function POST(request: NextRequest) {
   }
 
   const fileName = specFileName(rawName);
-  const dir = evalsDirFor(projAbs);
-  const target = join(dir, fileName);
+  const dir = resolve(evalsDirFor(projAbs));
+  const target = resolve(dir, fileName);
   // Guard against path traversal — the resolved target must stay in the evals dir.
   const rel = relative(dir, target);
   if (rel.startsWith('..') || isAbsolute(rel)) {
