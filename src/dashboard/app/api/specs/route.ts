@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { resolve, join, basename, sep } from 'node:path';
-import { validateSpecContent, specFileName } from '../../../lib/spec-validate';
+import { validateSpecContent, specFileName, isValidSpecName } from '../../../lib/spec-validate';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,9 +26,16 @@ export function GET(request: NextRequest) {
   const dir = evalsDirFor(projAbs);
   try {
     if (name) {
-      const file = join(dir, basename(name));
+      const safeName = basename(name);
+      if (
+        !isValidSpecName(safeName) ||
+        (!safeName.endsWith('.eval.yaml') && !safeName.endsWith('.eval.yml'))
+      ) {
+        return NextResponse.json({ error: 'Invalid spec name' }, { status: 400 });
+      }
+      const file = join(dir, safeName);
       if (!existsSync(file)) return NextResponse.json({ error: 'Spec not found' }, { status: 404 });
-      return NextResponse.json({ name: basename(name), content: readFileSync(file, 'utf-8') });
+      return NextResponse.json({ name: safeName, content: readFileSync(file, 'utf-8') });
     }
     const specs = existsSync(dir)
       ? readdirSync(dir).filter((f) => f.endsWith('.eval.yaml') || f.endsWith('.eval.yml')).sort()
