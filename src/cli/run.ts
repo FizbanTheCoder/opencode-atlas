@@ -8,6 +8,8 @@ import {
   filterByTag,
   filterByLevel,
   filterByBackend,
+  filterBySpec,
+  filterByCase,
 } from '../eval/spec-loader.js';
 import { OpenCodeRunner } from '../runner/opencode-runner.js';
 import { OpenCodeCliRunner } from '../runner/opencode-cli-runner.js';
@@ -370,6 +372,8 @@ interface RunOptions {
   agent?: string;
   tag?: string;
   level?: string;
+  spec?: string;
+  case?: string;
   parallel?: string;
   isolation?: string;
   ci?: boolean;
@@ -391,6 +395,8 @@ export const runCommand = new Command('run')
   .option('--agent <name>', 'Filter specs by agent name')
   .option('--tag <tag>', 'Filter test cases by tag')
   .option('--level <level>', 'Filter specs by level (e2e, unit)')
+  .option('--spec <name>', 'Run only one spec (file name, with or without .eval.yaml, or agent/skill name)')
+  .option('--case <id>', 'Run only the test case with this id')
   .option('--runner <backend>', 'Runner backend: opencode | copilot | all | cli (overrides config runner.type)')
   .option('--backend <backend>', 'Alias for --runner')
   .option('--parallel <n>', 'Run up to N test-case executions concurrently (requires isolation)')
@@ -435,6 +441,8 @@ export const runCommand = new Command('run')
     if (opts.agent) specs = filterByAgent(specs, opts.agent);
     if (opts.tag) specs = filterByTag(specs, opts.tag);
     if (opts.level) specs = filterByLevel(specs, opts.level);
+    if (opts.spec) specs = filterBySpec(specs, opts.spec);
+    if (opts.case) specs = filterByCase(specs, opts.case);
 
     const filtered = filterSpecsForProject(specs, resolveProjectDir(projectDirOverride));
     for (const skip of filtered.skipped) {

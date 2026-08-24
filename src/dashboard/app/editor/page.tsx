@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ProjectPicker from '../components/ProjectPicker';
-import { getCurrentProject, isConcreteProject } from '../../lib/current-project';
+import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
 
 const inputStyle: React.CSSProperties = {
   backgroundColor: '#0f172a',
@@ -32,10 +32,15 @@ export default function EditorPage() {
   const [errors, setErrors] = useState<string[] | null>(null);
   const [status, setStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [runMsg, setRunMsg] = useState<string | null>(null);
+  const [runIds, setRunIds] = useState<string[]>([]);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     const cur = getCurrentProject();
     setProjectPath(isConcreteProject(cur) ? cur : null);
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, []);
 
   const loadSpecs = useCallback(async (project: string) => {
@@ -130,6 +135,53 @@ export default function EditorPage() {
     }
   };
 
+  const runThisSpec = async () => {
+    if (!projectPath || !selected) {
+      setRunMsg('Save the spec first, then run it.');
+      return;
+    }
+    if (pollRef.current) clearInterval(pollRef.current);
+    setRunning(true);
+    setRunIds([]);
+    setRunMsg('Starting run…');
+    try {
+      const res = await fetch('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectPath,
+          projectName: getCurrentProjectName() || undefined,
+          spec: selected,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      const jobId = data.jobId as string;
+      pollRef.current = setInterval(() => {
+        void (async () => {
+          try {
+            const r = await fetch(`/api/run?jobId=${encodeURIComponent(jobId)}`);
+            const job = await r.json();
+            if (!r.ok) throw new Error(job.error ?? `HTTP ${r.status}`);
+            if (job.status !== 'running') {
+              if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+              setRunning(false);
+              setRunIds(job.runIds ?? []);
+              setRunMsg(job.status === 'done' ? 'Run complete.' : `Run ${job.status} (exit ${job.exitCode}).`);
+            }
+          } catch (e) {
+            if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+            setRunning(false);
+            setRunMsg(e instanceof Error ? e.message : String(e));
+          }
+        })();
+      }, 1500);
+    } catch (e) {
+      setRunning(false);
+      setRunMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <div suppressHydrationWarning>
       <h1 style={{ marginTop: 0 }}>Spec Editor</h1>
@@ -204,7 +256,30 @@ export default function EditorPage() {
         >
           {busy ? 'Working…' : 'Save spec'}
         </button>
+        <button
+          onClick={() => void runThisSpec()}
+          disabled={running || !projectPath || !selected}
+          title={!selected ? 'Save the spec first, then run it' : 'Run this spec via the OpenCode runner'}
+          style={{
+            backgroundColor: running || !projectPath || !selected ? '#334155' : '#2563eb',
+            color: '#fff', border: 'none', borderRadius: '0.375rem', padding: '0.6rem 1.25rem',
+            fontWeight: 600, cursor: running || !projectPath || !selected ? 'default' : 'pointer',
+          }}
+        >
+          {running ? 'Running…' : 'Run this spec'}
+        </button>
       </div>
+
+      {runMsg && (
+        <div style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#cbd5e1', borderRadius: '0.5rem', padding: '0.75rem 1rem', marginBottom: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <span>{runMsg}</span>
+          {runIds.length > 0 && (
+            <a href="/runs" style={{ color: '#38bdf8', marginLeft: 'auto' }}>
+              View {runIds.length} new run{runIds.length === 1 ? '' : 's'} →
+            </a>
+          )}
+        </div>
+      )}
 
       {status && (
         <div style={{

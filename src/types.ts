@@ -175,6 +175,8 @@ export interface EvalSpec {
   runner?: RunnerDef;
   test_cases: TestCaseDef[];
   metrics?: MetricsDef;
+  /** Source file name (basename) this spec was loaded from; set by the loader. */
+  sourceFile?: string;
 }
 
 /** Output from an agent invocation. */

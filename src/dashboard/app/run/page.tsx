@@ -37,6 +37,9 @@ export default function RunPage() {
   const [evalsDir, setEvalsDir] = useState('');
   const [agent, setAgent] = useState('');
   const [tag, setTag] = useState('');
+  const [specName, setSpecName] = useState('');
+  const [caseId, setCaseId] = useState('');
+  const [specs, setSpecs] = useState<string[]>([]);
   const [job, setJob] = useState<Job | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +50,20 @@ export default function RunPage() {
     setProjectPath(isConcreteProject(cur) ? cur : null);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, []);
+
+  // Load the project's spec files so a single spec can be selected.
+  useEffect(() => {
+    if (!projectPath) { setSpecs([]); setSpecName(''); return; }
+    void (async () => {
+      try {
+        const res = await fetch(`/api/specs?project=${encodeURIComponent(projectPath)}`);
+        const data = await res.json();
+        setSpecs(res.ok ? (data.specs as string[]) : []);
+      } catch {
+        setSpecs([]);
+      }
+    })();
+  }, [projectPath]);
 
   const startRun = async () => {
     if (!projectPath) {
@@ -66,6 +83,8 @@ export default function RunPage() {
           evalsDir: evalsDir.trim() || undefined,
           agent: agent.trim() || undefined,
           tag: tag.trim() || undefined,
+          spec: specName.trim() || undefined,
+          case: caseId.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -115,6 +134,19 @@ export default function RunPage() {
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: '1 1 320px' }}>
           <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Evals dir (optional, defaults to &lt;project&gt;/evals)</span>
           <input value={evalsDir} onChange={(e) => setEvalsDir(e.target.value)} placeholder="/absolute/path/to/evals" style={{ ...inputStyle, fontFamily: 'monospace' }} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Single spec (optional)</span>
+          <select value={specName} onChange={(e) => setSpecName(e.target.value)} disabled={!projectPath} style={{ ...inputStyle, minWidth: '200px' }}>
+            <option value="">All specs</option>
+            {specs.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Single case id (optional)</span>
+          <input value={caseId} onChange={(e) => setCaseId(e.target.value)} placeholder="e.g. tc001_add" style={inputStyle} />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Filter by agent (optional)</span>
