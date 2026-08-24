@@ -7,10 +7,27 @@ Evaluation framework for OpenCode agents and skills.
 ```bash
 npm install
 npm run build
+npm link                       # optional: puts the `agent-eval` command on your PATH
 agent-eval init                # scaffold evals/ directory and config
 agent-eval run                 # execute all eval specs
 agent-eval dashboard           # launch results dashboard
 ```
+
+> **Invoking the CLI.** `npm run build` compiles the CLI to `dist/`, but the bare `agent-eval` command is only on your `PATH` after a global install. Either run `npm link` once (creates the `agent-eval` / `agent-eval.cmd` shim), prefix the examples with `npx` (`npx agent-eval run`), or call it directly with `node bin/agent-eval.js …`. All three work on Windows, macOS, and Linux.
+
+## Requirements
+
+- **Node.js ≥ 20** and **git** available on your `PATH`.
+- `npm install` compiles the native `better-sqlite3` module. Prebuilt binaries cover common platforms/Node versions; if none matches your setup you also need C/C++ build tools (on Windows: Visual Studio "Desktop development with C++" or `npm i -g windows-build-tools`, plus Python).
+- To run agents against a real model you also need the **OpenCode** and/or **GitHub Copilot** CLI — see [Runner backends](#runner-backends-opencode-vs-copilot).
+
+### Windows
+
+agent-eval is cross-platform (portable filesystem copies, `git`/`git worktree` via `execFile`, and dashboard spawning through `cmd /c`). A few Windows-specific notes:
+
+- Invoke the CLI with `node bin\agent-eval.js …`, `npx agent-eval …`, or after `npm link`. Forward slashes in `--project-dir` paths are fine (e.g. `C:/Users/you/project`).
+- `agent-eval dashboard` auto-installs the dashboard's dependencies and launches `next` through `cmd /c`, so it works from PowerShell or `cmd`.
+- `opencode` / `copilot` are resolved via their `.cmd` shims; override the binary with `AGENT_EVAL_OPENCODE_BIN` / `AGENT_EVAL_COPILOT_BIN` if they are not on `PATH`.
 
 ## Commands
 
