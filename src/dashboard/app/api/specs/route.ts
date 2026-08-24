@@ -21,7 +21,7 @@ export function GET(request: NextRequest) {
   }
   const projAbs = resolve(project);
   if (!existsSync(projAbs) || !statSync(projAbs).isDirectory()) {
-    return NextResponse.json({ error: `Not a directory: ${projAbs}` }, { status: 400 });
+    return NextResponse.json({ error: 'Invalid project directory' }, { status: 400 });
   }
   const dir = evalsDirFor(projAbs);
   try {
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
 
   const projAbs = resolve(project);
   if (!existsSync(projAbs) || !statSync(projAbs).isDirectory()) {
-    return NextResponse.json({ error: `Not a directory: ${projAbs}` }, { status: 400 });
+    return NextResponse.json({ error: 'Invalid project directory' }, { status: 400 });
   }
 
   const validation = validateSpecContent(content);
