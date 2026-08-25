@@ -64,7 +64,7 @@ export function initDatabase(filepath: string): Database.Database {
 
     CREATE TABLE IF NOT EXISTS session_logs (
       id              TEXT PRIMARY KEY,
-      test_case_id    TEXT NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+      test_case_id    TEXT NOT NULL,
       runner          TEXT NOT NULL,
       session_id      TEXT,
       command         TEXT NOT NULL,
