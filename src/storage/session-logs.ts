@@ -1,6 +1,22 @@
-import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import type { SessionLogData } from '../types.js';
+
+/**
+ * Duck-typed better-sqlite3 handle.
+ *
+ * Do not `import type` from `better-sqlite3`. Dashboard CI runs
+ * `npx tsc --noEmit` in `src/dashboard` after installing only that
+ * package's deps; TypeScript still typechecks this file via the API
+ * routes and resolves modules from the repo root, where `node_modules`
+ * is absent in that job.
+ */
+type SqliteDatabase = {
+  prepare(sql: string): {
+    run(...params: unknown[]): unknown;
+    get(...params: unknown[]): unknown;
+    all(...params: unknown[]): unknown;
+  };
+};
 
 const MAX_LOG_SIZE = 1024 * 1024; // 1 MB
 
@@ -72,7 +88,7 @@ function rowToData(row: SessionLogRow): SessionLogData {
  * stdout and stderr are truncated to MAX_LOG_SIZE (1 MB) with UTF-8 safety.
  */
 export function insertSessionLog(
-  db: Database.Database,
+  db: SqliteDatabase,
   data: SessionLogData,
 ): void {
   const id = data.id ?? randomUUID();
@@ -108,7 +124,7 @@ export function insertSessionLog(
  * Returns null if no log exists for the given testCaseId.
  */
 export function getSessionLog(
-  db: Database.Database,
+  db: SqliteDatabase,
   testCaseId: string,
 ): SessionLogData | null {
   const row = db.prepare(
@@ -124,7 +140,7 @@ export function getSessionLog(
  * Results are ordered by started_at ascending.
  */
 export function getSessionLogsForRun(
-  db: Database.Database,
+  db: SqliteDatabase,
   runId: string,
 ): SessionLogData[] {
   const rows = db.prepare(`
