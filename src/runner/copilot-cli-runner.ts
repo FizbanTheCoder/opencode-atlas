@@ -5,10 +5,13 @@ import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { resolveCopilotExecutable } from './copilot-bin.js';
 import { stripAnsi } from '../reporter/ansi.js';
+import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 
 export interface CopilotCliOptions {
   /** Executable name/path (defaults to `copilot`; injectable for tests). */
   executable?: string;
+  /** Session log recorder for capturing execution context. */
+  recorder?: SessionLogRecorder;
 }
 
 export interface CopilotEventsResult {
@@ -235,38 +238,93 @@ function runProcess(exe: string, args: string[], timeoutMs: number): Promise<Spa
  * "completions API key".
  */
 export class CopilotCliRunner implements AgentRunner {
-  constructor(private opts: CopilotCliOptions = {}) {}
+  private recorder?: SessionLogRecorder;
+
+  constructor(private opts: CopilotCliOptions = {}) {
+    this.recorder = opts.recorder;
+  }
 
   async invoke(prompt: string, config: RunConfig): Promise<RunOutput> {
+    const overallStartTime = Date.now();
     const startTime = process.hrtime.bigint();
     const exe = resolveCopilotExecutable(this.opts.executable);
     const args = buildCopilotCliArgs(prompt, config);
+    const timeoutMs = (config.timeout ?? 300) * 1000;
 
-    const result = await runProcess(exe, args, (config.timeout ?? 300) * 1000);
-    const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
+    try {
+      const result = await runProcess(exe, args, timeoutMs);
+      const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
 
-    if (result.code !== 0) {
-      throw new Error(formatCopilotFailure(result.code, result.stderr, result.stdout));
-    }
+      if (result.code !== 0) {
+        // Record session before throwing
+        this.recorder?.record({
+          testCaseId: config.testCaseId ?? 'unknown',
+          runner: 'copilot',
+          command: exe,
+          args,
+          cwd: config.cwd,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          exitCode: result.code ?? undefined,
+          startedAt: new Date(overallStartTime).toISOString(),
+          completedAt: new Date().toISOString(),
+          durationMs: Date.now() - overallStartTime,
+        });
+        throw new Error(formatCopilotFailure(result.code, result.stderr, result.stdout));
+      }
 
-    const parsed = parseCopilotEvents(result.stdout);
-    const trace: TraceEntry[] = [
-      ...parsed.trace,
-      {
-        timestamp: 0,
-        type: 'model_call',
-        name: config.model ?? 'copilot',
-        duration: elapsed,
+      const parsed = parseCopilotEvents(result.stdout);
+      const trace: TraceEntry[] = [
+        ...parsed.trace,
+        {
+          timestamp: 0,
+          type: 'model_call',
+          name: config.model ?? 'copilot',
+          duration: elapsed,
+          tokens: parsed.tokens,
+        },
+      ];
+
+      // Record successful session
+      this.recorder?.record({
+        testCaseId: config.testCaseId ?? 'unknown',
+        runner: 'copilot',
+        command: exe,
+        args,
+        cwd: config.cwd,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        events: result.stdout,
+        exitCode: 0,
+        startedAt: new Date(overallStartTime).toISOString(),
+        completedAt: new Date().toISOString(),
+        durationMs: Date.now() - overallStartTime,
+      });
+
+      return {
+        output: parsed.output || stripAnsi(result.stdout).trim(),
         tokens: parsed.tokens,
-      },
-    ];
-
-    return {
-      output: parsed.output || stripAnsi(result.stdout).trim(),
-      tokens: parsed.tokens,
-      cost: parsed.cost,
-      duration: elapsed,
-      trace,
-    };
+        cost: parsed.cost,
+        duration: elapsed,
+        trace,
+      };
+    } catch (error) {
+      // Record session on any error (including timeouts)
+      this.recorder?.record({
+        testCaseId: config.testCaseId ?? 'unknown',
+        runner: 'copilot',
+        command: exe,
+        args,
+        cwd: config.cwd,
+        stdout: '',
+        stderr: error instanceof Error ? error.message : String(error),
+        exitCode: undefined,
+        startedAt: new Date(overallStartTime).toISOString(),
+        completedAt: new Date().toISOString(),
+        durationMs: Date.now() - overallStartTime,
+        metadata: { error: error instanceof Error ? error.message : String(error) },
+      });
+      throw error;
+    }
   }
 }

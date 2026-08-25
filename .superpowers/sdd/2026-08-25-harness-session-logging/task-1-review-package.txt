@@ -1,0 +1,131 @@
+=== COMMITS ===
+0893ee7 feat(storage): add session_logs table schema
+
+=== DIFF STAT ===
+ src/storage/database.ts        | 20 +++++++++++++++
+ tests/storage/database.test.ts | 56 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 76 insertions(+)
+
+=== FULL DIFF ===
+diff --git a/src/storage/database.ts b/src/storage/database.ts
+index 062a36f..29c68c3 100644
+--- a/src/storage/database.ts
++++ b/src/storage/database.ts
+@@ -55,25 +55,45 @@ export function initDatabase(filepath: string): Database.Database {
+     CREATE TABLE IF NOT EXISTS assertions (
+       id             INTEGER PRIMARY KEY AUTOINCREMENT,
+       test_case_id   TEXT NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+       type           TEXT NOT NULL,
+       expected       TEXT,
+       actual         TEXT,
+       passed         INTEGER NOT NULL DEFAULT 0,
+       message        TEXT
+     );
+ 
++    CREATE TABLE IF NOT EXISTS session_logs (
++      id              TEXT PRIMARY KEY,
++      test_case_id    TEXT NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
++      runner          TEXT NOT NULL,
++      session_id      TEXT,
++      command         TEXT NOT NULL,
++      args            TEXT NOT NULL,
++      cwd             TEXT,
++      stdout          TEXT NOT NULL DEFAULT '',
++      stderr          TEXT NOT NULL DEFAULT '',
++      events          TEXT,
++      exit_code       INTEGER,
++      started_at      TEXT NOT NULL,
++      completed_at    TEXT,
++      duration_ms     INTEGER,
++      metadata        TEXT
++    );
++
+     CREATE INDEX IF NOT EXISTS idx_runs_agent     ON runs(agent);
+     CREATE INDEX IF NOT EXISTS idx_runs_timestamp  ON runs(timestamp);
+     CREATE INDEX IF NOT EXISTS idx_runs_eval_spec  ON runs(eval_spec);
+     CREATE INDEX IF NOT EXISTS idx_test_cases_run  ON test_cases(run_id);
+     CREATE INDEX IF NOT EXISTS idx_assertions_tc   ON assertions(test_case_id);
++    CREATE INDEX IF NOT EXISTS idx_session_logs_test_case ON session_logs(test_case_id);
++    CREATE INDEX IF NOT EXISTS idx_session_logs_runner ON session_logs(runner);
+   `);
+ 
+   migrateRuns(db);
+ 
+   return db;
+ }
+ 
+ /**
+  * Idempotently bring an existing `runs` table up to date. Older databases were
+  * created before project-scoping, so add the `project` / `project_path` columns
+diff --git a/tests/storage/database.test.ts b/tests/storage/database.test.ts
+index 64c2f93..84dc7e3 100644
+--- a/tests/storage/database.test.ts
++++ b/tests/storage/database.test.ts
+@@ -59,11 +59,67 @@ describe('initDatabase', () => {
+     const indexes = db
+       .prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'")
+       .all() as { name: string }[];
+     const names = indexes.map((i) => i.name);
+     expect(names).toContain('idx_runs_agent');
+     expect(names).toContain('idx_runs_timestamp');
+     expect(names).toContain('idx_test_cases_run');
+     expect(names).toContain('idx_assertions_tc');
+     db.close();
+   });
++
++  it('creates session_logs table on init', () => {
++    const db = initDatabase(':memory:');
++    const tables = db.prepare(`
++      SELECT name FROM sqlite_master WHERE type='table' AND name='session_logs'
++    `).all();
++    expect(tables).toHaveLength(1);
++    db.close();
++  });
++
++  it('session_logs has correct columns', () => {
++    const db = initDatabase(':memory:');
++    const columns = db.prepare(`PRAGMA table_info(session_logs)`).all() as Array<{ name: string; type: string }>;
++    const colNames = columns.map(c => c.name);
++
++    expect(colNames).toContain('id');
++    expect(colNames).toContain('test_case_id');
++    expect(colNames).toContain('runner');
++    expect(colNames).toContain('session_id');
++    expect(colNames).toContain('command');
++    expect(colNames).toContain('args');
++    expect(colNames).toContain('cwd');
++    expect(colNames).toContain('stdout');
++    expect(colNames).toContain('stderr');
++    expect(colNames).toContain('events');
++    expect(colNames).toContain('exit_code');
++    expect(colNames).toContain('started_at');
++    expect(colNames).toContain('completed_at');
++    expect(colNames).toContain('duration_ms');
++    expect(colNames).toContain('metadata');
++
++    db.close();
++  });
++
++  it('creates indexes on session_logs', () => {
++    const db = initDatabase(':memory:');
++    const indexes = db.prepare(`
++      SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='session_logs'
++    `).all() as Array<{ name: string }>;
++    const indexNames = indexes.map(i => i.name);
++
++    expect(indexNames).toContain('idx_session_logs_test_case');
++    expect(indexNames).toContain('idx_session_logs_runner');
++
++    db.close();
++  });
++
++  it('session_logs foreign key references test_cases', () => {
++    const db = initDatabase(':memory:');
++    const fkList = db.prepare(`PRAGMA foreign_key_list(session_logs)`).all() as Array<{ table: string; from: string; to: string }>;
++    const fk = fkList.find(f => f.from === 'test_case_id');
++    expect(fk).toBeDefined();
++    expect(fk!.table).toBe('test_cases');
++    expect(fk!.to).toBe('id');
++    db.close();
++  });
+ });

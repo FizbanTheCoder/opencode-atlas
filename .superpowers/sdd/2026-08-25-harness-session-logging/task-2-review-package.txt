@@ -1,0 +1,84 @@
+=== COMMITS ===
+5e32994 feat(types): add SessionLogData interface and extend RunConfig
+
+=== DIFF STAT ===
+ src/types.ts | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+=== FULL DIFF ===
+diff --git a/src/types.ts b/src/types.ts
+index 4e7c114..57a12eb 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -196,20 +196,22 @@ export interface RunConfig {
+   cwd?: string;
+   timeout?: number;
+   agent?: string;
+   /** Primary orchestrator when evaluating a hidden subagent via task delegation. */
+   parentAgent?: string;
+   mode?: 'standalone' | 'subagent' | 'skill';
+   skillPath?: string;
+   /** Continue OpenCode `--session` past human checkpoints (orchestrators). */
+   continueOnCheckpoint?: boolean;
+   maxContinues?: number;
++  /** Test case ID for session log correlation */
++  testCaseId?: string;
+ }
+ 
+ /** Application configuration (agent-eval.config.yaml). */
+ export interface Config {
+   evals_dir: string;
+   storage: string;
+   runner: {
+     /**
+      * Default backend selection: `opencode` | `copilot` | `all` | `cli`.
+      * Overridden by `--runner` / `--backend` on the CLI.
+@@ -347,10 +349,48 @@ export interface RepeatResult {
+   failCount: number;
+   passRate: number;
+   passThreshold: number;
+   status: 'pass' | 'fail' | 'unstable';
+   tokenStats: MetricStats;
+   costStats: MetricStats;
+   durationStats: MetricStats;
+   failureBreakdown: Record<string, number>;
+   runs: TestCaseResult[];
+ }
++
++// --- Session Logging ---
++
++/**
++ * Complete session log data captured during harness execution.
++ */
++export interface SessionLogData {
++  /** Unique identifier for this session log */
++  id?: string;
++  /** Test case this log belongs to */
++  testCaseId: string;
++  /** Runner backend: 'opencode' | 'copilot' | 'cli' */
++  runner: string;
++  /** OpenCode session ID (if available) */
++  sessionId?: string;
++  /** Base executable name (e.g., 'opencode', 'copilot') */
++  command: string;
++  /** Command-line arguments */
++  args: string[];
++  /** Working directory where command executed */
++  cwd?: string;
++  /** Complete stdout capture */
++  stdout: string;
++  /** Complete stderr capture */
++  stderr: string;
++  /** JSONL event stream (OpenCode/Copilot --format json) */
++  events?: string;
++  /** Process exit code */
++  exitCode?: number;
++  /** Execution start timestamp (ISO 8601) */
++  startedAt: string;
++  /** Execution completion timestamp (ISO 8601) */
++  completedAt?: string;
++  /** Execution duration in milliseconds */
++  durationMs?: number;
++  /** Extensibility: truncation markers, error info, etc. */
++  metadata?: Record<string, unknown>;
++}

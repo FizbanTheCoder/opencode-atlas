@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../../lib/format';
+import { SessionLogsTable } from '../../../components/SessionLogsTable';
 
 interface Assertion {
   id: number;
@@ -295,6 +296,9 @@ export default function RunDetailPage() {
           </table>
         </div>
       )}
+
+      {/* Session Logs */}
+      <SessionLogsTable runId={id} />
     </div>
   );
 }

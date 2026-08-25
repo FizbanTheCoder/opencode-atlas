@@ -51,6 +51,7 @@ import type {
   Config,
 } from '../types.js';
 import type BetterSqlite3 from 'better-sqlite3';
+import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 
 /** Compute descriptive statistics for an array of numbers. */
 function computeStats(values: number[]): MetricStats {
@@ -149,8 +150,8 @@ async function runTestCase(
       : undefined,
     continueOnCheckpoint: spec.runner?.continue_on_checkpoint,
     maxContinues: spec.runner?.max_continues,
+    testCaseId: tc.id,
   };
-
   const id = randomUUID();
   const started = Date.now();
 
@@ -202,14 +203,16 @@ async function runTestCase(
 function createAgentRunner(
   backend: EvalBackend | 'cli',
   config: Config,
+  recorder?: SessionLogRecorder,
 ): { runner: AgentRunner; judge?: Judge; label: RunBackend } {
   if (backend === 'cli') {
-    return { runner: new CliRunner(), label: 'cli' };
+    return { runner: new CliRunner(recorder), label: 'cli' };
   }
   if (backend === 'copilot') {
     return {
       runner: new CopilotCliRunner({
         executable: process.env['AGENT_EVAL_COPILOT_BIN'],
+        recorder,
       }),
       label: 'copilot',
     };
@@ -226,6 +229,7 @@ function createAgentRunner(
     runner: new OpenCodeCliRunner({
       server: config.runner.server,
       executable: process.env['AGENT_EVAL_OPENCODE_BIN'],
+      recorder,
     }),
     judge: new OpenCodeJudge(config.runner.server),
     label: 'opencode',
@@ -496,6 +500,7 @@ export const runCommand = new Command('run')
 
     const git = await getGitInfo(runProjectPath ?? process.cwd());
     const db = initDatabase(process.env['AGENT_EVAL_DB'] ?? config.storage);
+    const recorder = new SessionLogRecorder(db);
 
     const allResults: RunResult[] = [];
     const backendList: Array<EvalBackend | 'cli'> =
@@ -514,7 +519,7 @@ export const runCommand = new Command('run')
         console.log(`\n▶ runner: ${backend} (${String(backendSpecs.length)} spec(s))\n`);
       }
 
-      const { runner, judge, label } = createAgentRunner(backend, config);
+      const { runner, judge, label } = createAgentRunner(backend, config, recorder);
       try {
         const results = await executeSpecsForBackend({
           specs: backendSpecs,

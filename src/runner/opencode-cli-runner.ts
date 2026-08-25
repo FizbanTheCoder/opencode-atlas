@@ -11,12 +11,15 @@ import {
   buildCheckpointContinuation,
   isOrchestratorIncomplete,
 } from './orchestrator-continue.js';
+import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 
 export interface OpenCodeCliOptions {
   /** OpenCode server to attach to (reuses a running `opencode serve`). */
   server?: string;
   /** Executable name/path (defaults to `opencode`; injectable for tests). */
   executable?: string;
+  /** Session log recorder for capturing execution context. */
+  recorder?: SessionLogRecorder;
 }
 
 export interface RunEventsResult {
@@ -285,9 +288,14 @@ async function assertAttachServerReachable(server: string, timeoutMs = 1500): Pr
  * until a terminal stop or `maxContinues` / timeout budget is exhausted.
  */
 export class OpenCodeCliRunner implements AgentRunner {
-  constructor(private opts: OpenCodeCliOptions = {}) {}
+  private recorder?: SessionLogRecorder;
+
+  constructor(private opts: OpenCodeCliOptions = {}) {
+    this.recorder = opts.recorder;
+  }
 
   async invoke(prompt: string, config: RunConfig): Promise<RunOutput> {
+    const overallStartTime = Date.now();
     const startTime = process.hrtime.bigint();
     const exe = resolveOpenCodeExecutable(this.opts.executable);
     const timeoutMs = (config.timeout ?? 300) * 1000;
@@ -295,70 +303,143 @@ export class OpenCodeCliRunner implements AgentRunner {
     const wantContinue = Boolean(config.continueOnCheckpoint);
 
     let combinedStdout = '';
+    let allStderr = '';
     let sessionId: string | undefined;
     let continues = 0;
     let nextPrompt = prompt;
+    let lastExitCode: number | null = null;
+    const args = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
 
     if (this.opts.server) {
       await assertAttachServerReachable(this.opts.server);
     }
 
-    while (true) {
-      const elapsedMs = Number(process.hrtime.bigint() - startTime) / 1e6;
-      const remaining = Math.max(1_000, timeoutMs - elapsedMs);
-      const args = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
-      const result = await runProcess(exe, args, remaining);
+    try {
+      while (true) {
+        const elapsedMs = Number(process.hrtime.bigint() - startTime) / 1e6;
+        const remaining = Math.max(1_000, timeoutMs - elapsedMs);
+        const currentArgs = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
+        const result = await runProcess(exe, currentArgs, remaining);
 
-      const jsonErr =
-        extractJsonErrorMessage(stripAnsi(result.stdout)) ??
-        extractJsonErrorMessage(stripAnsi(result.stderr));
-      if (jsonErr) {
-        throw new Error(`opencode run reported an error: ${jsonErr}`);
-      }
+        allStderr += result.stderr;
+        lastExitCode = result.code;
 
-      if (result.code !== 0) {
-        throw new Error(formatOpenCodeFailure(result.code, result.stderr, result.stdout));
-      }
+        const jsonErr =
+          extractJsonErrorMessage(stripAnsi(result.stdout)) ??
+          extractJsonErrorMessage(stripAnsi(result.stderr));
+        
+        if (jsonErr) {
+          // Record session before throwing
+          this.recorder?.record({
+            testCaseId: config.testCaseId ?? 'unknown',
+            runner: 'opencode',
+            command: exe,
+            args,
+            cwd: config.cwd,
+            stdout: combinedStdout || result.stdout,
+            stderr: allStderr,
+            exitCode: result.code ?? undefined,
+            startedAt: new Date(overallStartTime).toISOString(),
+            completedAt: new Date().toISOString(),
+            durationMs: Date.now() - overallStartTime,
+            metadata: { error: jsonErr },
+          });
+          throw new Error(`opencode run reported an error: ${jsonErr}`);
+        }
 
-      combinedStdout = combinedStdout
-        ? `${combinedStdout}\n${result.stdout}`
-        : result.stdout;
+        if (result.code !== 0) {
+          // Record session before throwing
+          this.recorder?.record({
+            testCaseId: config.testCaseId ?? 'unknown',
+            runner: 'opencode',
+            command: exe,
+            args,
+            cwd: config.cwd,
+            stdout: combinedStdout || result.stdout,
+            stderr: allStderr,
+            exitCode: result.code ?? undefined,
+            startedAt: new Date(overallStartTime).toISOString(),
+            completedAt: new Date().toISOString(),
+            durationMs: Date.now() - overallStartTime,
+          });
+          throw new Error(formatOpenCodeFailure(result.code, result.stderr, result.stdout));
+        }
 
-      const latest = parseRunEvents(result.stdout);
-      if (latest.sessionId) sessionId = latest.sessionId;
+        combinedStdout = combinedStdout
+          ? `${combinedStdout}\n${result.stdout}`
+          : result.stdout;
 
-      const soFar = parseRunEvents(combinedStdout);
-      const incomplete = isOrchestratorIncomplete(soFar.output);
-      const canContinue =
-        wantContinue &&
-        incomplete &&
-        Boolean(sessionId) &&
-        continues < maxContinues &&
-        Number(process.hrtime.bigint() - startTime) / 1e6 < timeoutMs - 5_000;
+        const latest = parseRunEvents(result.stdout);
+        if (latest.sessionId) sessionId = latest.sessionId;
 
-      if (!canContinue) {
-        const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
-        const trace: TraceEntry[] = [
-          ...soFar.trace,
-          {
-            timestamp: 0,
-            type: 'model_call',
-            name: config.model ?? 'opencode',
-            duration: elapsed,
+        const soFar = parseRunEvents(combinedStdout);
+        const incomplete = isOrchestratorIncomplete(soFar.output);
+        const canContinue =
+          wantContinue &&
+          incomplete &&
+          Boolean(sessionId) &&
+          continues < maxContinues &&
+          Number(process.hrtime.bigint() - startTime) / 1e6 < timeoutMs - 5_000;
+
+        if (!canContinue) {
+          const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
+          const trace: TraceEntry[] = [
+            ...soFar.trace,
+            {
+              timestamp: 0,
+              type: 'model_call',
+              name: config.model ?? 'opencode',
+              duration: elapsed,
+              tokens: soFar.tokens,
+            },
+          ];
+
+          // Record successful session
+          this.recorder?.record({
+            testCaseId: config.testCaseId ?? 'unknown',
+            runner: 'opencode',
+            sessionId,
+            command: exe,
+            args,
+            cwd: config.cwd,
+            stdout: combinedStdout,
+            stderr: allStderr,
+            events: combinedStdout,
+            exitCode: 0,
+            startedAt: new Date(overallStartTime).toISOString(),
+            completedAt: new Date().toISOString(),
+            durationMs: Date.now() - overallStartTime,
+          });
+
+          return {
+            output: soFar.output,
             tokens: soFar.tokens,
-          },
-        ];
-        return {
-          output: soFar.output,
-          tokens: soFar.tokens,
-          cost: soFar.cost,
-          duration: elapsed,
-          trace,
-        };
-      }
+            cost: soFar.cost,
+            duration: elapsed,
+            trace,
+          };
+        }
 
-      continues += 1;
-      nextPrompt = buildCheckpointContinuation(soFar.output);
+        continues += 1;
+        nextPrompt = buildCheckpointContinuation(soFar.output);
+      }
+    } catch (error) {
+      // Record session on any error (including timeouts)
+      this.recorder?.record({
+        testCaseId: config.testCaseId ?? 'unknown',
+        runner: 'opencode',
+        command: exe,
+        args,
+        cwd: config.cwd,
+        stdout: combinedStdout,
+        stderr: allStderr,
+        exitCode: lastExitCode ?? undefined,
+        startedAt: new Date(overallStartTime).toISOString(),
+        completedAt: new Date().toISOString(),
+        durationMs: Date.now() - overallStartTime,
+        metadata: { error: error instanceof Error ? error.message : String(error) },
+      });
+      throw error;
     }
   }
 }

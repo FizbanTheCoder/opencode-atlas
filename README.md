@@ -246,6 +246,15 @@ agent-eval map --dir .
 
 Token and time budgets are enforced: a test case that exceeds its budget fails with a `budget` assertion (e.g. `Token budget exceeded: 105 > 50`), even if its other assertions pass. The token budget is resolved with precedence `--budget-tokens` > spec `metrics.token_budget` > `ci.budget_tokens`; the time budget comes from spec `metrics.time_budget` (seconds).
 
+## Session Logging
+
+Every test-case execution automatically captures a full session log — the exact command, arguments, working directory, stdout, stderr, JSONL event stream (OpenCode / Copilot), exit code, and timing. Logs are stored in the SQLite database alongside the run results.
+
+- **Automatic** — all runners (OpenCode, Copilot, CLI) record sessions on both success and failure paths.
+- **Graceful** — recording errors are logged as warnings and never cause a test to fail.
+- **Truncated** — stdout and stderr are capped at 1 MB with UTF-8-safe truncation, keeping the database manageable.
+- **Browsable** — open a run's detail page in the dashboard to expand stdout/stderr/events inline, or download the full log as JSON.
+
 ## CI Integration
 
 Run evals in CI with non-zero exit codes on failure and JUnit output:
