@@ -34,6 +34,8 @@ describe('OpenCodeCliRunner integration with session logging', () => {
       recorder,
     });
 
+    // testCaseId must be the test_cases.id UUID (not the YAML case id) so
+    // getSessionLogsForRun can JOIN session_logs.test_case_id = test_cases.id.
     const config: RunConfig = {
       testCaseId: 'tc-integration-1',
       cwd: process.cwd(),

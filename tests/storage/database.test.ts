@@ -113,13 +113,10 @@ describe('initDatabase', () => {
     db.close();
   });
 
-  it('session_logs foreign key references test_cases', () => {
+  it('session_logs has no FK on test_case_id (logs are written before test_cases rows)', () => {
     const db = initDatabase(':memory:');
     const fkList = db.prepare(`PRAGMA foreign_key_list(session_logs)`).all() as Array<{ table: string; from: string; to: string }>;
-    const fk = fkList.find(f => f.from === 'test_case_id');
-    expect(fk).toBeDefined();
-    expect(fk!.table).toBe('test_cases');
-    expect(fk!.to).toBe('id');
+    expect(fkList.find(f => f.from === 'test_case_id')).toBeUndefined();
     db.close();
   });
 });
