@@ -138,6 +138,10 @@ async function runTestCase(
   defaultModel?: string,
 ): Promise<TestCaseResult> {
   void runIndex;
+  // UUID is the test_cases.id PK. Session logs must use the same value so
+  // getSessionLogsForRun (JOIN session_logs.test_case_id = test_cases.id) and
+  // dashboard download URLs can find the row. YAML `tc.id` is stored as case_id.
+  const id = randomUUID();
   const runConfig: RunConfig = {
     model: spec.runner?.model ?? defaultModel,
     cwd,
@@ -150,9 +154,8 @@ async function runTestCase(
       : undefined,
     continueOnCheckpoint: spec.runner?.continue_on_checkpoint,
     maxContinues: spec.runner?.max_continues,
-    testCaseId: tc.id,
+    testCaseId: id,
   };
-  const id = randomUUID();
   const started = Date.now();
 
   try {

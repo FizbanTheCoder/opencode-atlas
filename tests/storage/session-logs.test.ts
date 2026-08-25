@@ -193,6 +193,43 @@ describe('session-logs storage', () => {
     expect(logs).toEqual([]);
   });
 
+  test('getSessionLogsForRun is empty when log uses YAML case_id instead of test_cases.id UUID', () => {
+    // Regression: runners used to record spec `tc.id` (case_id) while insertRun
+    // stored a UUID as test_cases.id. Dashboard JOIN then returned 0 rows.
+    insertSessionLog(db, {
+      testCaseId: 'case-1',
+      runner: 'opencode',
+      command: 'opencode',
+      args: [],
+      stdout: 'orphan',
+      stderr: '',
+      startedAt: '2026-08-25T10:00:00Z',
+    });
+    expect(getSessionLogsForRun(db, 'run-1')).toEqual([]);
+    expect(getSessionLog(db, 'case-1')?.stdout).toBe('orphan');
+  });
+
+  test('getSessionLogsForRun returns the log when testCaseId matches test_cases.id UUID', () => {
+    const uuid = '29f73972-26fa-415a-b254-b009082e65f8';
+    db.prepare(`
+      INSERT INTO test_cases (id, run_id, case_id, status, output)
+      VALUES (?, 'run-1', 'tc001_greeting', 'pass', 'hello')
+    `).run(uuid);
+    insertSessionLog(db, {
+      testCaseId: uuid,
+      runner: 'opencode',
+      command: 'opencode',
+      args: ['run'],
+      stdout: 'Hello, I am Greeter',
+      stderr: '',
+      startedAt: '2026-08-25T10:00:00Z',
+    });
+    const logs = getSessionLogsForRun(db, 'run-1');
+    expect(logs).toHaveLength(1);
+    expect(logs[0].testCaseId).toBe(uuid);
+    expect(logs[0].stdout).toBe('Hello, I am Greeter');
+  });
+
   test('handles optional fields as undefined', () => {
     const data: SessionLogData = {
       testCaseId: 'tc-1',

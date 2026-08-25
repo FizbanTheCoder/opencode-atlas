@@ -10,7 +10,7 @@ Session logging captures the complete harness execution context for every test-c
 
 | File | Responsibility |
 |------|----------------|
-| `src/storage/database.ts` | `session_logs` table (15 columns, FK to `test_cases`, 2 indexes) |
+| `src/storage/database.ts` | `session_logs` table (15 columns, no FK on `test_case_id`, 2 indexes) |
 | `src/storage/session-logs.ts` | `insertSessionLog`, `getSessionLog`, `getSessionLogsForRun` |
 | `src/storage/session-log-recorder.ts` | `SessionLogRecorder` — wraps insert with catch/warn/no-throw |
 
@@ -64,7 +64,7 @@ The table is rendered on the run detail page (`src/dashboard/app/runs/[id]/page.
 ```sql
 CREATE TABLE session_logs (
   id              TEXT PRIMARY KEY,
-  test_case_id    TEXT NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+  test_case_id    TEXT NOT NULL,  -- UUID of test_cases.id (no FK: logs are written before the row exists)
   runner          TEXT NOT NULL,
   session_id      TEXT,
   command         TEXT NOT NULL,
@@ -88,5 +88,5 @@ CREATE INDEX idx_session_logs_runner    ON session_logs(runner);
 
 - **Average size**: 10–50 KB per test case (typical agent stdout).
 - **Truncation**: 1 MB per stdout/stderr field; UTF-8 safe (no broken codepoints).
-- **Retention**: Manual cleanup — no automatic archival or purging. The `ON DELETE CASCADE` FK means deleting a test case removes its session log.
+- **Retention**: Manual cleanup — no automatic archival or purging. `test_case_id` is a correlation UUID matching `test_cases.id` (not a SQLite FK, because logs are recorded during `invoke()` before `insertRun()` writes the case row).
 - **Indexes**: `test_case_id` for single-log lookup; `runner` for filtering by backend.

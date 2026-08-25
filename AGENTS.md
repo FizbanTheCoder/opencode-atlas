@@ -1,6 +1,10 @@
 # agent-eval
 
-Evaluation framework for OpenCode agents and skills. See `README.md` for the user-facing CLI reference and eval-spec format.
+Evaluation framework for OpenCode agents and skills.
+
+If you are an agent **using** agent-eval (running evals, writing specs, viewing the dashboard), read **[AGENT.md](AGENT.md)** first, then [README2.md](README2.md) ([Polski](README2.pl.md)) to author YAML. This file is for **developing** agent-eval (Cursor Cloud / this checkout).
+
+See `README.md` for the user-facing CLI reference.
 
 ## Cursor Cloud specific instructions
 

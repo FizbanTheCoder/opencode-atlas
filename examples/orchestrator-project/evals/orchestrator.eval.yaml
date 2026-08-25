@@ -1,3 +1,11 @@
+# How to run (parent is the primary; calc-helper is a hidden subagent):
+#   opencode serve --port 4096
+#   node bin/agent-eval.js run \
+#     --project-dir examples/orchestrator-project \
+#     --evals-dir examples/orchestrator-project/evals \
+#     --spec orchestrator --isolation none
+# Same wiring, as a `mode: subagent` + `parent:` spec: evals/example-subagent.eval.yaml
+# Cookbook: README2.md → "How to test a subagent".
 agent: orchestrator
 description: "Orchestrator delegates arithmetic to the calc-helper subagent via the task tool"
 level: e2e
@@ -17,7 +25,7 @@ test_cases:
         expect_subagents: [calc-helper]
       - type: contains
         value: "42"
-    tags: [orchestration, delegate]
+    tags: [smoke, subagent, orchestration, delegate]
 
 metrics:
   token_budget: 40000

@@ -2,6 +2,8 @@
 
 Evaluation framework for OpenCode agents and skills.
 
+**Agents using this tool:** start with [AGENT.md](AGENT.md) (how to run evals, OpenCode, dashboard, pitfalls). **Writing tests:** field-by-field YAML cookbook is in [README2.md](README2.md) ([Polski](README2.pl.md)). This README is the CLI / dashboard reference.
+
 ## Quick Start
 
 ```bash
@@ -58,7 +60,7 @@ agent-eval run --project-dir <path> --spec calculator --case tc001_add
 
 ## Eval Spec Format
 
-Eval specs are YAML files in the `evals/` directory (e.g. `evals/my-agent.eval.yaml`).
+Eval specs are YAML files in the `evals/` directory (e.g. `evals/my-agent.eval.yaml`). For a field-by-field cookbook with a YAML snippet per field and per assertion type, see [README2.md](README2.md).
 
 ```yaml
 agent: my-agent
@@ -194,7 +196,9 @@ Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <p
 | `guideline-check` | Checks adherence to project guidelines | `source`, `sections` |
 | `agents-md-check` | Validates AGENTS.md compliance | `file`, `sections` |
 | `invocation` | Verifies skill/subagent invocations | `expect_skills`, `forbid_skills`, `expect_subagents`, `forbid_subagents` |
-| `custom` | User-defined assertion via external script | `value` |
+| `file_exists` | Path exists and is a file (resolved against project cwd) | `file` |
+| `file_contains` | File contains a substring or matches a regex | `file`, `value` and/or `pattern` |
+| `custom` | User-defined assertion via external module (default export) | `file` |
 
 ## Dashboard
 
@@ -253,7 +257,7 @@ Every test-case execution automatically captures a full session log — the exac
 - **Automatic** — all runners (OpenCode, Copilot, CLI) record sessions on both success and failure paths.
 - **Graceful** — recording errors are logged as warnings and never cause a test to fail.
 - **Truncated** — stdout and stderr are capped at 1 MB with UTF-8-safe truncation, keeping the database manageable.
-- **Browsable** — open a run's detail page in the dashboard to expand stdout/stderr/events inline, or download the full log as JSON.
+- **Browsable** — open a run's detail page in the dashboard to expand stdout/stderr/events inline, or download the full log as JSON. Each log is keyed by the test-case **UUID** (`test_cases.id`), not the YAML `id` (that value is stored as `case_id`).
 
 ## CI Integration
 

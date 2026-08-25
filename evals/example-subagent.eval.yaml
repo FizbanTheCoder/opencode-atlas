@@ -1,0 +1,42 @@
+# Example: parent-delegate subagent eval.
+#
+# OpenCode rejects `--agent` on hidden subagents (mode: subagent in frontmatter).
+# This spec runs the *parent* orchestrator and requires a `task` delegation to
+# @calc-helper — the same wiring as production.
+#
+# Run against the bundled fixture (otherwise the spec is skipped — no matching
+# agents under --project-dir/.opencode):
+#
+#   opencode serve --port 4096
+#   node bin/agent-eval.js run \
+#     --project-dir examples/orchestrator-project \
+#     --evals-dir ./evals \
+#     --spec example-subagent \
+#     --isolation none
+#
+# See README2.md → "How to test a subagent".
+agent: calc-helper
+parent: orchestrator
+description: "Parent orchestrator must task-delegate to @calc-helper and report 17+25"
+level: e2e
+mode: subagent
+
+runner:
+  timeout: 120
+
+test_cases:
+  - id: tc_delegate_add
+    description: "Primary delegates to @calc-helper via the task tool and reports the result"
+    prompt: "Compute 17 + 25 by delegating to your calc-helper subagent via the task tool. Report only the result and end with DONE."
+    assert:
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents: [calc-helper]
+      - type: contains
+        value: "42"
+    tags: [smoke, subagent, orchestration, delegate]
+
+metrics:
+  token_budget: 40000
+  time_budget: 120

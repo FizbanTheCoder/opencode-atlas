@@ -13,7 +13,12 @@ test_cases:
     assert:
       - type: contains
         value: "DONE"
-    tags: [smoke, isolation]
+      - type: file_exists
+        file: "output.txt"
+      - type: file_contains
+        file: "output.txt"
+        value: "ISOLATED"
+    tags: [smoke, isolation, file-assertions]
 
 metrics:
   token_budget: 20000

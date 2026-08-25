@@ -253,6 +253,58 @@ test_cases:
       expect(spec.test_cases[0].pass_threshold).toBe(0.6);
     });
 
+    it('parses file_exists and file_contains assertions with file/value/pattern', () => {
+      const yaml = `
+agent: writer
+level: e2e
+test_cases:
+  - id: tc_files
+    prompt: "Write output.txt"
+    assert:
+      - type: file_exists
+        file: "output.txt"
+      - type: file_contains
+        file: "output.txt"
+        value: "ISOLATED"
+      - type: file_contains
+        file: "output.txt"
+        pattern: "(?i)isolated"
+`;
+      const filepath = join(tmpDir, 'file-assert.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+      expect(spec.test_cases[0].assert).toHaveLength(3);
+      expect(spec.test_cases[0].assert[0]).toMatchObject({ type: 'file_exists', file: 'output.txt' });
+      expect(spec.test_cases[0].assert[1]).toMatchObject({
+        type: 'file_contains',
+        file: 'output.txt',
+        value: 'ISOLATED',
+      });
+      expect(spec.test_cases[0].assert[2]).toMatchObject({
+        type: 'file_contains',
+        file: 'output.txt',
+        pattern: '(?i)isolated',
+      });
+    });
+
+    it('throws on level: integration (only e2e | unit are valid)', () => {
+      const yaml = `
+agent: example-agent
+level: integration
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: contains
+        value: "hi"
+`;
+      const filepath = join(tmpDir, 'bad-level.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      expect(() => loadEvalSpec(filepath)).toThrow(/e2e|unit|integration/i);
+    });
+
     it('throws when parent is set without mode: subagent', () => {
       const yaml = `
 agent: test-wizard
@@ -455,5 +507,32 @@ test_cases:
       ];
       expect(filterByLevel(specs, 'e2e')).toEqual([]);
     });
+  });
+});
+
+describe('committed example specs', () => {
+  it('loads evals/example-file-assertions.eval.yaml (level e2e + file assertions)', () => {
+    const spec = loadEvalSpec(join(process.cwd(), 'evals/example-file-assertions.eval.yaml'));
+    expect(spec.level).toBe('e2e');
+    const types = spec.test_cases.flatMap((c) => c.assert.map((a) => a.type));
+    expect(types).toContain('file_exists');
+    expect(types).toContain('file_contains');
+  });
+
+  it('loads evals/example-subagent.eval.yaml as parent-delegate', () => {
+    const spec = loadEvalSpec(join(process.cwd(), 'evals/example-subagent.eval.yaml'));
+    expect(spec.agent).toBe('calc-helper');
+    expect(spec.parent).toBe('orchestrator');
+    expect(spec.mode).toBe('subagent');
+    expect(spec.test_cases[0].assert.map((a) => a.type)).toEqual([
+      'trajectory',
+      'invocation',
+      'contains',
+    ]);
+  });
+
+  it('loadEvalSpecs(evals) succeeds for every committed spec', () => {
+    const specs = loadEvalSpecs(join(process.cwd(), 'evals'));
+    expect(specs.length).toBeGreaterThan(0);
   });
 });
