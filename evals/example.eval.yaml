@@ -1,3 +1,6 @@
+# Stub produced by `agent-eval init`. Skipped when --project-dir has no matching
+# `.opencode/agents/example-agent.md`. For runnable fixtures see examples/ and
+# the writing cookbook in README2.md.
 agent: example-agent
 description: "Stub eval for `agent-eval init`. Skipped automatically when --project-dir has no matching .opencode agent."
 

@@ -1,7 +1,12 @@
-# Example eval spec demonstrating file_exists and file_contains assertions
+# Example eval spec demonstrating file_exists and file_contains assertions.
+# `level` must be `e2e` or `unit` (Zod rejects `integration`).
+# agent: example-agent is a stub — this spec is skipped unless --project-dir
+# contains `.opencode/agents/example-agent.md`. For a runnable file-assertion
+# smoke test see examples/writer-project/evals/writer.eval.yaml.
+# Cookbook: README2.md.
 agent: example-agent
 description: "Example showing how to verify agent creates files with specific content"
-level: integration
+level: e2e
 
 test_cases:
   - id: agent_creates_login_feature
