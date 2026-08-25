@@ -66,4 +66,60 @@ describe('initDatabase', () => {
     expect(names).toContain('idx_assertions_tc');
     db.close();
   });
+
+  it('creates session_logs table on init', () => {
+    const db = initDatabase(':memory:');
+    const tables = db.prepare(`
+      SELECT name FROM sqlite_master WHERE type='table' AND name='session_logs'
+    `).all();
+    expect(tables).toHaveLength(1);
+    db.close();
+  });
+
+  it('session_logs has correct columns', () => {
+    const db = initDatabase(':memory:');
+    const columns = db.prepare(`PRAGMA table_info(session_logs)`).all() as Array<{ name: string; type: string }>;
+    const colNames = columns.map(c => c.name);
+
+    expect(colNames).toContain('id');
+    expect(colNames).toContain('test_case_id');
+    expect(colNames).toContain('runner');
+    expect(colNames).toContain('session_id');
+    expect(colNames).toContain('command');
+    expect(colNames).toContain('args');
+    expect(colNames).toContain('cwd');
+    expect(colNames).toContain('stdout');
+    expect(colNames).toContain('stderr');
+    expect(colNames).toContain('events');
+    expect(colNames).toContain('exit_code');
+    expect(colNames).toContain('started_at');
+    expect(colNames).toContain('completed_at');
+    expect(colNames).toContain('duration_ms');
+    expect(colNames).toContain('metadata');
+
+    db.close();
+  });
+
+  it('creates indexes on session_logs', () => {
+    const db = initDatabase(':memory:');
+    const indexes = db.prepare(`
+      SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='session_logs'
+    `).all() as Array<{ name: string }>;
+    const indexNames = indexes.map(i => i.name);
+
+    expect(indexNames).toContain('idx_session_logs_test_case');
+    expect(indexNames).toContain('idx_session_logs_runner');
+
+    db.close();
+  });
+
+  it('session_logs foreign key references test_cases', () => {
+    const db = initDatabase(':memory:');
+    const fkList = db.prepare(`PRAGMA foreign_key_list(session_logs)`).all() as Array<{ table: string; from: string; to: string }>;
+    const fk = fkList.find(f => f.from === 'test_case_id');
+    expect(fk).toBeDefined();
+    expect(fk!.table).toBe('test_cases');
+    expect(fk!.to).toBe('id');
+    db.close();
+  });
 });

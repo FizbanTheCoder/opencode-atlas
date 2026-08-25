@@ -62,11 +62,31 @@ export function initDatabase(filepath: string): Database.Database {
       message        TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS session_logs (
+      id              TEXT PRIMARY KEY,
+      test_case_id    TEXT NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+      runner          TEXT NOT NULL,
+      session_id      TEXT,
+      command         TEXT NOT NULL,
+      args            TEXT NOT NULL,
+      cwd             TEXT,
+      stdout          TEXT NOT NULL DEFAULT '',
+      stderr          TEXT NOT NULL DEFAULT '',
+      events          TEXT,
+      exit_code       INTEGER,
+      started_at      TEXT NOT NULL,
+      completed_at    TEXT,
+      duration_ms     INTEGER,
+      metadata        TEXT
+    );
+
     CREATE INDEX IF NOT EXISTS idx_runs_agent     ON runs(agent);
     CREATE INDEX IF NOT EXISTS idx_runs_timestamp  ON runs(timestamp);
     CREATE INDEX IF NOT EXISTS idx_runs_eval_spec  ON runs(eval_spec);
     CREATE INDEX IF NOT EXISTS idx_test_cases_run  ON test_cases(run_id);
     CREATE INDEX IF NOT EXISTS idx_assertions_tc   ON assertions(test_case_id);
+    CREATE INDEX IF NOT EXISTS idx_session_logs_test_case ON session_logs(test_case_id);
+    CREATE INDEX IF NOT EXISTS idx_session_logs_runner ON session_logs(runner);
   `);
 
   migrateRuns(db);
