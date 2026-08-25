@@ -1,7 +1,6 @@
 'use client';
 
-import { Fragment, useState } from 'react';
-import useSWR from 'swr';
+import { Fragment, useEffect, useState } from 'react';
 
 interface SessionLog {
   id: string;
@@ -21,21 +20,40 @@ interface SessionLog {
   metadata?: Record<string, unknown>;
 }
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json());
-
 export function SessionLogsTable({ runId }: { runId: string }) {
-  const { data, error } = useSWR(`/api/runs/${runId}/session-logs`, fetcher);
+  const [logs, setLogs] = useState<SessionLog[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLogs(null);
+    setError(null);
+    fetch(`/api/runs/${runId}/session-logs`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json() as Promise<{ logs?: SessionLog[]; error?: string }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        if (data.error) throw new Error(data.error);
+        setLogs(data.logs ?? []);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runId]);
 
   if (error) {
     return <div style={{ color: '#ef4444' }}>Failed to load session logs</div>;
   }
 
-  if (!data) {
+  if (!logs) {
     return <div>Loading session logs...</div>;
   }
-
-  const logs: SessionLog[] = data.logs ?? [];
 
   if (logs.length === 0) {
     return (
