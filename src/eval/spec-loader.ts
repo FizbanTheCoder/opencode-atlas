@@ -16,6 +16,8 @@ const AssertionDefSchema = z.object({
     'guideline-check',
     'agents-md-check',
     'invocation',
+    'file_exists',
+    'file_contains',
     'custom',
   ]),
   value: z.string().optional(),
