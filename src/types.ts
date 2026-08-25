@@ -203,6 +203,8 @@ export interface RunConfig {
   /** Continue OpenCode `--session` past human checkpoints (orchestrators). */
   continueOnCheckpoint?: boolean;
   maxContinues?: number;
+  /** Test case ID for session log correlation */
+  testCaseId?: string;
 }
 
 /** Application configuration (agent-eval.config.yaml). */
@@ -353,4 +355,42 @@ export interface RepeatResult {
   durationStats: MetricStats;
   failureBreakdown: Record<string, number>;
   runs: TestCaseResult[];
+}
+
+// --- Session Logging ---
+
+/**
+ * Complete session log data captured during harness execution.
+ */
+export interface SessionLogData {
+  /** Unique identifier for this session log */
+  id?: string;
+  /** Test case this log belongs to */
+  testCaseId: string;
+  /** Runner backend: 'opencode' | 'copilot' | 'cli' */
+  runner: string;
+  /** OpenCode session ID (if available) */
+  sessionId?: string;
+  /** Base executable name (e.g., 'opencode', 'copilot') */
+  command: string;
+  /** Command-line arguments */
+  args: string[];
+  /** Working directory where command executed */
+  cwd?: string;
+  /** Complete stdout capture */
+  stdout: string;
+  /** Complete stderr capture */
+  stderr: string;
+  /** JSONL event stream (OpenCode/Copilot --format json) */
+  events?: string;
+  /** Process exit code */
+  exitCode?: number;
+  /** Execution start timestamp (ISO 8601) */
+  startedAt: string;
+  /** Execution completion timestamp (ISO 8601) */
+  completedAt?: string;
+  /** Execution duration in milliseconds */
+  durationMs?: number;
+  /** Extensibility: truncation markers, error info, etc. */
+  metadata?: Record<string, unknown>;
 }
