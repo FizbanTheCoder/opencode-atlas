@@ -531,6 +531,26 @@ describe('committed example specs', () => {
     ]);
   });
 
+  it('loads evals/gauge-code-guard.eval.yaml as a skill eval with llm-judge', () => {
+    const spec = loadEvalSpec(join(process.cwd(), 'evals/gauge-code-guard.eval.yaml'));
+    expect(spec.skill).toBe('gauge-code-guard');
+    expect(spec.mode).toBe('skill');
+    expect(spec.agent).toBeUndefined();
+    expect(spec.test_cases.map((c) => c.id)).toEqual([
+      'skill_detects_argN',
+      'skill_approves_good_code',
+    ]);
+    expect(spec.test_cases[0].assert.map((a) => a.type)).toEqual(['llm-judge', 'regex']);
+    expect(spec.test_cases[1].assert.map((a) => a.type)).toEqual([
+      'llm-judge',
+      'regex',
+      'not_contains',
+    ]);
+    expect(spec.test_cases[0].assert[1].pattern).toMatch(/renam|descriptive|placeholder/);
+    expect(spec.test_cases[1].assert[1].pattern).toContain('compliant');
+    expect(spec.test_cases[1].assert[1].pattern).not.toMatch(/\|ok\)/);
+  });
+
   it('loadEvalSpecs(evals) succeeds for every committed spec', () => {
     const specs = loadEvalSpecs(join(process.cwd(), 'evals'));
     expect(specs.length).toBeGreaterThan(0);
