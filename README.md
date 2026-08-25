@@ -2,7 +2,7 @@
 
 Evaluation framework for OpenCode agents and skills.
 
-**Writing tests:** field-by-field YAML cookbook (every spec field and every assertion type) is in [README2.md](README2.md). This README is the CLI / dashboard reference.
+**Agents using this tool:** start with [AGENT.md](AGENT.md) (how to run evals, OpenCode, dashboard, pitfalls). **Writing tests:** field-by-field YAML cookbook is in [README2.md](README2.md). This README is the CLI / dashboard reference.
 
 ## Quick Start
 

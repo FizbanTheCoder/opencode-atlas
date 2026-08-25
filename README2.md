@@ -1,6 +1,6 @@
 # Writing eval tests (cookbook)
 
-This is the authoring guide for `*.eval.yaml` specs. CLI flags, runners, and the dashboard overview live in [README.md](README.md). Field names and assertion types here match the Zod schema in `src/eval/spec-loader.ts` and `AssertionDef` in `src/types.ts`.
+This is the authoring guide for `*.eval.yaml` specs. How to invoke the CLI, OpenCode, and dashboard as an agent: [AGENT.md](AGENT.md). CLI flags and dashboard overview: [README.md](README.md). Field names and assertion types here match the Zod schema in `src/eval/spec-loader.ts` and `AssertionDef` in `src/types.ts`.
 
 **Runnable fixtures**
 
