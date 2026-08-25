@@ -2,7 +2,7 @@
 
 Evaluation framework for OpenCode agents and skills.
 
-If you are an agent **using** agent-eval (running evals, writing specs, viewing the dashboard), read **[AGENT.md](AGENT.md)** first, then [README2.md](README2.md) to author YAML. This file is for **developing** agent-eval (Cursor Cloud / this checkout).
+If you are an agent **using** agent-eval (running evals, writing specs, viewing the dashboard), read **[AGENT.md](AGENT.md)** first, then [README2.md](README2.md) ([Polski](README2.pl.md)) to author YAML. This file is for **developing** agent-eval (Cursor Cloud / this checkout).
 
 See `README.md` for the user-facing CLI reference.
 

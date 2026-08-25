@@ -8,7 +8,7 @@ This file is the operational playbook. Do not guess flags or spec fields.
 |------|------|
 | Run / view results | this file |
 | CLI / dashboard reference | [README.md](README.md) |
-| Write or edit `*.eval.yaml` | [README2.md](README2.md) (every field and assertion has a YAML snippet) |
+| Write or edit `*.eval.yaml` | [README2.md](README2.md) / [README2.pl.md](README2.pl.md) (every field and assertion has a YAML snippet) |
 | Change agent-eval itself (this repo) | [AGENTS.md](AGENTS.md) |
 
 Invoke the CLI as `node bin/agent-eval.js …` from the **agent-eval repo root** after `npm run build`. `bin/agent-eval.js` loads `dist/`; a fresh tree has no `dist/`.
