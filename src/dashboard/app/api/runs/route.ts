@@ -11,10 +11,27 @@ export function GET(request: NextRequest) {
 
   try {
     const db = openDashboardDb({ readonly: true });
+    // Threshold columns come from `runs.meta`. Runs written before the meta
+    // summary existed fall back to counting test_case rows, which counts
+    // repetitions rather than cases — close enough for a list column.
     let sql = `SELECT run_id as id, agent, eval_spec, description, status, timestamp,
       project, project_path, runner,
       total_input_tokens, total_output_tokens, total_cost, total_duration,
-      git_branch, git_commit FROM runs`;
+      git_branch, git_commit,
+      COALESCE(
+        json_extract(meta, '$.passThreshold'),
+        json_extract(meta, '$.repeatResults[0].passThreshold')
+      ) as pass_threshold,
+      COALESCE(
+        json_extract(meta, '$.caseCount'),
+        (SELECT COUNT(*) FROM test_cases tc WHERE tc.run_id = runs.run_id)
+      ) as case_count,
+      COALESCE(
+        json_extract(meta, '$.casesPassed'),
+        (SELECT COUNT(*) FROM test_cases tc WHERE tc.run_id = runs.run_id
+           AND COALESCE(tc.manual_status, tc.status) = 'pass')
+      ) as cases_passed
+      FROM runs`;
     const params: unknown[] = [];
 
     const conditions: string[] = [];

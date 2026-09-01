@@ -20,6 +20,10 @@ interface Run {
   total_duration: number;
   git_branch: string | null;
   git_commit: string | null;
+  /** Effective `pass_threshold` (0–1), null when unknown or mixed per case. */
+  pass_threshold: number | null;
+  case_count: number | null;
+  cases_passed: number | null;
 }
 
 interface AgentSummary {
@@ -58,6 +62,31 @@ const tdStyle: React.CSSProperties = {
   borderBottom: '1px solid #1e293b',
   fontSize: '0.85rem',
 };
+
+/** "5/7 (71%)" against the run's threshold, or "—" when the run has no counts. */
+function PassRateCell({ run }: { run: Run }) {
+  if (!run.case_count) {
+    return <span style={{ color: '#64748b' }}>—</span>;
+  }
+  const rate = (run.cases_passed ?? 0) / run.case_count;
+  const threshold = run.pass_threshold;
+  const meets = threshold == null ? rate === 1 : rate >= threshold;
+  return (
+    <span
+      style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: meets ? '#22c55e' : '#f59e0b' }}
+      title={
+        threshold == null
+          ? 'No pass_threshold recorded for this run'
+          : `pass_threshold: ${(threshold * 100).toFixed(0)}%`
+      }
+    >
+      {run.cases_passed ?? 0}/{run.case_count} ({(rate * 100).toFixed(0)}%)
+      <span style={{ color: '#64748b' }}>
+        {' '}≥ {threshold == null ? '—' : `${(threshold * 100).toFixed(0)}%`}
+      </span>
+    </span>
+  );
+}
 
 export default function RunsPage() {
   const searchParams = useSearchParams();
@@ -174,6 +203,9 @@ export default function RunsPage() {
                 )}
                 <th style={thStyle}>Runner</th>
                 <th style={thStyle}>Status</th>
+                <th style={thStyle} title="Cases meeting pass_threshold / total cases">
+                  Pass rate ≥ threshold
+                </th>
                 <th style={thStyle}>Tokens (in/out)</th>
                 <th style={thStyle}>Cost</th>
                 <th style={thStyle}>Duration</th>
@@ -203,6 +235,9 @@ export default function RunsPage() {
                   </td>
                   <td style={tdStyle}>
                     <span style={badgeStyle(run.status)}>{run.status}</span>
+                  </td>
+                  <td style={tdStyle}>
+                    <PassRateCell run={run} />
                   </td>
                   <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
                     {run.total_input_tokens.toLocaleString()} / {run.total_output_tokens.toLocaleString()}

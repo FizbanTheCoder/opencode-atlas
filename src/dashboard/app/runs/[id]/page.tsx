@@ -55,6 +55,18 @@ function effectiveStatus(tc: TestCase): string {
   return tc.manual_status ?? tc.status;
 }
 
+/** Per-case aggregate across repeats, as returned by the run detail API. */
+interface RepeatSummary {
+  caseId: string;
+  repeats: number;
+  passCount: number;
+  failCount: number;
+  passRate: number;
+  passThreshold: number;
+  status: 'pass' | 'fail' | 'unstable';
+  failureBreakdown?: Record<string, number>;
+}
+
 interface RunDetail {
   run_id: string;
   agent: string;
@@ -72,6 +84,10 @@ interface RunDetail {
   total_output_tokens: number;
   total_cost: number;
   total_duration: number;
+  /** Effective `pass_threshold` for the run (null when cases disagree). */
+  passThreshold: number | null;
+  /** Present only for cases that ran more than once. */
+  repeatResults: RepeatSummary[];
   testCases: TestCase[];
 }
 
@@ -80,7 +96,13 @@ const statusColor: Record<string, string> = {
   fail: '#ef4444',
   error: '#f59e0b',
   timeout: '#f59e0b',
+  unstable: '#f59e0b',
 };
+
+/** Render a 0–1 rate as a whole-percent string. */
+function pct(rate: number): string {
+  return `${(rate * 100).toFixed(0)}%`;
+}
 
 const badgeStyle = (status: string): React.CSSProperties => ({
   display: 'inline-block',
@@ -192,6 +214,16 @@ export default function RunDetailPage() {
     );
   }
 
+  const repeats = run.repeatResults ?? [];
+  // Threshold view of the run: cases, not individual repetitions. Cases without
+  // repeats have no aggregate, so their single execution decides.
+  const repeatedIds = new Set(repeats.map((r) => r.caseId));
+  const singleCases = run.testCases.filter((tc) => !repeatedIds.has(tc.case_id));
+  const caseCount = repeats.length + singleCases.length;
+  const passedCases =
+    repeats.filter((r) => r.status === 'pass').length +
+    singleCases.filter((tc) => effectiveStatus(tc) === 'pass').length;
+
   return (
     <div>
       {/* Back link */}
@@ -227,6 +259,22 @@ export default function RunDetailPage() {
           <div style={valStyle}>{run.runner ?? '—'}</div>
         </div>
         <div style={cardStyle}>
+          <div
+            style={labelStyle}
+            title="pass_threshold from the eval spec (or --threshold): the share of repetitions a case must pass"
+          >
+            Pass threshold
+          </div>
+          <div style={valStyle}>
+            {run.passThreshold != null ? pct(run.passThreshold) : 'mixed'}
+            {caseCount > 0 && (
+              <span style={{ marginLeft: '0.5rem', fontSize: '0.8rem', fontWeight: 500, color: passedCases === caseCount ? '#22c55e' : '#f59e0b' }}>
+                {passedCases}/{caseCount} cases
+              </span>
+            )}
+          </div>
+        </div>
+        <div style={cardStyle}>
           <div style={labelStyle}>Project</div>
           <div style={{ ...valStyle, fontSize: '0.95rem' }} title={run.project_path ?? ''}>
             {run.project ?? 'Unassigned'}
@@ -259,6 +307,59 @@ export default function RunDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Repeats — pass rate vs pass_threshold, per case */}
+      {repeats.length > 0 && (
+        <>
+          <h2 style={{ marginBottom: '0.25rem' }}>Repeats ({repeats.length})</h2>
+          <p style={{ margin: '0 0 0.75rem', color: '#94a3b8', fontSize: '0.85rem' }}>
+            A case passes when its pass rate reaches <code style={{ color: '#e2e8f0' }}>pass_threshold</code>.
+            {' '}<span style={{ color: '#f59e0b' }}>unstable</span> = some repetitions passed, but below the threshold.
+          </p>
+          <div style={{ overflowX: 'auto', marginBottom: '2rem' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: '#1e293b', borderRadius: '0.5rem' }}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>Case ID</th>
+                  <th style={thStyle}>Passed</th>
+                  <th style={thStyle}>Pass rate</th>
+                  <th style={thStyle}>Threshold</th>
+                  <th style={thStyle}>Status</th>
+                  <th style={thStyle}>Failed assertions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {repeats.map((r) => {
+                  const meets = r.passRate >= r.passThreshold;
+                  const breakdown = Object.entries(r.failureBreakdown ?? {});
+                  return (
+                    <tr key={r.caseId}>
+                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>{r.caseId}</td>
+                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                        {r.passCount}/{r.repeats}
+                      </td>
+                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem', color: meets ? '#22c55e' : '#f59e0b', fontWeight: 700 }}>
+                        {pct(r.passRate)}
+                      </td>
+                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem', color: '#94a3b8' }}>
+                        ≥ {pct(r.passThreshold)}
+                      </td>
+                      <td style={tdStyle}>
+                        <span style={badgeStyle(r.status)}>{r.status}</span>
+                      </td>
+                      <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>
+                        {breakdown.length === 0
+                          ? '—'
+                          : breakdown.map(([type, n]) => `${type} ×${n}`).join(', ')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {/* Test Cases */}
       <h2 style={{ marginBottom: '0.75rem' }}>Test Cases ({run.testCases.length})</h2>

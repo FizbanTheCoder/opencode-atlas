@@ -1,6 +1,43 @@
 import { NextResponse } from 'next/server';
 import { openDashboardDb } from '../../../../lib/db';
 
+/** Repeat aggregate as persisted in `runs.meta`, minus the nested run copies. */
+interface RepeatSummary {
+  caseId: string;
+  repeats: number;
+  passCount: number;
+  failCount: number;
+  passRate: number;
+  passThreshold: number;
+  status: string;
+  failureBreakdown?: Record<string, number>;
+}
+
+/**
+ * Parse `runs.meta` (stored as a JSON string) into the pieces the detail view
+ * needs. The persisted `repeatResults[].runs` array duplicates every test case
+ * already returned separately, so it is dropped to keep the payload small.
+ */
+function parseMeta(raw: unknown): { passThreshold: number | null; repeatResults: RepeatSummary[] } {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return { passThreshold: null, repeatResults: [] };
+  }
+  try {
+    const meta = JSON.parse(raw) as {
+      passThreshold?: number | null;
+      repeatResults?: Array<RepeatSummary & { runs?: unknown }>;
+    };
+    const repeatResults = (meta.repeatResults ?? []).map(({ runs: _runs, ...rest }) => rest);
+    const passThreshold =
+      typeof meta.passThreshold === 'number'
+        ? meta.passThreshold
+        : repeatResults[0]?.passThreshold ?? null;
+    return { passThreshold, repeatResults };
+  } catch {
+    return { passThreshold: null, repeatResults: [] };
+  }
+}
+
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
@@ -28,7 +65,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }
 
     db.close();
-    return NextResponse.json({ ...run, testCases });
+    const { passThreshold, repeatResults } = parseMeta(run['meta']);
+    const { meta: _meta, ...rest } = run;
+    return NextResponse.json({ ...rest, passThreshold, repeatResults, testCases });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });

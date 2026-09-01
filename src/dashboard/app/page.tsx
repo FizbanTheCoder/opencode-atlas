@@ -7,7 +7,12 @@ import { scopeQuery } from '../lib/current-project';
 interface AgentSummary {
   agent: string;
   totalRuns: number;
+  /** Share of test cases that met their pass_threshold. */
   passRate: number;
+  /** Share of runs whose every case met the threshold (all-or-nothing). */
+  runPassRate: number;
+  totalCases: number;
+  passedCases: number;
   avgCost: number;
   avgDuration: number;
   lastRunAt: string | null;
@@ -102,8 +107,13 @@ export default function OverviewPage() {
 
   const totalAgents = agents.length;
   const totalRuns = agents.reduce((s, a) => s + a.totalRuns, 0);
-  const overallPassRate = totalRuns > 0
-    ? agents.reduce((s, a) => s + a.passRate * a.totalRuns, 0) / totalRuns
+  // Averaged over test cases, not runs — a run is all-or-nothing, so run-level
+  // averaging collapses to 0% as soon as every run has one failing case.
+  const totalCases = agents.reduce((s, a) => s + (a.totalCases ?? 0), 0);
+  const passedCases = agents.reduce((s, a) => s + (a.passedCases ?? 0), 0);
+  const overallPassRate = totalCases > 0 ? passedCases / totalCases : 0;
+  const overallRunPassRate = totalRuns > 0
+    ? agents.reduce((s, a) => s + a.runPassRate * a.totalRuns, 0) / totalRuns
     : 0;
   const totalCost = agents.reduce((s, a) => s + a.avgCost * a.totalRuns, 0);
 
@@ -121,9 +131,15 @@ export default function OverviewPage() {
           <div style={valueStyle}>{totalRuns.toLocaleString()}</div>
         </div>
         <div style={cardStyle}>
-          <div style={labelStyle}>Overall Pass Rate</div>
+          <div style={labelStyle} title="Test cases meeting their pass_threshold, across all runs">
+            Overall Pass Rate
+          </div>
           <div style={{ ...valueStyle, color: passRateColor(overallPassRate) }}>
             {(overallPassRate * 100).toFixed(1)}%
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
+            {passedCases.toLocaleString()}/{totalCases.toLocaleString()} cases ·{' '}
+            {(overallRunPassRate * 100).toFixed(1)}% of runs fully green
           </div>
         </div>
         <div style={cardStyle}>
@@ -171,6 +187,7 @@ export default function OverviewPage() {
                       backgroundColor: passRateColor(a.passRate) + '20',
                       color: passRateColor(a.passRate),
                     }}
+                    title={`${a.passedCases ?? 0}/${a.totalCases ?? 0} cases · ${(a.runPassRate * 100).toFixed(1)}% of runs fully green`}
                   >
                     {(a.passRate * 100).toFixed(1)}%
                   </span>

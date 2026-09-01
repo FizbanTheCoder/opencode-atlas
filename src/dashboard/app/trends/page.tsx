@@ -29,6 +29,8 @@ interface TrendPoint {
   avgCost: number;
   avgDuration: number;
   passRate: number;
+  /** Mean configured `pass_threshold` for that day; null when none recorded. */
+  avgPassThreshold: number | null;
   runCount: number;
 }
 
@@ -119,6 +121,7 @@ function FallbackTable({ data }: { data: TrendPoint[] }) {
           <tr>
             <th style={{ ...headerStyle, textAlign: 'left' }}>Date</th>
             <th style={headerStyle}>Pass Rate</th>
+            <th style={headerStyle}>Threshold</th>
             <th style={headerStyle}>Tokens In</th>
             <th style={headerStyle}>Tokens Out</th>
             <th style={headerStyle}>Avg Cost</th>
@@ -130,8 +133,11 @@ function FallbackTable({ data }: { data: TrendPoint[] }) {
           {data.map((t) => (
             <tr key={t.date}>
               <td style={{ ...cellStyle, textAlign: 'left', color: '#e2e8f0' }}>{t.date}</td>
-              <td style={{ ...cellStyle, color: t.passRate >= 0.8 ? '#22c55e' : t.passRate >= 0.5 ? '#f59e0b' : '#ef4444' }}>
+              <td style={{ ...cellStyle, color: t.passRate >= (t.avgPassThreshold ?? 0.8) ? '#22c55e' : t.passRate >= 0.5 ? '#f59e0b' : '#ef4444' }}>
                 {(t.passRate * 100).toFixed(1)}%
+              </td>
+              <td style={{ ...cellStyle, color: '#94a3b8' }}>
+                {t.avgPassThreshold == null ? '—' : `≥ ${(t.avgPassThreshold * 100).toFixed(0)}%`}
               </td>
               <td style={cellStyle}>{Math.round(t.avgTokensIn).toLocaleString()}</td>
               <td style={cellStyle}>{Math.round(t.avgTokensOut).toLocaleString()}</td>
@@ -188,13 +194,26 @@ export default function TrendsPage() {
   /* Derived chart data */
   const labels = useMemo(() => trends.map((t) => t.date), [trends]);
 
-  const passRateData = useMemo(
-    () => ({
-      labels,
-      datasets: [makeDataset('Pass Rate (%)', trends.map((t) => t.passRate * 100), '#22c55e')],
-    }),
-    [labels, trends],
-  );
+  const passRateData = useMemo(() => {
+    const datasets: Array<Record<string, unknown>> = [
+      makeDataset('Pass Rate (%)', trends.map((t) => t.passRate * 100), '#22c55e'),
+    ];
+    // Overlay the configured pass_threshold so a dip below it is visible.
+    if (trends.some((t) => t.avgPassThreshold != null)) {
+      datasets.push({
+        ...makeDataset(
+          'Pass Threshold (%)',
+          trends.map((t) => (t.avgPassThreshold == null ? null : t.avgPassThreshold * 100)) as number[],
+          '#f59e0b',
+        ),
+        borderDash: [6, 4],
+        fill: false,
+        pointRadius: 0,
+        spanGaps: true,
+      });
+    }
+    return { labels, datasets };
+  }, [labels, trends]);
 
   const tokenData = useMemo(
     () => ({

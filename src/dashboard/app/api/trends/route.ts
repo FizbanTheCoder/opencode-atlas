@@ -20,6 +20,11 @@ export function GET(request: NextRequest) {
         AVG(total_cost) as avgCost,
         AVG(total_duration) as avgDuration,
         AVG(CASE WHEN status = 'pass' THEN 1.0 ELSE 0.0 END) as passRate,
+        -- NULL for days where no run recorded a threshold; AVG skips NULLs.
+        AVG(COALESCE(
+          json_extract(meta, '$.passThreshold'),
+          json_extract(meta, '$.repeatResults[0].passThreshold')
+        )) as avgPassThreshold,
         COUNT(*) as runCount
       FROM runs
     `;

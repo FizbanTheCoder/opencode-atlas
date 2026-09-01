@@ -72,6 +72,13 @@ function computeStats(values: number[]): MetricStats {
   return { mean, median, stdDev, min: sorted[0]!, max: sorted[n - 1]! };
 }
 
+/** The shared threshold when every case uses the same one, else null. */
+function uniformThreshold(thresholds: number[]): number | null {
+  if (thresholds.length === 0) return null;
+  const first = thresholds[0]!;
+  return thresholds.every((t) => t === first) ? first : null;
+}
+
 /** Build a RepeatResult from multiple runs of the same test case. */
 function buildRepeatResult(
   caseId: string,
@@ -321,19 +328,30 @@ async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult
     const allTestCaseResults: TestCaseResult[] = [];
     const repeatResults: RepeatResult[] = [];
 
+    // Per-case aggregate, built for every case (not just repeated ones) so the
+    // run status is decided by pass rate vs `pass_threshold`. Only cases that
+    // actually repeated are reported/persisted as repeatResults.
+    const caseAggregates: Array<{ runs: TestCaseResult[]; agg: RepeatResult }> = [];
+
     for (const tc of spec.test_cases) {
       const rc = repeatCountFor(spec, tc, repeats);
       const runs = flat.slice(cursor, cursor + rc);
       cursor += rc;
+      const agg = buildRepeatResult(tc.id, runs, passThresholdFor(spec, tc, threshold));
+      caseAggregates.push({ runs, agg });
       if (rc > 1) {
-        repeatResults.push(buildRepeatResult(tc.id, runs, passThresholdFor(spec, tc, threshold)));
+        repeatResults.push(agg);
       }
       allTestCaseResults.push(...runs);
     }
 
     const metrics = aggregateMetrics(allTestCaseResults);
-    const allPassed = allTestCaseResults.every((t) => t.status === 'pass');
-    const anyError = allTestCaseResults.some((t) => t.status === 'error');
+    // A case counts as failing only when its pass rate misses the threshold —
+    // otherwise a threshold below 1.0 could never change the outcome, since a
+    // single flaky repetition would sink the whole run.
+    const failedCases = caseAggregates.filter((c) => c.agg.status !== 'pass');
+    const allPassed = failedCases.length === 0;
+    const anyError = failedCases.some((c) => c.runs.some((t) => t.status === 'error'));
 
     const runResult: RunResult = {
       runId: randomUUID(),
@@ -350,7 +368,15 @@ async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult
       totalDuration: metrics.totalDuration,
       status: anyError ? 'error' : allPassed ? 'pass' : 'fail',
       testCases: allTestCaseResults,
-      meta: repeatResults.length > 0 ? { repeatResults } : undefined,
+      // Threshold summary counted in cases, not repetitions — the dashboard
+      // reads these via json_extract for the list and trend views.
+      // `passThreshold` is null when cases disagree on the threshold.
+      meta: {
+        passThreshold: uniformThreshold(caseAggregates.map((c) => c.agg.passThreshold)),
+        caseCount: caseAggregates.length,
+        casesPassed: caseAggregates.length - failedCases.length,
+        ...(repeatResults.length > 0 ? { repeatResults } : {}),
+      },
     };
 
     try {
@@ -368,7 +394,8 @@ async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult
       for (const rr of repeatResults) {
         console.log(
           `  ↻ ${rr.caseId}: ${rr.passCount}/${rr.repeats} passed ` +
-          `(${(rr.passRate * 100).toFixed(0)}%) → ${rr.status}`,
+          `(${(rr.passRate * 100).toFixed(0)}% vs ${(rr.passThreshold * 100).toFixed(0)}% threshold) ` +
+          `→ ${rr.status}`,
         );
       }
     }
