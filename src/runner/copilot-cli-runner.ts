@@ -6,6 +6,7 @@ import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { resolveCopilotExecutable } from './copilot-bin.js';
 import { stripAnsi } from '../reporter/ansi.js';
 import { SessionLogRecorder } from '../storage/session-log-recorder.js';
+import { ensureFallbackModelCall } from '../instrument/model-usage.js';
 
 export interface CopilotCliOptions {
   /** Executable name/path (defaults to `copilot`; injectable for tests). */
@@ -55,6 +56,16 @@ export function parseCopilotEvents(stdout: string): CopilotEventsResult {
       input += usage.input;
       output += usage.output;
       cost += usage.cost;
+      const model = usage.model ?? 'copilot';
+      trace.push({
+        timestamp: Number(event['timestamp']) || 0,
+        type: 'model_call',
+        name: model,
+        model,
+        duration: 0,
+        tokens: { input: usage.input, output: usage.output },
+        cost: usage.cost,
+      });
     }
 
     const toolName = extractToolName(event);
@@ -104,6 +115,7 @@ function extractUsage(event: Record<string, unknown>): {
   input: number;
   output: number;
   cost: number;
+  model?: string;
 } | null {
   const candidates = [event['usage'], event['tokens'], event['token_usage'], event];
   for (const c of candidates) {
@@ -111,8 +123,11 @@ function extractUsage(event: Record<string, unknown>): {
     const u = c as Record<string, unknown>;
     const input = Number(u['input'] ?? u['prompt_tokens'] ?? u['input_tokens']) || 0;
     const output = Number(u['output'] ?? u['completion_tokens'] ?? u['output_tokens']) || 0;
-    const cost = Number(u['cost'] ?? u['total_cost']) || 0;
-    if (input || output || cost) return { input, output, cost };
+    const cost = Number(u['cost'] ?? u['total_cost'] ?? event['cost']) || 0;
+    const model =
+      (typeof event['model'] === 'string' && event['model'].trim() ? event['model'].trim() : undefined) ??
+      (typeof u['model'] === 'string' && u['model'].trim() ? u['model'].trim() : undefined);
+    if (input || output || cost) return { input, output, cost, model };
   }
   return null;
 }
@@ -274,16 +289,13 @@ export class CopilotCliRunner implements AgentRunner {
       }
 
       const parsed = parseCopilotEvents(result.stdout);
-      const trace: TraceEntry[] = [
-        ...parsed.trace,
-        {
-          timestamp: 0,
-          type: 'model_call',
-          name: config.model ?? 'copilot',
-          duration: elapsed,
-          tokens: parsed.tokens,
-        },
-      ];
+      const trace = ensureFallbackModelCall(parsed.trace, {
+        name: config.model ?? 'copilot',
+        duration: elapsed,
+        tokens: parsed.tokens,
+        cost: parsed.cost,
+        agent: config.agent,
+      });
 
       // Record successful session
       this.recorder?.record({

@@ -12,6 +12,17 @@ import {
   isOrchestratorIncomplete,
 } from './orchestrator-continue.js';
 import { SessionLogRecorder } from '../storage/session-log-recorder.js';
+import { extractTaskSubagentNames } from '../instrument/invocation-tracker.js';
+import { ensureFallbackModelCall } from '../instrument/model-usage.js';
+import {
+  asRecord,
+  extractAgent,
+  extractMetadataModel,
+  extractModel,
+  extractSessionId,
+  extractToolMetadata,
+  metadataSessionId,
+} from './event-fields.js';
 
 export interface OpenCodeCliOptions {
   /** OpenCode server to attach to (reuses a running `opencode serve`). */
@@ -24,7 +35,7 @@ export interface OpenCodeCliOptions {
 
 export interface RunEventsResult {
   output: string;
-  /** Latest OpenCode session id seen in the JSONL stream (for `--session`). */
+  /** Parent OpenCode session id (first seen; used for `--session` continue). */
   sessionId?: string;
   tokens: TokenUsage;
   cost: number;
@@ -42,60 +53,163 @@ export interface RunEventsResult {
  * All text parts are kept (orchestrators emit incremental STATE blocks). When
  * `continueOnCheckpoint` is set, the runner may `--session` continue until the
  * orchestrator reaches a terminal stop — assertions then see the full transcript.
+ *
+ * Each `step_finish` becomes a `model_call` with tokens/cost and, when the
+ * stream stamps them, `providerID`/`modelID`/`agent`. Nested `task` tools map
+ * child `sessionID`s onto the delegated subagent so later child steps (when
+ * OpenCode includes them) are not lumped into the orchestrator.
  */
 export function parseRunEvents(stdout: string): RunEventsResult {
-  const texts: string[] = [];
-  const parts: unknown[] = [];
-  let input = 0;
-  let output = 0;
-  let cost = 0;
-  let sessionId: string | undefined;
+  const parsed: Array<{
+    event: Record<string, unknown>;
+    part?: Record<string, unknown>;
+    sid?: string;
+  }> = [];
 
   for (const line of stdout.split(/\r?\n/)) {
     const s = line.trim();
     if (!s) continue;
-    let event: {
-      type?: string;
-      sessionID?: string;
-      sessionId?: string;
-      part?: Record<string, unknown>;
-    };
+    let event: Record<string, unknown>;
     try {
-      event = JSON.parse(s) as typeof event;
+      const raw = JSON.parse(s) as unknown;
+      if (!raw || typeof raw !== 'object') continue;
+      event = raw as Record<string, unknown>;
     } catch {
       continue;
     }
-    const sid = event.sessionID ?? event.sessionId;
-      if (typeof sid === 'string') {
-        const t = sid.trim();
-        if (t) sessionId = t;
-      }
+    const part = asRecord(event['part']);
+    parsed.push({ event, part, sid: extractSessionId(event, part) });
+  }
 
-    const part = event.part;
-    if (part && typeof part === 'object') {
-      parts.push(part);
-      if (part['type'] === 'text' && typeof part['text'] === 'string') {
-        texts.push(part['text'] as string);
+  const sessionAgent = new Map<string, string>();
+  const sessionModel = new Map<string, string>();
+  let primarySession: string | undefined;
+  let lastAgent: string | undefined;
+  let lastModel: string | undefined;
+
+  const remember = (sid: string | undefined, agent?: string, model?: string) => {
+    if (agent) {
+      lastAgent = agent;
+      if (sid) sessionAgent.set(sid, agent);
+    }
+    if (model) {
+      lastModel = model;
+      if (sid) sessionModel.set(sid, model);
+    }
+  };
+
+  for (const row of parsed) {
+    if (row.sid && !primarySession) primarySession = row.sid;
+    remember(row.sid, extractAgent(row.event, row.part), extractModel(row.event, row.part));
+
+    const part = row.part;
+    if (!part) continue;
+    if (part['type'] === 'tool' && asStringish(part['tool']) === 'task') {
+      const state = asRecord(part['state']);
+      const input = state?.['input'];
+      const inputStr = typeof input === 'string' ? input : input != null ? safeJson(input) : undefined;
+      const childAgent = inputStr ? extractTaskSubagentNames(inputStr)[0] : undefined;
+      const meta = extractToolMetadata(part);
+      const childSid = metadataSessionId(meta);
+      const childModel = extractMetadataModel(meta);
+      if (childSid) remember(childSid, childAgent, childModel);
+    }
+    if (part['type'] === 'subtask') {
+      const childAgent = extractAgent(row.event, part);
+      remember(row.sid, childAgent, extractModel(row.event, part));
+    }
+  }
+
+  const texts: string[] = [];
+  const trace: TraceEntry[] = [];
+  let input = 0;
+  let output = 0;
+  let cost = 0;
+
+  for (const row of parsed) {
+    const part = row.part;
+    if (part && part['type'] === 'text' && typeof part['text'] === 'string') {
+      texts.push(part['text'] as string);
+    }
+
+    if (part && (part['type'] === 'tool' || part['type'] === 'subtask')) {
+      for (const entry of parseOpenCodeTrace([part])) {
+        const meta = extractToolMetadata(part);
+        const childSid = metadataSessionId(meta) ?? entry.sessionId ?? row.sid;
+        const agent =
+          entry.agent ??
+          extractAgent(row.event, part) ??
+          (childSid ? sessionAgent.get(childSid) : undefined) ??
+          (row.sid ? sessionAgent.get(row.sid) : undefined) ??
+          lastAgent;
+        const model =
+          entry.model ??
+          extractMetadataModel(meta) ??
+          extractModel(row.event, part) ??
+          (childSid ? sessionModel.get(childSid) : undefined) ??
+          (row.sid ? sessionModel.get(row.sid) : undefined) ??
+          lastModel;
+        trace.push({
+          ...entry,
+          agent,
+          model,
+          sessionId: childSid ?? row.sid,
+        });
       }
-      const isFinish = event.type === 'step_finish' || part['type'] === 'step-finish';
-      if (isFinish) {
-        const tk = part['tokens'] as { input?: unknown; output?: unknown } | undefined;
-        if (tk && typeof tk === 'object') {
-          input += Number(tk.input) || 0;
-          output += Number(tk.output) || 0;
-        }
-        cost += Number(part['cost']) || 0;
-      }
+    }
+
+    const isFinish =
+      row.event['type'] === 'step_finish' || part?.['type'] === 'step-finish';
+    if (isFinish && part) {
+      const tk = asRecord(part['tokens']);
+      const stepIn = tk ? Number(tk['input']) || 0 : 0;
+      const stepOut = tk ? Number(tk['output']) || 0 : 0;
+      const stepCost = Number(part['cost']) || 0;
+      input += stepIn;
+      output += stepOut;
+      cost += stepCost;
+      const model =
+        extractModel(row.event, part) ??
+        (row.sid ? sessionModel.get(row.sid) : undefined) ??
+        lastModel ??
+        'opencode';
+      const agent =
+        extractAgent(row.event, part) ??
+        (row.sid ? sessionAgent.get(row.sid) : undefined) ??
+        lastAgent;
+      trace.push({
+        timestamp: Number(row.event['timestamp']) || 0,
+        type: 'model_call',
+        name: model,
+        model,
+        agent,
+        sessionId: row.sid,
+        duration: 0,
+        tokens: { input: stepIn, output: stepOut },
+        cost: stepCost,
+      });
     }
   }
 
   return {
     output: texts.join('\n').trim(),
-    sessionId,
+    sessionId: primarySession,
     tokens: { input, output },
     cost,
-    trace: parseOpenCodeTrace(parts),
+    trace,
   };
+}
+
+function asStringish(v: unknown): string | undefined {
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+}
+
+function safeJson(v: unknown): string | undefined {
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -383,16 +497,13 @@ export class OpenCodeCliRunner implements AgentRunner {
 
         if (!canContinue) {
           const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
-          const trace: TraceEntry[] = [
-            ...soFar.trace,
-            {
-              timestamp: 0,
-              type: 'model_call',
-              name: config.model ?? 'opencode',
-              duration: elapsed,
-              tokens: soFar.tokens,
-            },
-          ];
+          const trace = ensureFallbackModelCall(soFar.trace, {
+            name: config.model ?? 'opencode',
+            duration: elapsed,
+            tokens: soFar.tokens,
+            cost: soFar.cost,
+            agent: config.agent ?? config.parentAgent,
+          });
 
           // Record successful session
           this.recorder?.record({

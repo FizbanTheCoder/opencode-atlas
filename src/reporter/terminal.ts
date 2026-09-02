@@ -1,4 +1,5 @@
-import type { RunResult } from '../types.js';
+import type { RunResult, TestCaseResult } from '../types.js';
+import { aggregateModelUsage } from '../instrument/model-usage.js';
 
 /** Format a single test case line for terminal display. */
 function formatTestCase(tc: {
@@ -15,6 +16,19 @@ function formatTestCase(tc: {
   return `${icon} ${tc.caseId.padEnd(30)} ${dur.padStart(8)} ${tok.padStart(12)} ${cost.padStart(8)}`;
 }
 
+/** Extra lines showing which agent/model spent tokens on this case. */
+function formatModelBreakdown(tc: TestCaseResult): string[] {
+  const rows = aggregateModelUsage(tc.trace);
+  if (rows.length < 2) return [];
+  return rows.map((r, i) => {
+    const branch = i === rows.length - 1 ? '└─' : '├─';
+    const tok = (r.inputTokens + r.outputTokens).toLocaleString() + ' tok';
+    const cost = '$' + r.cost.toFixed(2);
+    const calls = r.calls === 1 ? '1 call' : `${r.calls} calls`;
+    return `    ${branch} ${r.agent.padEnd(16)} ${r.model.padEnd(22)} ${calls.padStart(8)} ${tok.padStart(12)} ${cost.padStart(8)}`;
+  });
+}
+
 /** Format the full run summary for terminal output. */
 export function formatRunSummary(
   run: RunResult,
@@ -25,6 +39,7 @@ export function formatRunSummary(
 
   for (const tc of run.testCases) {
     lines.push(formatTestCase(tc));
+    lines.push(...formatModelBreakdown(tc));
     if (tc.status === 'error' || tc.status === 'timeout') {
       const detail = (tc.output || 'runner error').replace(/\s+/g, ' ').trim();
       lines.push(`    └─ ERROR: ${detail.slice(0, 400)}`);

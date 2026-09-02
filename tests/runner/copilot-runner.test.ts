@@ -17,9 +17,40 @@ describe('parseCopilotEvents', () => {
     expect(r.output).toBe('Hello, world.');
     expect(r.tokens).toEqual({ input: 100, output: 8 });
     expect(r.cost).toBeCloseTo(0.01);
-    expect(r.trace).toHaveLength(1);
+    expect(r.trace.map((t) => t.type)).toEqual(['tool_call', 'model_call']);
     expect(r.trace[0]).toMatchObject({ type: 'tool_call', name: 'bash' });
     expect(r.trace[0]!.input).toContain('ls');
+    expect(r.trace[1]).toMatchObject({
+      type: 'model_call',
+      tokens: { input: 100, output: 8 },
+      cost: 0.01,
+    });
+  });
+
+  it('records a model_call per usage event when the model is named', () => {
+    const stream = [
+      '{"type":"usage","model":"gpt-5","usage":{"input_tokens":10,"output_tokens":2},"cost":0.004}',
+      '{"type":"usage","model":"claude-haiku","usage":{"input_tokens":5,"output_tokens":1},"cost":0.001}',
+    ].join('\n');
+    const r = parseCopilotEvents(stream);
+    expect(r.tokens).toEqual({ input: 15, output: 3 });
+    expect(r.cost).toBeCloseTo(0.005);
+    expect(r.trace).toEqual([
+      expect.objectContaining({
+        type: 'model_call',
+        name: 'gpt-5',
+        model: 'gpt-5',
+        tokens: { input: 10, output: 2 },
+        cost: 0.004,
+      }),
+      expect.objectContaining({
+        type: 'model_call',
+        name: 'claude-haiku',
+        model: 'claude-haiku',
+        tokens: { input: 5, output: 1 },
+        cost: 0.001,
+      }),
+    ]);
   });
 
   it('handles content arrays and prompt/completion token names', () => {

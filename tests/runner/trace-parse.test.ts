@@ -54,7 +54,19 @@ describe('parseOpenCodeTrace', () => {
   it('A3: maps a subtask part to a subagent entry named after the agent', () => {
     const parts = [{ type: 'subtask', agent: 'reviewer', prompt: 'review this' }];
     const trace = parseOpenCodeTrace(parts);
-    expect(trace[0]).toMatchObject({ type: 'subagent', name: 'reviewer', input: 'review this' });
+    expect(trace[0]).toMatchObject({
+      type: 'subagent',
+      name: 'reviewer',
+      agent: 'reviewer',
+      input: 'review this',
+    });
+  });
+
+  it('stamps the delegated subagent on a task tool call', () => {
+    const trace = parseOpenCodeTrace([
+      toolPart('task', { input: { subagent_type: 'explorer', prompt: 'scan' } }),
+    ]);
+    expect(trace[0]).toMatchObject({ type: 'tool_call', name: 'task', agent: 'explorer' });
   });
 
   it('captures an error tool state output from the error field', () => {

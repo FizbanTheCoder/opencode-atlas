@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../../lib/format';
 import { SessionLogsTable } from '../../../components/SessionLogsTable';
+import { ModelUsageTable } from '../../../components/ModelUsageTable';
 
 interface Assertion {
   id: number;
@@ -22,6 +23,10 @@ interface TraceEntry {
   duration?: number;
   // Persisted as a TokenUsage object { input, output }; older traces may use a plain number.
   tokens?: number | { input: number; output: number };
+  cost?: number;
+  model?: string;
+  agent?: string;
+  sessionId?: string;
 }
 
 /** Total token count for a trace entry, handling both object and legacy numeric shapes. */
@@ -308,7 +313,24 @@ export default function RunDetailPage() {
         </div>
       </div>
 
-      {/* Repeats — pass rate vs pass_threshold, per case */}
+      <div style={{ margin: '0 0 2rem' }}>
+        <ModelUsageTable
+          title="Models & cost"
+          traces={run.testCases.map((tc) =>
+            tc.trace.some((t) => t.type === 'model_call')
+              ? tc.trace
+              : [
+                  {
+                    type: 'model_call',
+                    name: run.agent,
+                    agent: run.agent,
+                    tokens: { input: tc.input_tokens, output: tc.output_tokens },
+                    cost: tc.cost,
+                  },
+                ],
+          )}
+        />
+      </div>
       {repeats.length > 0 && (
         <>
           <h2 style={{ marginBottom: '0.25rem' }}>Repeats ({repeats.length})</h2>
@@ -627,6 +649,16 @@ function TestCaseRow({
               </details>
             )}
 
+            <ModelUsageTable
+              title="Models & cost (this case)"
+              traces={tc.trace}
+              fallback={{
+                agent: tc.trace.find((t) => t.agent)?.agent,
+                tokens: { input: tc.input_tokens, output: tc.output_tokens },
+                cost: tc.cost,
+              }}
+            />
+
             {/* Trace */}
             {tc.trace.length > 0 && (
               <div style={{ marginTop: '0.75rem' }}>
@@ -648,12 +680,22 @@ function TestCaseRow({
                       }}
                     >
                       <span style={{ color: '#38bdf8', fontFamily: 'monospace', minWidth: '5rem' }}>{t.type}</span>
-                      <span style={{ color: '#e2e8f0', flex: 1 }}>{t.name}</span>
+                      <span style={{ color: '#e2e8f0' }}>{t.name}</span>
+                      {t.agent && t.agent !== t.name && (
+                        <span style={{ color: '#a78bfa', fontFamily: 'monospace' }}>{t.agent}</span>
+                      )}
+                      {t.model && t.model !== t.name && (
+                        <span style={{ color: '#7dd3fc', fontFamily: 'monospace' }}>{t.model}</span>
+                      )}
+                      <span style={{ flex: 1 }} />
                       {t.duration != null && (
                         <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{formatDurationMs(t.duration)}</span>
                       )}
                       {traceTokenCount(t.tokens) != null && (
                         <span style={{ color: '#94a3b8', fontFamily: 'monospace' }}>{traceTokenCount(t.tokens)!.toLocaleString()} tok</span>
+                      )}
+                      {t.cost != null && t.cost > 0 && (
+                        <span style={{ color: '#fbbf24', fontFamily: 'monospace' }}>${t.cost.toFixed(4)}</span>
                       )}
                     </div>
                   ))}

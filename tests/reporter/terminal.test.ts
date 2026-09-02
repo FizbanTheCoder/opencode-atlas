@@ -73,6 +73,33 @@ describe('formatRunSummary', () => {
     expect(output).toContain('spawn opencode ENOENT');
   });
 
+  it('prints a per-agent model cost breakdown when a case used multiple models', () => {
+    const run = makeRun({
+      testCases: [{
+        id: '1', caseId: 'tc-orch', status: 'pass', output: 'ok',
+        duration: 4000, tokens: { input: 1300, output: 130 }, cost: 0.17,
+        assertions: [],
+        trace: [
+          {
+            timestamp: 0, type: 'model_call', name: 'opencode/gpt-5.5',
+            model: 'opencode/gpt-5.5', agent: 'test-wizard', duration: 1,
+            tokens: { input: 1000, output: 80 }, cost: 0.16,
+          },
+          {
+            timestamp: 1, type: 'model_call', name: 'opencode/haiku',
+            model: 'opencode/haiku', agent: 'explorer', duration: 1,
+            tokens: { input: 300, output: 50 }, cost: 0.01,
+          },
+        ],
+      }],
+    });
+    const output = formatRunSummary(run);
+    expect(output).toContain('test-wizard');
+    expect(output).toContain('opencode/gpt-5.5');
+    expect(output).toContain('explorer');
+    expect(output).toContain('opencode/haiku');
+  });
+
   it('shows delta vs previous run', () => {
     const current = makeRun({ totalTokens: { input: 1500, output: 700 } });
     const previous = makeRun({ totalTokens: { input: 1000, output: 500 } });

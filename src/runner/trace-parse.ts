@@ -1,4 +1,5 @@
 import type { TraceEntry } from '../types.js';
+import { extractTaskSubagentNames } from '../instrument/invocation-tracker.js';
 
 /** Minimal shape of the OpenCode message parts we care about. */
 interface OpenCodePart {
@@ -74,19 +75,26 @@ export function parseOpenCodeTrace(parts: unknown): TraceEntry[] {
     if (part.type === 'tool' && typeof part.tool === 'string') {
       const state = part.state ?? {};
       const output = state.status === 'error' ? state.error : state.output;
+      const input = toolInput(state);
+      const agent =
+        /^task$/i.test(part.tool) && input
+          ? extractTaskSubagentNames(input)[0]
+          : undefined;
       entries.push({
         timestamp: state.time?.start ?? 0,
         type: toolEntryType(part.tool),
         name: part.tool,
-        input: toolInput(state),
+        input,
         output: typeof output === 'string' ? output : undefined,
         duration: durationMs(state.time),
+        agent,
       });
     } else if (part.type === 'subtask' && typeof part.agent === 'string') {
       entries.push({
         timestamp: 0,
         type: 'subagent',
         name: part.agent,
+        agent: part.agent,
         input: typeof part.prompt === 'string' ? part.prompt : undefined,
         duration: 0,
       });

@@ -17,8 +17,13 @@ describe('parseRunEvents', () => {
     expect(r.output).toBe('DONE');
     expect(r.tokens).toEqual({ input: 120, output: 8 });
     expect(r.cost).toBeCloseTo(0.02);
-    expect(r.trace).toHaveLength(1);
+    expect(r.trace.map((t) => t.type)).toEqual(['tool_call', 'model_call']);
     expect(r.trace[0]).toMatchObject({ type: 'tool_call', name: 'bash', duration: 150 });
+    expect(r.trace[1]).toMatchObject({
+      type: 'model_call',
+      tokens: { input: 120, output: 8 },
+      cost: 0.02,
+    });
   });
 
   it('sums tokens/cost across multiple step_finish events', () => {
@@ -30,6 +35,108 @@ describe('parseRunEvents', () => {
     const r = parseRunEvents(two);
     expect(r.tokens).toEqual({ input: 15, output: 3 });
     expect(r.cost).toBeCloseTo(0.03);
+    expect(r.trace.filter((t) => t.type === 'model_call')).toHaveLength(2);
+  });
+
+  it('attributes each step_finish to its model and agent', () => {
+    const stream = [
+      JSON.stringify({
+        type: 'step_finish',
+        sessionID: 'ses_parent',
+        providerID: 'opencode',
+        modelID: 'gpt-5.5',
+        agent: 'test-wizard',
+        part: { type: 'step-finish', tokens: { input: 80, output: 12 }, cost: 0.09 },
+      }),
+      JSON.stringify({
+        type: 'step_finish',
+        sessionID: 'ses_child',
+        providerID: 'anthropic',
+        modelID: 'claude-haiku-4',
+        agent: 'explorer',
+        part: { type: 'step-finish', tokens: { input: 30, output: 6 }, cost: 0.01 },
+      }),
+    ].join('\n');
+    const r = parseRunEvents(stream);
+    expect(r.tokens).toEqual({ input: 110, output: 18 });
+    expect(r.cost).toBeCloseTo(0.1);
+    expect(r.sessionId).toBe('ses_parent');
+    const calls = r.trace.filter((t) => t.type === 'model_call');
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({
+      name: 'opencode/gpt-5.5',
+      model: 'opencode/gpt-5.5',
+      agent: 'test-wizard',
+      sessionId: 'ses_parent',
+      tokens: { input: 80, output: 12 },
+      cost: 0.09,
+    });
+    expect(calls[1]).toMatchObject({
+      name: 'anthropic/claude-haiku-4',
+      model: 'anthropic/claude-haiku-4',
+      agent: 'explorer',
+      sessionId: 'ses_child',
+      tokens: { input: 30, output: 6 },
+      cost: 0.01,
+    });
+  });
+
+  it('maps a task tool child session to the subagent for later step_finish events', () => {
+    const stream = [
+      JSON.stringify({
+        type: 'tool_use',
+        sessionID: 'ses_parent',
+        agent: 'test-wizard',
+        part: {
+          type: 'tool',
+          tool: 'task',
+          state: {
+            status: 'completed',
+            input: { subagent_type: 'explorer', prompt: 'look around' },
+            output: 'ok',
+            metadata: {
+              sessionId: 'ses_child',
+              model: { providerID: 'opencode', modelID: 'haiku' },
+            },
+            time: { start: 0, end: 40 },
+          },
+        },
+      }),
+      JSON.stringify({
+        type: 'step_finish',
+        sessionID: 'ses_child',
+        part: { type: 'step-finish', tokens: { input: 40, output: 9 }, cost: 0.004 },
+      }),
+      JSON.stringify({
+        type: 'step_finish',
+        sessionID: 'ses_parent',
+        providerID: 'opencode',
+        modelID: 'gpt-5.5',
+        part: { type: 'step-finish', tokens: { input: 70, output: 5 }, cost: 0.08 },
+      }),
+    ].join('\n');
+    const r = parseRunEvents(stream);
+    expect(r.sessionId).toBe('ses_parent');
+    const task = r.trace.find((t) => t.name === 'task');
+    expect(task).toMatchObject({
+      type: 'tool_call',
+      agent: 'explorer',
+      model: 'opencode/haiku',
+      sessionId: 'ses_child',
+    });
+    const child = r.trace.find((t) => t.type === 'model_call' && t.sessionId === 'ses_child');
+    expect(child).toMatchObject({
+      agent: 'explorer',
+      model: 'opencode/haiku',
+      tokens: { input: 40, output: 9 },
+      cost: 0.004,
+    });
+    const parent = r.trace.find((t) => t.type === 'model_call' && t.sessionId === 'ses_parent');
+    expect(parent).toMatchObject({
+      agent: 'test-wizard',
+      model: 'opencode/gpt-5.5',
+      cost: 0.08,
+    });
   });
 
   it('is defensive against blank / non-JSON lines', () => {

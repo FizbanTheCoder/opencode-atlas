@@ -130,8 +130,11 @@ export class OpenCodeRunner implements AgentRunner {
         timestamp: 0,
         type: 'model_call',
         name: `${msgData.info?.providerID ?? 'unknown'}/${msgData.info?.modelID ?? 'unknown'}`,
+        model: `${msgData.info?.providerID ?? 'unknown'}/${msgData.info?.modelID ?? 'unknown'}`,
+        agent: config.agent,
         duration: elapsed,
         tokens,
+        cost,
       });
 
       if (this.traceListener) {

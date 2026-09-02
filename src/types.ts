@@ -19,6 +19,14 @@ export interface TraceEntry {
   output?: string;
   duration: number;
   tokens?: TokenUsage;
+  /** USD cost for this step when the runner reported it (model_call). */
+  cost?: number;
+  /** Provider/model id when known (`opencode/gpt-5.5`). */
+  model?: string;
+  /** Agent or subagent that produced this entry (orchestrator vs nested task). */
+  agent?: string;
+  /** OpenCode/Copilot session id when the event stream includes one. */
+  sessionId?: string;
 }
 
 /** Result of a single assertion evaluation. */

@@ -20,6 +20,19 @@ describe('parseCopilotEvents', () => {
     expect(parsed.tokens).toEqual({ input: 12, output: 4 });
     expect(parsed.cost).toBeCloseTo(0.001);
     expect(parsed.trace.some((t) => t.name === 'read_file')).toBe(true);
+    expect(parsed.trace.some((t) => t.type === 'model_call' && t.cost === 0.001)).toBe(true);
+  });
+
+  it('emits a model_call for each usage line with a model id', () => {
+    const stdout = [
+      JSON.stringify({ type: 'usage', model: 'gpt-5', usage: { input: 8, output: 2, cost: 0.002 } }),
+      JSON.stringify({ type: 'usage', model: 'gpt-4.1', usage: { input: 3, output: 1, cost: 0.001 } }),
+    ].join('\n');
+    const parsed = parseCopilotEvents(stdout);
+    const calls = parsed.trace.filter((t) => t.type === 'model_call');
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ name: 'gpt-5', model: 'gpt-5', cost: 0.002 });
+    expect(calls[1]).toMatchObject({ name: 'gpt-4.1', model: 'gpt-4.1', cost: 0.001 });
   });
 
   it('falls back to plain text lines when JSON is absent', () => {

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
+import { ensureFallbackModelCall } from '../instrument/model-usage.js';
 
 export interface CopilotOptions {
   /** Executable name/path (defaults to `copilot`; injectable for tests). */
@@ -97,10 +98,30 @@ export function parseCopilotEvents(stdout: string): CopilotEventsResult {
     // Token / cost usage.
     const usage = (event['usage'] ?? event['tokens']) as Record<string, unknown> | undefined;
     if (usage && typeof usage === 'object') {
-      input += Number(usage['input'] ?? usage['input_tokens'] ?? usage['prompt_tokens']) || 0;
-      output += Number(usage['output'] ?? usage['output_tokens'] ?? usage['completion_tokens']) || 0;
+      const stepIn = Number(usage['input'] ?? usage['input_tokens'] ?? usage['prompt_tokens']) || 0;
+      const stepOut = Number(usage['output'] ?? usage['output_tokens'] ?? usage['completion_tokens']) || 0;
+      const stepCost = Number(event['cost'] ?? usage['cost'] ?? usage['total_cost']) || 0;
+      input += stepIn;
+      output += stepOut;
+      cost += stepCost;
+      const model =
+        asString(event['model']) ??
+        asString(usage['model']) ??
+        asString(event['modelID']) ??
+        asString(event['modelId']) ??
+        'copilot';
+      trace.push({
+        timestamp: 0,
+        type: 'model_call',
+        name: model,
+        model,
+        duration: 0,
+        tokens: { input: stepIn, output: stepOut },
+        cost: stepCost,
+      });
+    } else {
+      cost += Number(event['cost']) || 0;
     }
-    cost += Number(event['cost']) || 0;
 
     // Assistant text.
     if (isAssistantText(event)) {
@@ -170,10 +191,13 @@ export class CopilotRunner implements AgentRunner {
     }
 
     const parsed = parseCopilotEvents(result.stdout);
-    const trace: TraceEntry[] = [
-      ...parsed.trace,
-      { timestamp: 0, type: 'model_call', name: config.model ?? 'copilot', duration: elapsed, tokens: parsed.tokens },
-    ];
+    const trace = ensureFallbackModelCall(parsed.trace, {
+      name: config.model ?? 'copilot',
+      duration: elapsed,
+      tokens: parsed.tokens,
+      cost: parsed.cost,
+      agent: config.agent,
+    });
 
     return { output: parsed.output, tokens: parsed.tokens, cost: parsed.cost, duration: elapsed, trace };
   }
