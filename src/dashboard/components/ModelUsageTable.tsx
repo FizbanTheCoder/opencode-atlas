@@ -21,7 +21,7 @@ const td: React.CSSProperties = {
 };
 
 function pct(share: number): string {
-  return `${Math.round(share * 100)}%`;
+  return `${(share * 100).toFixed(1)}%`;
 }
 
 function ShareBar({ share }: { share: number }) {
