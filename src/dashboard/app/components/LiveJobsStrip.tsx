@@ -27,7 +27,7 @@ export default function LiveJobsStrip() {
       }
     };
     void tick();
-    const id = setInterval(() => void tick(), 1500);
+    const id = setInterval(() => void tick(), 1000);
     return () => {
       alive = false;
       clearInterval(id);

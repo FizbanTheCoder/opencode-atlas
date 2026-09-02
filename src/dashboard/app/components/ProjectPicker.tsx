@@ -45,6 +45,14 @@ export default function ProjectPicker({ value, onChange }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (!value && projects.length === 1) {
+      const only = projects[0]!;
+      setCurrentProject(only.path, only.name);
+      onChange(only.path);
+    }
+  }, [value, projects, onChange]);
+
   const select = (path: string | null) => {
     const name = path ? projects.find((p) => p.path === path)?.name ?? '' : '';
     setCurrentProject(path ?? '', name);
