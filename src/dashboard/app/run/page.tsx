@@ -1,20 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, useLayoutEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ProjectPicker from '../components/ProjectPicker';
 import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
-
-interface Job {
-  id: string;
-  status: 'running' | 'done' | 'error';
-  log: string;
-  exitCode: number | null;
-  runIds: string[];
-  projectPath: string;
-  evalsDir: string;
-  error?: string;
-}
+import { JobMonitor, cancelEvalJob } from '../../components/JobMonitor';
+import type { EvalJob } from '../../lib/job-types';
 
 const inputStyle: React.CSSProperties = {
   backgroundColor: '#0f172a',
@@ -25,12 +16,6 @@ const inputStyle: React.CSSProperties = {
   fontSize: '0.9rem',
 };
 
-function statusColor(status: string): string {
-  if (status === 'done') return '#22c55e';
-  if (status === 'error') return '#ef4444';
-  return '#f59e0b';
-}
-
 export default function RunPage() {
   const router = useRouter();
   const [projectPath, setProjectPath] = useState<string | null>(null);
@@ -40,18 +25,11 @@ export default function RunPage() {
   const [specName, setSpecName] = useState('');
   const [caseId, setCaseId] = useState('');
   const [specs, setSpecs] = useState<string[]>([]);
-  const [job, setJob] = useState<Job | null>(null);
+  const [job, setJob] = useState<EvalJob | null>(null);
   const [starting, setStarting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const logEndRef = useRef<HTMLDivElement>(null);
-
-  // Auto-scroll to bottom when log updates
-  useLayoutEffect(() => {
-    if (job?.status === 'running' && logEndRef.current) {
-      logEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [job?.log, job?.status]);
 
   useEffect(() => {
     const cur = getCurrentProject();
@@ -59,7 +37,6 @@ export default function RunPage() {
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, []);
 
-  // Load the project's spec files so a single spec can be selected.
   useEffect(() => {
     if (!projectPath) { setSpecs([]); setSpecName(''); return; }
     void (async () => {
@@ -110,7 +87,7 @@ export default function RunPage() {
     const tick = async () => {
       try {
         const res = await fetch(`/api/run?jobId=${encodeURIComponent(jobId)}`);
-        const data = (await res.json()) as Job;
+        const data = (await res.json()) as EvalJob;
         if (!res.ok) throw new Error((data as unknown as { error?: string }).error ?? `HTTP ${res.status}`);
         setJob(data);
         if (data.status !== 'running' && pollRef.current) {
@@ -126,6 +103,19 @@ export default function RunPage() {
     pollRef.current = setInterval(() => void tick(), 1500);
   };
 
+  const onCancel = async (jobId: string) => {
+    setCancelling(true);
+    setError(null);
+    try {
+      const updated = await cancelEvalJob(jobId);
+      setJob(updated);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const busy = starting || job?.status === 'running';
 
   return (
@@ -133,6 +123,7 @@ export default function RunPage() {
       <h1 style={{ marginTop: 0 }}>Run Evals</h1>
       <p style={{ color: '#94a3b8', marginTop: 0 }}>
         Pick a project location (its <code>.opencode</code> agents are tested), then run its eval specs.
+        Live progress, percent complete, and cancel are shown here and in the Live runs bar on every page.
         Requires the OpenCode server to be running.
       </p>
 
@@ -193,35 +184,21 @@ export default function RunPage() {
       )}
 
       {job && (
-        <div style={{ backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.25rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-            <span style={{
-              display: 'inline-block', padding: '0.15rem 0.6rem', borderRadius: '9999px',
-              fontSize: '0.8rem', fontWeight: 700, textTransform: 'uppercase',
-              backgroundColor: statusColor(job.status) + '20', color: statusColor(job.status),
-            }}>
-              {job.status}
-            </span>
-            {job.exitCode !== null && (
-              <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>exit code {job.exitCode}</span>
-            )}
-            {job.runIds.length > 0 && (
-              <button
-                onClick={() => router.push('/runs')}
-                style={{ marginLeft: 'auto', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.375rem', padding: '0.4rem 0.9rem', cursor: 'pointer' }}
-              >
-                View {job.runIds.length} new run{job.runIds.length === 1 ? '' : 's'} →
-              </button>
-            )}
-          </div>
-          <pre style={{
-            backgroundColor: '#0f172a', borderRadius: '0.375rem', padding: '1rem',
-            color: '#cbd5e1', fontSize: '0.8rem', lineHeight: 1.5,
-            maxHeight: '400px', overflow: 'auto', whiteSpace: 'pre-wrap', margin: 0,
-          }}>
-            {job.log || 'Waiting for output…'}
-            <div ref={logEndRef} />
-          </pre>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <JobMonitor
+            job={job}
+            onCancel={(id) => void onCancel(id)}
+            cancelling={cancelling}
+            showLog
+          />
+          {job.runIds.length > 0 && (
+            <button
+              onClick={() => router.push('/runs')}
+              style={{ alignSelf: 'flex-start', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.375rem', padding: '0.4rem 0.9rem', cursor: 'pointer' }}
+            >
+              View {job.runIds.length} new run{job.runIds.length === 1 ? '' : 's'} →
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import ProjectScope from './components/ProjectScope';
 import BranchScope from './components/BranchScope';
+import LiveJobsStrip from './components/LiveJobsStrip';
 
 export const metadata: Metadata = {
   title: 'agent-eval Dashboard',
@@ -44,6 +45,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <BranchScope />
           </div>
         </nav>
+        <LiveJobsStrip />
         <main style={{ padding: '2rem' }}>{children}</main>
       </body>
     </html>

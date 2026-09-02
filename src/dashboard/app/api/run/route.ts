@@ -1,32 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { getCliPath, getRepoRoot, getDbPath } from '../../../lib/agent-eval-paths';
+import { startEvalJob, getJob, listJobs, cancelJob } from '../../../lib/run-jobs';
 
 export const dynamic = 'force-dynamic';
-
-type JobStatus = 'running' | 'done' | 'error';
-
-interface Job {
-  id: string;
-  status: JobStatus;
-  log: string;
-  exitCode: number | null;
-  startedAt: string;
-  finishedAt: string | null;
-  projectPath: string;
-  evalsDir: string;
-  runIds: string[];
-  error?: string;
-}
-
-// Module-level job registry. Persists for the lifetime of the dashboard
-// server process, which is sufficient for a local single-user dashboard.
-const jobs = new Map<string, Job>();
 
 function existingRunIds(): Set<string> {
   try {
@@ -84,53 +64,44 @@ export async function POST(request: NextRequest) {
   if (body.case?.trim()) args.push('--case', body.case.trim());
 
   const before = existingRunIds();
-  const id = randomUUID();
-  const job: Job = {
-    id,
-    status: 'running',
-    log: '',
-    exitCode: null,
-    startedAt: new Date().toISOString(),
-    finishedAt: null,
+  const job = startEvalJob({
     projectPath,
     evalsDir,
-    runIds: [],
-  };
-  jobs.set(id, job);
-
-  const child = spawn(process.execPath, args, {
-    cwd: getRepoRoot(),
+    args,
+    repoRoot: getRepoRoot(),
     env: { ...process.env, AGENT_EVAL_DB: getDbPath() },
+    resolveNewRunIds: () => {
+      const after = existingRunIds();
+      return [...after].filter((rid) => !before.has(rid));
+    },
   });
 
-  child.stdout.on('data', (d: Buffer) => { job.log += d.toString(); });
-  child.stderr.on('data', (d: Buffer) => { job.log += d.toString(); });
-  child.on('error', (err) => {
-    job.status = 'error';
-    job.error = err.message;
-    job.finishedAt = new Date().toISOString();
-  });
-  child.on('close', (code) => {
-    job.exitCode = code;
-    job.finishedAt = new Date().toISOString();
-    const after = existingRunIds();
-    job.runIds = [...after].filter((rid) => !before.has(rid));
-    if (job.status !== 'error') {
-      job.status = code === 0 ? 'done' : 'error';
-    }
-  });
-
-  return NextResponse.json({ jobId: id, status: job.status }, { status: 202 });
+  return NextResponse.json({ jobId: job.id, status: job.status, progress: job.progress }, { status: 202 });
 }
 
 export function GET(request: NextRequest) {
   const jobId = request.nextUrl.searchParams.get('jobId');
   if (!jobId) {
-    return NextResponse.json({ error: 'jobId is required' }, { status: 400 });
+    return NextResponse.json({ jobs: listJobs() });
   }
-  const job = jobs.get(jobId);
+  const job = getJob(jobId);
   if (!job) {
     return NextResponse.json({ error: 'Job not found' }, { status: 404 });
   }
   return NextResponse.json(job);
+}
+
+export function DELETE(request: NextRequest) {
+  const jobId = request.nextUrl.searchParams.get('jobId');
+  if (!jobId) {
+    return NextResponse.json({ error: 'jobId is required' }, { status: 400 });
+  }
+  try {
+    const job = cancelJob(jobId);
+    return NextResponse.json(job);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const status = /not found/i.test(message) ? 404 : 400;
+    return NextResponse.json({ error: message }, { status });
+  }
 }

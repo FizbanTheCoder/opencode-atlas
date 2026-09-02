@@ -56,4 +56,22 @@ describe('mapWithConcurrency', () => {
   it('handles an empty list', async () => {
     expect(await mapWithConcurrency([], 4, async () => 1)).toEqual([]);
   });
+
+  it('stops scheduling new items when the abort signal fires', async () => {
+    const ac = new AbortController();
+    const started: number[] = [];
+    const pending = mapWithConcurrency(
+      [0, 1, 2, 3, 4],
+      1,
+      async (i) => {
+        started.push(i);
+        if (i === 1) ac.abort();
+        await delay(10);
+        return i;
+      },
+      ac.signal,
+    );
+    await expect(pending).rejects.toThrow(/cancelled/i);
+    expect(started).toEqual([0, 1]);
+  });
 });

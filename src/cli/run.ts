@@ -27,7 +27,8 @@ import { initDatabase } from '../storage/database.js';
 import { insertRun } from '../storage/runs.js';
 import { printRunResult } from '../reporter/terminal.js';
 import { generateJunit } from '../reporter/junit.js';
-import { mapWithConcurrency } from './parallel.js';
+import { mapWithConcurrency, RunCancelledError } from './parallel.js';
+import { emitProgress, type ProgressEvent } from '../eval/progress.js';
 import { checkBudgets, resolveTokenBudget, type Budgets } from '../instrument/budgets.js';
 import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
 import { filterSpecsForProject } from '../eval/spec-filter.js';
@@ -264,9 +265,16 @@ interface BackendRunContext {
   defaultModel?: string;
   db: BetterSqlite3.Database;
   git: Awaited<ReturnType<typeof getGitInfo>>;
+  onProgress?: (event: ProgressEvent) => void;
+  signal?: AbortSignal;
 }
 
-async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult[]> {
+function reportProgress(ctx: BackendRunContext, event: ProgressEvent): void {
+  if (ctx.onProgress) ctx.onProgress(event);
+  else emitProgress(event);
+}
+
+export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult[]> {
   const {
     specs,
     runner,
@@ -288,11 +296,22 @@ async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult
 
   const specProjectCwd = specs.map((s) => resolveProjectDir(projectDirOverride, s.runner?.cwd));
   const executions = expandExecutions(specs, repeats);
+  const total = executions.length;
+  reportProgress(ctx, {
+    type: 'plan',
+    total,
+    specs: specs.map((s) => ({
+      name: s.agent ?? s.skill ?? 'unknown',
+      cases: s.test_cases.reduce((n, tc) => n + repeatCountFor(s, tc, repeats), 0),
+    })),
+  });
 
+  let completed = 0;
   let setupError: string | null = null;
-  const flat = await mapWithConcurrency(executions, parallel, async (ex) => {
+  const flat = await mapWithConcurrency(executions, parallel, async (ex, index) => {
     const spec = specs[ex.specIndex]!;
     const tc = spec.test_cases[ex.tcIndex]!;
+    const specName = spec.agent ?? spec.skill ?? 'unknown';
     const projectCwd = specProjectCwd[ex.specIndex];
     let dir: string | undefined = projectCwd;
     let cleanup: () => void = () => {};
@@ -308,12 +327,34 @@ async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult
       tokens: resolveTokenBudget(budgetTokens, spec.metrics?.token_budget, ciBudgetTokens),
       timeSec: spec.metrics?.time_budget,
     };
+    reportProgress(ctx, {
+      type: 'case-start',
+      index,
+      total,
+      spec: specName,
+      caseId: tc.id,
+      repeat: ex.repeatIndex,
+    });
     try {
-      return await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge, budgets, ctx.defaultModel);
+      const result = await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge, budgets, ctx.defaultModel);
+      completed += 1;
+      reportProgress(ctx, {
+        type: 'case-done',
+        index,
+        total,
+        spec: specName,
+        caseId: tc.id,
+        repeat: ex.repeatIndex,
+        status: result.status,
+        durationMs: result.duration,
+        completed,
+      });
+      return result;
     } finally {
       cleanup();
     }
-  }).catch((err: unknown) => {
+  }, ctx.signal).catch((err: unknown) => {
+    if (err instanceof RunCancelledError) throw err;
     setupError = err instanceof Error ? err.message : String(err);
     return [] as TestCaseResult[];
   });
@@ -384,6 +425,15 @@ async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult
     } catch (storageErr) {
       console.error(`  ⚠ Storage error: ${storageErr instanceof Error ? storageErr.message : String(storageErr)}`);
     }
+
+    reportProgress(ctx, {
+      type: 'run-done',
+      spec: runResult.evalSpec,
+      runId: runResult.runId,
+      status: runResult.status,
+      completed,
+      total,
+    });
 
     allResults.push(runResult);
 
@@ -531,6 +581,10 @@ export const runCommand = new Command('run')
     const git = await getGitInfo(runProjectPath ?? process.cwd());
     const db = initDatabase(process.env['AGENT_EVAL_DB'] ?? config.storage);
     const recorder = new SessionLogRecorder(db);
+    const abort = new AbortController();
+    const onAbort = () => abort.abort();
+    process.once('SIGINT', onAbort);
+    process.once('SIGTERM', onAbort);
 
     const allResults: RunResult[] = [];
     const backendList: Array<EvalBackend | 'cli'> =
@@ -569,15 +623,26 @@ export const runCommand = new Command('run')
           defaultModel: config.runner.model,
           db,
           git,
+          signal: abort.signal,
         });
         allResults.push(...results);
       } catch (err) {
-        console.error(err instanceof Error ? err.message : String(err));
-        process.exitCode = 1;
+        process.removeListener('SIGINT', onAbort);
+        process.removeListener('SIGTERM', onAbort);
+        if (err instanceof RunCancelledError) {
+          console.error('Run cancelled.');
+          process.exitCode = 130;
+        } else {
+          console.error(err instanceof Error ? err.message : String(err));
+          process.exitCode = 1;
+        }
         db.close();
         return;
       }
     }
+
+    process.removeListener('SIGINT', onAbort);
+    process.removeListener('SIGTERM', onAbort);
 
     if (!anyBackendRan) {
       console.error('No eval specs matched the selected runner backend(s).');
