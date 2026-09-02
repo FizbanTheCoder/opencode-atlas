@@ -5,7 +5,7 @@ import {
   emptyProgress,
   parseProgressLine,
   type ProgressSnapshot,
-} from '../../eval/progress.js';
+} from './progress';
 
 export type JobStatus = 'running' | 'done' | 'error' | 'cancelled';
 
