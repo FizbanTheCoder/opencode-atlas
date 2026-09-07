@@ -161,7 +161,7 @@ The product page https://github.com/settings/copilot/features enables Copilot **
 
 Override the binary with `AGENT_EVAL_COPILOT_BIN` (Windows prefers the npm `copilot.cmd` shim).
 
-**Limitations:** Copilot does not load OpenCode `.opencode/agents` natively; agent-eval inlines the agent/skill markdown into the prompt. Token/cost metrics are best-effort from Copilot JSONL (often `0` if the CLI does not emit usage). LLM-backed assertions (`llm-judge`, `guideline-check`, `agents-md-check`) still require the OpenCode judge and are only wired for `--runner opencode`. Live CLI smoke is opt-in: `AGENT_EVAL_LIVE_COPILOT=1 npm test -- tests/runner/copilot-live.smoke.test.ts` (skipped unless the binary resolves and auth looks available).
+**Limitations:** Copilot does not load OpenCode `.opencode/agents` natively; agent-eval inlines the agent/skill markdown into the prompt. Token/cost metrics are best-effort from Copilot JSONL (often `0` if the CLI does not emit usage). LLM-backed assertions (`llm-judge`, `guideline-check`, `agents-md-check`) still need an OpenCode judge: set `runner.server` (a running `opencode serve`) and they are wired for both `--runner opencode` and `--runner copilot`. Live CLI smoke is opt-in: `AGENT_EVAL_LIVE_COPILOT=1 npm test -- tests/runner/copilot-live.smoke.test.ts` (skipped unless the binary resolves and auth looks available).
 
 For Weles (git repo → prefer `worktree`; use `copy` only for non-git subdirs):
 
@@ -189,10 +189,10 @@ Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <p
 |------|-------------|------------|
 | `contains` | Output contains a substring | `value` |
 | `not_contains` | Output does not contain a substring | `value` |
-| `regex` | Output matches a regular expression | `pattern` |
+| `regex` | Output matches a regular expression (inline `(?i)` only) | `pattern` |
 | `schema` | Output conforms to a JSON schema | `schema` |
 | `llm-judge` | LLM evaluates output against a rubric (real, via the OpenCode judge) | `rubric`, `model` |
-| `trajectory` | Validates the sequence of tool calls | `expect_tools` |
+| `trajectory` | Ordered subsequence of tool names in the trace | `expect_tools` |
 | `guideline-check` | Checks adherence to project guidelines | `source`, `sections` |
 | `agents-md-check` | Validates AGENTS.md compliance | `file`, `sections` |
 | `invocation` | Verifies skill/subagent invocations | `expect_skills`, `forbid_skills`, `expect_subagents`, `forbid_subagents` |
@@ -207,6 +207,8 @@ The results dashboard is a Next.js application for browsing eval runs, comparing
 ```bash
 agent-eval dashboard --port 3000
 ```
+
+The dashboard binds `127.0.0.1` (not `0.0.0.0`). The default port is `config.dashboard.port` (3000). The SQLite path is `AGENT_EVAL_DB` if set, otherwise `config.storage`, otherwise `./agent-eval.db`.
 
 From the dashboard you can also **manage project locations**, **author eval specs**, and **run evals directly from the UI**:
 
@@ -254,7 +256,7 @@ Token and time budgets are enforced: a test case that exceeds its budget fails w
 
 Every test-case execution automatically captures a full session log — the exact command, arguments, working directory, stdout, stderr, JSONL event stream (OpenCode / Copilot), exit code, and timing. Logs are stored in the SQLite database alongside the run results.
 
-- **Automatic** — all runners (OpenCode, Copilot, CLI) record sessions on both success and failure paths.
+- **Automatic** — all runners (OpenCode, Copilot, CLI) record exactly one session log per invocation, including timeouts and spawn failures.
 - **Graceful** — recording errors are logged as warnings and never cause a test to fail.
 - **Truncated** — stdout and stderr are capped at 1 MB with UTF-8-safe truncation, keeping the database manageable.
 - **Browsable** — open a run's detail page in the dashboard to expand stdout/stderr/events inline, or download the full log as JSON. Each log is keyed by the test-case **UUID** (`test_cases.id`), not the YAML `id` (that value is stored as `case_id`).
@@ -267,9 +269,10 @@ Run evals in CI with non-zero exit codes on failure and JUnit output:
 agent-eval run --ci --junit results.xml --threshold 90
 ```
 
-- `--ci` enables non-zero exit on any failure.
-- `--junit <path>` writes a JUnit XML report for CI consumption.
-- `--threshold <pct>` sets the pass-rate threshold (0-100).
+- `--ci` enables non-zero exit on any failure. When `--threshold` is omitted, `--ci` uses `config.ci.threshold` (percent 0–100).
+- `--junit <path>` writes a JUnit XML report for CI consumption. Runner `error`/`timeout` cases are emitted as `<error>`, not as green skips.
+- `--threshold <pct>` sets the pass-rate threshold (0-100). `0` is a valid "always pass" bar. Spec timeout falls back to `config.runner.timeout`.
+- `runner.exec: server` cannot be combined with `--parallel > 1` (`process.chdir` is global).
 
 ## License
 

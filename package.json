@@ -24,18 +24,15 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@opencode-ai/sdk": "latest",
+    "@opencode-ai/sdk": "1.18.19",
     "better-sqlite3": "^11.0.0",
     "commander": "^13.0.0",
-    "express": "^5.0.0",
-    "junit-report-builder": "^5.0.0",
     "simple-git": "^3.27.0",
     "yaml": "^2.8.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",
-    "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"

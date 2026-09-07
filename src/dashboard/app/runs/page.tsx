@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../lib/format';
@@ -89,6 +89,14 @@ function PassRateCell({ run }: { run: Run }) {
 }
 
 export default function RunsPage() {
+  return (
+    <Suspense fallback={<p style={{ color: '#94a3b8' }}>Loading runs…</p>}>
+      <RunsPageInner />
+    </Suspense>
+  );
+}
+
+function RunsPageInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const agentFilter = searchParams.get('agent') ?? '';
