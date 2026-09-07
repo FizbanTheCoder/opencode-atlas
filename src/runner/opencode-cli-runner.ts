@@ -1,4 +1,3 @@
-import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -14,6 +13,7 @@ import {
 import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 import { extractTaskSubagentNames } from '../instrument/invocation-tracker.js';
 import { ensureFallbackModelCall } from '../instrument/model-usage.js';
+import { runTimedProcess, TimedProcessError } from './process.js';
 import {
   asRecord,
   extractAgent,
@@ -310,46 +310,6 @@ function extractJsonErrorMessage(text: string): string | undefined {
   return undefined;
 }
 
-interface SpawnResult {
-  stdout: string;
-  stderr: string;
-  code: number | null;
-}
-
-function spawnOpenCode(exe: string, args: string[]): ChildProcess {
-  const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
-  if (/\.(mjs|cjs|js)$/i.test(exe)) {
-    return spawn(process.execPath, [exe, ...args], { stdio });
-  }
-  // Node cannot CreateProcess a .cmd/.bat without a shell (EINVAL).
-  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
-    const comspec = process.env['ComSpec'] || 'cmd.exe';
-    return spawn(comspec, ['/d', '/s', '/c', exe, ...args], { stdio, windowsHide: true });
-  }
-  return spawn(exe, args, { stdio });
-}
-
-function runProcess(exe: string, args: string[], timeoutMs: number): Promise<SpawnResult> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawnOpenCode(exe, args);
-    let stdout = '';
-    let stderr = '';
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error(`opencode run timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-
-    child.stdout?.on('data', (d: Buffer) => { stdout += d.toString(); });
-    child.stderr?.on('data', (d: Buffer) => { stderr += d.toString(); });
-    child.on('error', (err) => { clearTimeout(timer); reject(err); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolvePromise({ stdout, stderr, code });
-    });
-  });
-}
-
-
 function normalizeServerUrl(server: string): URL | undefined {
   const raw = server.trim();
   if (!raw) return undefined;
@@ -422,6 +382,7 @@ export class OpenCodeCliRunner implements AgentRunner {
     let continues = 0;
     let nextPrompt = prompt;
     let lastExitCode: number | null = null;
+    let errorMessage: string | undefined;
     const args = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
 
     if (this.opts.server) {
@@ -433,7 +394,7 @@ export class OpenCodeCliRunner implements AgentRunner {
         const elapsedMs = Number(process.hrtime.bigint() - startTime) / 1e6;
         const remaining = Math.max(1_000, timeoutMs - elapsedMs);
         const currentArgs = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
-        const result = await runProcess(exe, currentArgs, remaining);
+        const result = await runTimedProcess(exe, currentArgs, remaining, config.signal);
 
         allStderr += result.stderr;
         lastExitCode = result.code;
@@ -441,41 +402,14 @@ export class OpenCodeCliRunner implements AgentRunner {
         const jsonErr =
           extractJsonErrorMessage(stripAnsi(result.stdout)) ??
           extractJsonErrorMessage(stripAnsi(result.stderr));
-        
+
         if (jsonErr) {
-          // Record session before throwing
-          this.recorder?.record({
-            testCaseId: config.testCaseId ?? 'unknown',
-            runner: 'opencode',
-            command: exe,
-            args,
-            cwd: config.cwd,
-            stdout: combinedStdout || result.stdout,
-            stderr: allStderr,
-            exitCode: result.code ?? undefined,
-            startedAt: new Date(overallStartTime).toISOString(),
-            completedAt: new Date().toISOString(),
-            durationMs: Date.now() - overallStartTime,
-            metadata: { error: jsonErr },
-          });
+          combinedStdout = combinedStdout || result.stdout;
           throw new Error(`opencode run reported an error: ${jsonErr}`);
         }
 
         if (result.code !== 0) {
-          // Record session before throwing
-          this.recorder?.record({
-            testCaseId: config.testCaseId ?? 'unknown',
-            runner: 'opencode',
-            command: exe,
-            args,
-            cwd: config.cwd,
-            stdout: combinedStdout || result.stdout,
-            stderr: allStderr,
-            exitCode: result.code ?? undefined,
-            startedAt: new Date(overallStartTime).toISOString(),
-            completedAt: new Date().toISOString(),
-            durationMs: Date.now() - overallStartTime,
-          });
+          combinedStdout = combinedStdout || result.stdout;
           throw new Error(formatOpenCodeFailure(result.code, result.stderr, result.stdout));
         }
 
@@ -505,23 +439,6 @@ export class OpenCodeCliRunner implements AgentRunner {
             agent: config.agent ?? config.parentAgent,
           });
 
-          // Record successful session
-          this.recorder?.record({
-            testCaseId: config.testCaseId ?? 'unknown',
-            runner: 'opencode',
-            sessionId,
-            command: exe,
-            args,
-            cwd: config.cwd,
-            stdout: combinedStdout,
-            stderr: allStderr,
-            events: combinedStdout,
-            exitCode: 0,
-            startedAt: new Date(overallStartTime).toISOString(),
-            completedAt: new Date().toISOString(),
-            durationMs: Date.now() - overallStartTime,
-          });
-
           return {
             output: soFar.output,
             tokens: soFar.tokens,
@@ -535,22 +452,29 @@ export class OpenCodeCliRunner implements AgentRunner {
         nextPrompt = buildCheckpointContinuation(soFar.output);
       }
     } catch (error) {
-      // Record session on any error (including timeouts)
+      if (error instanceof TimedProcessError) {
+        combinedStdout = combinedStdout || error.stdout;
+        allStderr = allStderr || error.stderr;
+      }
+      errorMessage = error instanceof Error ? error.message : String(error);
+      throw error;
+    } finally {
       this.recorder?.record({
         testCaseId: config.testCaseId ?? 'unknown',
         runner: 'opencode',
+        sessionId,
         command: exe,
         args,
         cwd: config.cwd,
         stdout: combinedStdout,
         stderr: allStderr,
+        events: errorMessage ? undefined : combinedStdout,
         exitCode: lastExitCode ?? undefined,
         startedAt: new Date(overallStartTime).toISOString(),
         completedAt: new Date().toISOString(),
         durationMs: Date.now() - overallStartTime,
-        metadata: { error: error instanceof Error ? error.message : String(error) },
+        metadata: errorMessage ? { error: errorMessage } : undefined,
       });
-      throw error;
     }
   }
 }

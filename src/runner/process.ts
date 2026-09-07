@@ -1,0 +1,128 @@
+import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
+
+export interface TimedSpawnResult {
+  stdout: string;
+  stderr: string;
+  code: number | null;
+}
+
+export class TimedProcessError extends Error {
+  readonly stdout: string;
+  readonly stderr: string;
+
+  constructor(message: string, stdout = '', stderr = '') {
+    super(message);
+    this.name = 'TimedProcessError';
+    this.stdout = stdout;
+    this.stderr = stderr;
+  }
+}
+
+function winQuote(value: string): string {
+  return `"${value.replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Spawn an executable with argv (never a shell string on POSIX).
+ * On Windows `.cmd`/`.bat` shims go through `cmd /s /c` with one quoted
+ * command line so prompt text cannot be reparsed as extra commands.
+ */
+export function spawnArgv(exe: string, args: string[]): ChildProcess {
+  const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
+  if (/\.(mjs|cjs|js)$/i.test(exe)) {
+    return spawn(process.execPath, [exe, ...args], { stdio, detached: process.platform !== 'win32' });
+  }
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
+    const comspec = process.env['ComSpec'] || 'cmd.exe';
+    const command = [exe, ...args].map(winQuote).join(' ');
+    return spawn(comspec, ['/d', '/s', '/c', command], {
+      stdio,
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawn(exe, args, {
+    stdio,
+    detached: process.platform !== 'win32',
+  });
+}
+
+export function killProcessTree(child: ChildProcess): void {
+  const pid = child.pid;
+  if (!pid) {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      /* gone */
+    }
+    return;
+  }
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/pid', String(pid), '/T', '/F']);
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      /* gone */
+    }
+  }
+}
+
+/**
+ * Run a process with a timeout and optional AbortSignal. Stdio is always
+ * captured, including on timeout/abort, so callers can record session logs.
+ */
+export function runTimedProcess(
+  exe: string,
+  args: string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<TimedSpawnResult> {
+  return new Promise((resolvePromise, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Run cancelled'));
+      return;
+    }
+    const child = spawnArgv(exe, args);
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+
+    const finish = (err?: Error, result?: TimedSpawnResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (err) reject(err);
+      else resolvePromise(result!);
+    };
+
+    const timer = setTimeout(() => {
+      killProcessTree(child);
+      finish(new TimedProcessError(`timed out after ${timeoutMs}ms`, stdout, stderr));
+    }, timeoutMs);
+
+    const onAbort = () => {
+      killProcessTree(child);
+      finish(new TimedProcessError('Run cancelled', stdout, stderr));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    child.stdout?.on('data', (d: Buffer) => {
+      stdout += d.toString();
+    });
+    child.stderr?.on('data', (d: Buffer) => {
+      stderr += d.toString();
+    });
+    child.on('error', (err) => finish(err));
+    child.on('close', (code) => finish(undefined, { stdout, stderr, code }));
+  });
+}
+
+export function quoteWindowsCmdForTest(exe: string, args: string[]): string {
+  return [exe, ...args].map(winQuote).join(' ');
+}

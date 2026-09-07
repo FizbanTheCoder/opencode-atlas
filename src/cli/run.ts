@@ -232,6 +232,7 @@ function createAgentRunner(
         executable: process.env['AGENT_EVAL_COPILOT_BIN'],
         recorder,
       }),
+      judge: config.runner.server ? new OpenCodeJudge(config.runner.server) : undefined,
       label: 'copilot',
     };
   }
