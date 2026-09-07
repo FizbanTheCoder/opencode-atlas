@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { resolve, isAbsolute } from 'node:path';
 import type {
   AssertionResult,
   TraceEntry,
   GuidelineCheckResult,
 } from '../types.js';
 import { extractJson, type Judge } from './judge.js';
+import { resolveWorkspacePath } from './workspace-path.js';
 
 export interface GuidelineOptions {
   /** Optional heading names to restrict checking to. */
@@ -116,9 +116,9 @@ Respond with ONLY a JSON object matching this schema:
 }`;
 }
 
-/** Resolve a source path against an optional base cwd. */
+/** Resolve a source path against an optional base cwd. Must stay in workspace. */
 function resolveSource(source: string, cwd?: string): string {
-  return isAbsolute(source) ? source : resolve(cwd ?? process.cwd(), source);
+  return resolveWorkspacePath(source, cwd ?? process.cwd());
 }
 
 /**

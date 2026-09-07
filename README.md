@@ -56,7 +56,7 @@ agent-eval run --project-dir <path> --case tc002_multiply
 agent-eval run --project-dir <path> --spec calculator --case tc001_add
 ```
 
-`--spec` and `--case` compose with `--agent` / `--tag` / `--level`. In the dashboard, the **Editor** page has a **Run this spec** button that runs the spec you have open.
+`--spec` and `--case` compose with `--agent` / `--tag` / `--level`. `--tag` keeps only matching test cases (other cases in the same spec are skipped). In the dashboard, the **Editor** page has a **Run this spec** button that runs the spec you have open.
 
 ## Eval Spec Format
 

@@ -55,6 +55,23 @@ describe('file assertions', () => {
 
       expect(result.passed).toBe(true);
     });
+
+    it('fails when a relative path escapes the workspace', () => {
+      writeFileSync(join(process.cwd(), 'tmp-test-files-secret.txt'), 'nope');
+      try {
+        const result = assertFileExists('../tmp-test-files-secret.txt', testDir);
+        expect(result.passed).toBe(false);
+        expect(result.message).toMatch(/escapes workspace/i);
+      } finally {
+        rmSync(join(process.cwd(), 'tmp-test-files-secret.txt'), { force: true });
+      }
+    });
+
+    it('fails when an absolute path is outside the workspace', () => {
+      const result = assertFileExists('/etc/passwd', testDir);
+      expect(result.passed).toBe(false);
+      expect(result.message).toMatch(/escapes workspace/i);
+    });
   });
 
   describe('assertFileContains', () => {
@@ -117,6 +134,12 @@ Scenario #1: Successful login
 
       expect(result.passed).toBe(false);
       expect(result.message).toContain('File does not exist');
+    });
+
+    it('fails when a relative path escapes the workspace', () => {
+      const result = assertFileContains('../package.json', 'agent-eval', undefined, testDir);
+      expect(result.passed).toBe(false);
+      expect(result.message).toMatch(/escapes workspace/i);
     });
 
     it('supports multiline regex patterns', () => {

@@ -46,7 +46,7 @@ test_cases:
     prompt: "Count to five"
     assert:
       - type: regex
-        value: "[1-5]"
+        pattern: "[1-5]"
     tags: [regression]
 `;
 
@@ -177,6 +177,125 @@ test_cases:
       writeFileSync(filepath, yaml);
 
       expect(() => loadEvalSpec(filepath)).toThrow();
+    });
+
+    it('rejects contains without value (would otherwise pass every output)', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: contains
+`;
+      const filepath = join(tmpDir, 'contains-no-value.eval.yaml');
+      writeFileSync(filepath, yaml);
+      expect(() => loadEvalSpec(filepath)).toThrow(/value/i);
+    });
+
+    it('rejects contains with empty value', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: contains
+        value: ""
+`;
+      const filepath = join(tmpDir, 'contains-empty.eval.yaml');
+      writeFileSync(filepath, yaml);
+      expect(() => loadEvalSpec(filepath)).toThrow(/value/i);
+    });
+
+    it('rejects regex without pattern (value is not a substitute)', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: regex
+        value: "hello"
+`;
+      const filepath = join(tmpDir, 'regex-no-pattern.eval.yaml');
+      writeFileSync(filepath, yaml);
+      expect(() => loadEvalSpec(filepath)).toThrow(/pattern/i);
+    });
+
+    it('rejects llm-judge without rubric', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: llm-judge
+`;
+      const filepath = join(tmpDir, 'judge-no-rubric.eval.yaml');
+      writeFileSync(filepath, yaml);
+      expect(() => loadEvalSpec(filepath)).toThrow(/rubric/i);
+    });
+
+    it('rejects file_exists without file', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: file_exists
+`;
+      const filepath = join(tmpDir, 'file-exists-no-file.eval.yaml');
+      writeFileSync(filepath, yaml);
+      expect(() => loadEvalSpec(filepath)).toThrow(/file/i);
+    });
+
+    it('rejects file_contains without value or pattern', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: file_contains
+        file: "out.txt"
+`;
+      const filepath = join(tmpDir, 'file-contains-empty.eval.yaml');
+      writeFileSync(filepath, yaml);
+      expect(() => loadEvalSpec(filepath)).toThrow(/value|pattern/i);
+    });
+
+    it('rejects guideline-check without source', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: guideline-check
+`;
+      const filepath = join(tmpDir, 'guideline-no-source.eval.yaml');
+      writeFileSync(filepath, yaml);
+      expect(() => loadEvalSpec(filepath)).toThrow(/source/i);
+    });
+
+    it('accepts agents-md-check with file as an alias for source', () => {
+      const yaml = `
+agent: my-agent
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: agents-md-check
+        file: "docs/AGENTS.md"
+`;
+      const filepath = join(tmpDir, 'agents-md-file.eval.yaml');
+      writeFileSync(filepath, yaml);
+      const spec = loadEvalSpec(filepath);
+      const def = spec.test_cases[0].assert[0];
+      expect(def.type).toBe('agents-md-check');
+      expect(def.file ?? def.source).toBe('docs/AGENTS.md');
     });
 
     it('accepts skill with repeats and pass_threshold', () => {
@@ -449,12 +568,14 @@ test_cases:
   });
 
   describe('filterByTag', () => {
-    it('returns specs that have at least one test case with the given tag', () => {
+    it('keeps only matching test cases, dropping untagged cases in the same spec', () => {
       const specs: EvalSpec[] = [
         {
           agent: 'a',
           test_cases: [
-            { id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }], tags: ['smoke', 'fast'] },
+            { id: 'smoke-case', prompt: 'p', assert: [{ type: 'contains', value: 'x' }], tags: ['smoke', 'fast'] },
+            { id: 'other-case', prompt: 'p', assert: [{ type: 'contains', value: 'x' }], tags: ['slow'] },
+            { id: 'untagged', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] },
           ],
         },
         {
@@ -474,6 +595,7 @@ test_cases:
       const result = filterByTag(specs, 'smoke');
       expect(result).toHaveLength(1);
       expect(result[0].agent).toBe('a');
+      expect(result[0].test_cases.map((tc) => tc.id)).toEqual(['smoke-case']);
     });
 
     it('returns empty array when no test case has the tag', () => {

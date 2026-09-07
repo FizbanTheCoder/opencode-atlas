@@ -68,7 +68,7 @@ export async function runAssertions(
         break;
 
       case 'custom':
-        results.push(await assertCustom(output, def.file ?? ''));
+        results.push(await assertCustom(output, def.file ?? '', ctx.cwd));
         break;
 
       case 'guideline-check':
@@ -84,7 +84,7 @@ export async function runAssertions(
 
       case 'agents-md-check':
         results.push(
-          await assertAgentsMdCheck(output, trace, def.source ?? 'AGENTS.md', {
+          await assertAgentsMdCheck(output, trace, def.file ?? def.source ?? 'AGENTS.md', {
             sections: def.sections,
             model: def.model,
             judge: ctx.judge,

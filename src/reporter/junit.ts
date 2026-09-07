@@ -1,6 +1,6 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { RunResult } from '../types.js';
+import type { RunResult, TestCaseResult } from '../types.js';
 
 function escXml(s: string): string {
   return s
@@ -8,6 +8,38 @@ function escXml(s: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function caseName(tc: TestCaseResult, index: number, counts: Map<string, number>): string {
+  const total = counts.get(tc.caseId) ?? 1;
+  if (total <= 1) return tc.caseId;
+  return `${tc.caseId}[${index}/${total}]`;
+}
+
+function testCaseXml(tc: TestCaseResult, name: string, classname: string): string {
+  const time = `time="${(tc.duration / 1000).toFixed(3)}"`;
+  const open = `    <testcase name="${escXml(name)}" classname="${escXml(classname)}" ${time}`;
+  if (tc.status === 'pass') {
+    return `${open} />`;
+  }
+  if (tc.status === 'error' || tc.status === 'timeout') {
+    const msg = tc.output || tc.status;
+    return [
+      `${open}>`,
+      `      <error message="${escXml(msg)}">${escXml(msg)}</error>`,
+      `    </testcase>`,
+    ].join('\n');
+  }
+  const failures = tc.assertions.filter((a) => !a.passed);
+  const failMsgs = failures.length > 0
+    ? failures.map((f) => `[${f.type}] ${f.message ?? 'failed'}`).join('\n')
+    : (tc.output || 'assertion failed');
+  const first = failures[0]?.message ?? 'assertion failed';
+  return [
+    `${open}>`,
+    `      <failure message="${escXml(first)}">${escXml(failMsgs)}</failure>`,
+    `    </testcase>`,
+  ].join('\n');
 }
 
 /** Generate JUnit XML from run results and write to file. */
@@ -18,25 +50,16 @@ export function generateJunit(
   const suites: string[] = [];
 
   for (const run of results) {
+    const counts = new Map<string, number>();
+    for (const tc of run.testCases) {
+      counts.set(tc.caseId, (counts.get(tc.caseId) ?? 0) + 1);
+    }
+    const seen = new Map<string, number>();
     const cases: string[] = [];
     for (const tc of run.testCases) {
-      const failures = tc.assertions.filter((a) => !a.passed);
-      if (failures.length === 0) {
-        cases.push(
-          `    <testcase name="${escXml(tc.caseId)}" classname="${escXml(run.agent)}" time="${(tc.duration / 1000).toFixed(3)}" />`
-        );
-      } else {
-        const failMsgs = failures
-          .map((f) => `[${f.type}] ${f.message ?? 'failed'}`)
-          .join('\n');
-        cases.push(
-          [
-            `    <testcase name="${escXml(tc.caseId)}" classname="${escXml(run.agent)}" time="${(tc.duration / 1000).toFixed(3)}">`,
-            `      <failure message="${escXml(failures[0]!.message ?? 'assertion failed')}">${escXml(failMsgs)}</failure>`,
-            `    </testcase>`,
-          ].join('\n')
-        );
-      }
+      const n = (seen.get(tc.caseId) ?? 0) + 1;
+      seen.set(tc.caseId, n);
+      cases.push(testCaseXml(tc, caseName(tc, n, counts), run.agent));
     }
 
     const failCount = run.testCases.filter(

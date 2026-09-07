@@ -195,13 +195,15 @@ async function runTestCase(
       trace: output.trace,
     };
   } catch (err) {
+    const message = stripAnsi(err instanceof Error ? err.message : String(err));
+    const timedOut = /timed out after/i.test(message);
     return {
       id,
       caseId: tc.id,
-      status: 'error',
+      status: timedOut ? 'timeout' : 'error',
       description: tc.description,
       prompt: tc.prompt,
-      output: stripAnsi(err instanceof Error ? err.message : String(err)),
+      output: message,
       duration: Date.now() - started,
       tokens: { input: 0, output: 0 },
       cost: 0,
@@ -392,7 +394,11 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
     // single flaky repetition would sink the whole run.
     const failedCases = caseAggregates.filter((c) => c.agg.status !== 'pass');
     const allPassed = failedCases.length === 0;
-    const anyError = failedCases.some((c) => c.runs.some((t) => t.status === 'error'));
+    // Infrastructure failures must not be hidden by pass_threshold: a single
+    // error/timeout repeat poisons the run even when the case still "passes".
+    const anyError = caseAggregates.some((c) =>
+      c.runs.some((t) => t.status === 'error' || t.status === 'timeout'),
+    );
 
     const runResult: RunResult = {
       runId: randomUUID(),

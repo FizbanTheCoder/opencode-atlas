@@ -77,6 +77,12 @@ describe('runAssertions', () => {
     expect(fail[0]!.message).toContain('rude');
   });
 
+  it('uses file as the agents-md-check path when source is omitted', async () => {
+    const defs: AssertionDef[] = [{ type: 'agents-md-check', file: 'docs/other.md' }];
+    const results = await runAssertions('output', [], defs);
+    expect(results[0]!.expected).toBe('docs/other.md');
+  });
+
   it('handles guideline-check without source (graceful error)', async () => {
     const defs: AssertionDef[] = [{ type: 'guideline-check' }];
     const results = await runAssertions('output', [], defs);
