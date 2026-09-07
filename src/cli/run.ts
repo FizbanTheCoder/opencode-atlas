@@ -33,12 +33,15 @@ import { checkBudgets, resolveTokenBudget, type Budgets } from '../instrument/bu
 import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
 import { filterSpecsForProject } from '../eval/spec-filter.js';
 import {
+  assertExecParallel,
   expandExecutions,
+  parseCliThresholdPct,
   passThresholdFor,
   repeatCountFor,
   resolveIsolation,
   resolveParallel,
 } from '../eval/run-plan.js';
+import { resolveCliThresholdPct, resolveDbPath, resolveRunTimeout } from './db-path.js';
 import { stripAnsi } from '../reporter/ansi.js';
 import type {
   EvalSpec,
@@ -144,6 +147,7 @@ async function runTestCase(
   judge?: Judge,
   budgets?: Budgets,
   defaultModel?: string,
+  extras?: { configTimeout?: number; signal?: AbortSignal },
 ): Promise<TestCaseResult> {
   void runIndex;
   // UUID is the test_cases.id PK. Session logs must use the same value so
@@ -153,7 +157,7 @@ async function runTestCase(
   const runConfig: RunConfig = {
     model: spec.runner?.model ?? defaultModel,
     cwd,
-    timeout: spec.runner?.timeout,
+    timeout: resolveRunTimeout(spec.runner?.timeout, extras?.configTimeout),
     agent: spec.agent,
     parentAgent: spec.parent,
     mode: spec.mode,
@@ -163,6 +167,7 @@ async function runTestCase(
     continueOnCheckpoint: spec.runner?.continue_on_checkpoint,
     maxContinues: spec.runner?.max_continues,
     testCaseId: id,
+    signal: extras?.signal,
   };
   const started = Date.now();
 
@@ -265,6 +270,7 @@ interface BackendRunContext {
   ciBudgetTokens?: number;
   json?: boolean;
   defaultModel?: string;
+  configTimeout?: number;
   db: BetterSqlite3.Database;
   git: Awaited<ReturnType<typeof getGitInfo>>;
   onProgress?: (event: ProgressEvent) => void;
@@ -338,7 +344,17 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
       repeat: ex.repeatIndex,
     });
     try {
-      const result = await runTestCase(runner, spec, tc, ex.repeatIndex, dir, judge, budgets, ctx.defaultModel);
+      const result = await runTestCase(
+        runner,
+        spec,
+        tc,
+        ex.repeatIndex,
+        dir,
+        judge,
+        budgets,
+        ctx.defaultModel,
+        { configTimeout: ctx.configTimeout, signal: ctx.signal },
+      );
       completed += 1;
       reportProgress(ctx, {
         type: 'case-done',
@@ -529,7 +545,14 @@ export const runCommand = new Command('run')
     }
 
     // Load and filter specs
-    let specs = loadEvalSpecs(evalsDir);
+    let specs;
+    try {
+      specs = loadEvalSpecs(evalsDir);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
     if (opts.agent) specs = filterByAgent(specs, opts.agent);
     if (opts.tag) specs = filterByTag(specs, opts.tag);
     if (opts.level) specs = filterByLevel(specs, opts.level);
@@ -560,7 +583,15 @@ export const runCommand = new Command('run')
       process.exitCode = 1;
       return;
     }
-    const parallel = resolveParallel(opts.parallel, specs, config.runner.parallel);
+    let parallel: number;
+    try {
+      parallel = resolveParallel(opts.parallel, specs, config.runner.parallel);
+      assertExecParallel(config.runner.exec, parallel);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
     if (!Number.isFinite(parallel) || parallel < 1) {
       console.error(`Invalid --parallel "${String(opts.parallel)}" (expected a positive integer)`);
       process.exitCode = 1;
@@ -575,6 +606,15 @@ export const runCommand = new Command('run')
       return;
     }
 
+    const threshold = resolveCliThresholdPct(opts, config.ci.threshold);
+    try {
+      if (threshold !== undefined) parseCliThresholdPct(threshold);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
+
     let backends: EvalBackend[] | 'cli';
     try {
       backends = resolveBackends(opts.runner ?? opts.backend ?? config.runner.type ?? 'opencode');
@@ -585,7 +625,7 @@ export const runCommand = new Command('run')
     }
 
     const git = await getGitInfo(runProjectPath ?? process.cwd());
-    const db = initDatabase(process.env['AGENT_EVAL_DB'] ?? config.storage);
+    const db = initDatabase(resolveDbPath({ configStorage: config.storage }));
     const recorder = new SessionLogRecorder(db);
     const abort = new AbortController();
     const onAbort = () => abort.abort();
@@ -622,11 +662,12 @@ export const runCommand = new Command('run')
           isolation,
           parallel,
           repeats: opts.repeats,
-          threshold: opts.threshold,
+          threshold,
           budgetTokens: opts.budgetTokens,
           ciBudgetTokens: config.ci.budget_tokens,
           json: opts.json,
           defaultModel: config.runner.model,
+          configTimeout: config.runner.timeout,
           db,
           git,
           signal: abort.signal,

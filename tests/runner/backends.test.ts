@@ -40,9 +40,15 @@ describe('filterByBackend', () => {
     expect(filterByBackend([unmarked], 'copilot')).toEqual([unmarked]);
   });
 
-  it('filters marked specs to the selected backend', () => {
-    const all = [opencodeOnly, copilotOnly, both, unmarked];
-    expect(filterByBackend(all, 'opencode').map((s) => s.agent)).toEqual(['a', 'c', 'd']);
-    expect(filterByBackend(all, 'copilot').map((s) => s.agent)).toEqual(['b', 'c', 'd']);
+  it('skips unmarked parent/subagent specs on Copilot unless they opt in', () => {
+    const parent = spec({ agent: 'helper', parent: 'orchestrator', mode: 'subagent' });
+    const opted = spec({
+      agent: 'helper2',
+      parent: 'orchestrator',
+      mode: 'subagent',
+      runners: ['copilot'],
+    });
+    expect(filterByBackend([parent, opted], 'copilot').map((s) => s.agent)).toEqual(['helper2']);
+    expect(filterByBackend([parent], 'opencode')).toEqual([parent]);
   });
 });

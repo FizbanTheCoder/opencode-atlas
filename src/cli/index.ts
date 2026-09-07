@@ -20,4 +20,4 @@ program.addCommand(dashboardCommand);
 program.addCommand(generateCommand);
 program.addCommand(mapCommand);
 
-program.parse();
+await program.parseAsync(process.argv);

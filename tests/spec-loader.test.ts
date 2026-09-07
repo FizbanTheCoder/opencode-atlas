@@ -450,7 +450,7 @@ test_cases: []
       const filepath = join(tmpDir, 'empty-cases.eval.yaml');
       writeFileSync(filepath, yaml);
 
-      expect(() => loadEvalSpec(filepath)).toThrow();
+      expect(() => loadEvalSpec(filepath)).toThrow(/failed in empty-cases\.eval\.yaml/i);
     });
   });
 

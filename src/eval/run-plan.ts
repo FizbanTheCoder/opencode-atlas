@@ -14,6 +14,24 @@ function asPositiveInt(raw: unknown, fallback: number): number {
   return Math.floor(n);
 }
 
+/** Parse CLI `--threshold` (percent 0–100). `0` is a valid "always pass" bar. */
+export function parseCliThresholdPct(raw: string | number): number {
+  const n = typeof raw === 'string' ? Number(raw) : raw;
+  if (!Number.isFinite(n) || n < 0 || n > 100) {
+    throw new Error(`Invalid --threshold "${String(raw)}" (expected 0-100)`);
+  }
+  return n;
+}
+
+/** Parse CLI `--parallel`. Invalid values throw instead of silently becoming 1. */
+export function parseCliParallel(raw: string | number): number {
+  const n = typeof raw === 'string' ? parseInt(raw, 10) : Number(raw);
+  if (!Number.isFinite(n) || n < 1) {
+    throw new Error(`Invalid --parallel "${String(raw)}" (expected a positive integer)`);
+  }
+  return Math.floor(n);
+}
+
 /**
  * How many times a test case should run. CLI `--repeats` wins, then the
  * test-case field, then the spec field, then 1. Invalid values fall back to 1
@@ -37,7 +55,7 @@ export function passThresholdFor(
   cliThresholdPct?: string | number,
 ): number {
   if (cliThresholdPct !== undefined && cliThresholdPct !== '') {
-    return asPositiveInt(cliThresholdPct, 100) / 100;
+    return parseCliThresholdPct(cliThresholdPct) / 100;
   }
   const raw = tc.pass_threshold ?? spec.pass_threshold ?? 1.0;
   return Number.isFinite(raw) ? raw : 1.0;
@@ -61,8 +79,10 @@ export function expandExecutions(
 }
 
 /**
- * Isolation for the run. CLI flag wins, then the strongest mode requested by
- * any loaded spec (copy > worktree > none), then config, then `none`.
+ * Isolation for the run. CLI flag wins, then the strongest *sandboxing* mode
+ * requested by any loaded spec (copy > worktree), then config, then `none`.
+ * A single spec with `isolation: none` does not disable config worktree/copy
+ * for the rest of the batch.
  */
 export function resolveIsolation(
   cliIsolation: string | undefined,
@@ -73,7 +93,6 @@ export function resolveIsolation(
   const specModes = specs.map((s) => s.runner?.isolation);
   if (specModes.includes('copy')) return 'copy';
   if (specModes.includes('worktree')) return 'worktree';
-  if (specModes.includes('none')) return 'none';
   return configIsolation ?? 'none';
 }
 
@@ -87,8 +106,21 @@ export function resolveParallel(
   configParallel?: number,
 ): number {
   if (cliParallel !== undefined && cliParallel !== '') {
-    return asPositiveInt(cliParallel, 1);
+    return parseCliParallel(cliParallel);
   }
   const specMax = Math.max(0, ...specs.map((s) => s.runner?.parallel ?? 0));
   return asPositiveInt(specMax || configParallel || 1, 1);
+}
+
+/**
+ * The legacy server runner uses process-global `chdir`, so concurrent
+ * executions would race on cwd. Reject that combination early.
+ */
+export function assertExecParallel(exec: string | undefined, parallel: number): void {
+  if (exec === 'server' && parallel > 1) {
+    throw new Error(
+      'runner.exec: server cannot run with --parallel > 1 (process.chdir is global). ' +
+      'Use the default CLI runner (runner.exec: cli) or --parallel 1.',
+    );
+  }
 }

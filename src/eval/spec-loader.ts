@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { join, basename } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import type { EvalSpec } from '../types.js';
@@ -151,17 +151,29 @@ const EvalSpecSchema = z
     { message: 'parent is only valid when mode is "subagent"' },
   );
 
+function formatSpecLoadError(err: unknown): string {
+  if (err instanceof z.ZodError) {
+    return err.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 /**
  * Load and validate a single eval spec from a YAML file.
  * @param filepath - Path to the `.eval.yaml` file.
  * @returns Parsed and validated EvalSpec.
- * @throws {z.ZodError} if validation fails.
- * @throws {Error} if the file cannot be read or parsed.
+ * @throws {Error} if the file cannot be read, parsed, or validated. Message includes the filename.
  */
 export function loadEvalSpec(filepath: string): EvalSpec {
-  const raw = readFileSync(filepath, 'utf-8');
-  const parsed = parse(raw);
-  return EvalSpecSchema.parse(parsed) as EvalSpec;
+  try {
+    const raw = readFileSync(filepath, 'utf-8');
+    const parsed = parse(raw);
+    return EvalSpecSchema.parse(parsed) as EvalSpec;
+  } catch (err) {
+    const name = basename(filepath);
+    if (err instanceof Error && err.message.startsWith(`failed in ${name}:`)) throw err;
+    throw new Error(`failed in ${name}: ${formatSpecLoadError(err)}`);
+  }
 }
 
 /**
@@ -266,7 +278,12 @@ export function filterByBackend(
   backend: 'opencode' | 'copilot',
 ): EvalSpec[] {
   return specs.filter((s) => {
-    if (!s.runners || s.runners.length === 0) return true;
+    if (!s.runners || s.runners.length === 0) {
+      // Parent/subagent evals require OpenCode `task` delegation unless the
+      // spec explicitly opts into Copilot.
+      if (backend === 'copilot' && s.parent) return false;
+      return true;
+    }
     return s.runners.includes(backend);
   });
 }
