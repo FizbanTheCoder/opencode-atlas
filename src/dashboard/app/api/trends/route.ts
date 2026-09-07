@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import Database from 'better-sqlite3';
 import { buildRunScope } from '../../../lib/project-filter';
-
-const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
+import { openDashboardDb } from '../../../lib/db';
 
 export function GET(request: NextRequest) {
   const agent = request.nextUrl.searchParams.get('agent');
@@ -11,7 +9,7 @@ export function GET(request: NextRequest) {
   const branch = request.nextUrl.searchParams.get('branch');
 
   try {
-    const db = new Database(DB_PATH, { readonly: true });
+    const db = openDashboardDb({ readonly: true });
     let sql = `
       SELECT
         date(timestamp) as date,

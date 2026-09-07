@@ -2,43 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import { scopeQuery } from '../../lib/current-project';
+import {
+  normalizeRunDetail,
+  normalizeRunSummary,
+  type CompareRunDetail,
+  type CompareRunSummary,
+  type CompareTestCase,
+} from '../../lib/compare-runs';
 
-interface TestAssertion {
-  name: string;
-  passed: boolean;
-  expected?: string;
-  actual?: string;
-}
-
-interface TestCase {
-  case_id: string;
-  status: string;
-  output: string;
-  tokens_in: number;
-  tokens_out: number;
-  cost: number;
-  duration: number;
-  assertions: TestAssertion[];
-  trace: unknown[];
-}
-
-interface RunSummary {
-  id: string;
-  agent: string;
-  eval_spec: string;
-  status: string;
-  started_at: string;
-  total_tokens_in: number;
-  total_tokens_out: number;
-  total_cost: number;
-  total_duration: number;
-  git_branch: string;
-  git_commit: string;
-}
-
-interface RunDetail extends RunSummary {
-  testCases: TestCase[];
-}
+type TestCase = CompareTestCase;
+type RunSummary = CompareRunSummary;
+type RunDetail = CompareRunDetail;
 
 const cardStyle: React.CSSProperties = {
   backgroundColor: '#1e293b',
@@ -76,7 +50,7 @@ const tdStyle: React.CSSProperties = {
 
 function formatRunLabel(run: RunSummary): string {
   const shortId = run.id.slice(0, 8);
-  const date = new Date(run.started_at).toLocaleDateString();
+  const date = new Date(run.timestamp).toLocaleDateString();
   return `${shortId} — ${run.agent} — ${date}`;
 }
 
@@ -127,8 +101,8 @@ export default function ComparePage() {
   useEffect(() => {
     fetch(`/api/runs${scopeQuery({ limit: '20' })}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
-      .then((data: RunSummary[]) => {
-        setRuns(data);
+      .then((data: Record<string, unknown>[]) => {
+        setRuns(data.map(normalizeRunSummary));
         setLoading(false);
       })
       .catch((e: Error) => {
@@ -154,9 +128,9 @@ export default function ComparePage() {
         r.ok ? r.json() : Promise.reject(new Error(`Run 2: ${r.status}`))
       ),
     ])
-      .then(([d1, d2]: [RunDetail, RunDetail]) => {
-        setRun1(d1);
-        setRun2(d2);
+      .then(([d1, d2]: [Record<string, unknown>, Record<string, unknown>]) => {
+        setRun1(normalizeRunDetail(d1));
+        setRun2(normalizeRunDetail(d2));
         setComparing(false);
       })
       .catch((e: Error) => {
@@ -187,8 +161,8 @@ export default function ComparePage() {
   const metrics =
     run1 && run2
       ? (() => {
-          const r1Tokens = run1.total_tokens_in + run1.total_tokens_out;
-          const r2Tokens = run2.total_tokens_in + run2.total_tokens_out;
+          const r1Tokens = run1.total_input_tokens + run1.total_output_tokens;
+          const r2Tokens = run2.total_input_tokens + run2.total_output_tokens;
           const r1Pass = passRate(run1.testCases);
           const r2Pass = passRate(run2.testCases);
           return [

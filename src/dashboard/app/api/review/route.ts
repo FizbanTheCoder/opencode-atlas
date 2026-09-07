@@ -1,23 +1,16 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import Database from 'better-sqlite3';
+import { openDashboardDb } from '../../../lib/db';
+import { computeRunStatus, patchMetaCasesPassed, type ReviewCaseRow } from '../../../lib/review-meta';
 
 export const dynamic = 'force-dynamic';
 
-const DB_PATH = process.env['AGENT_EVAL_DB'] ?? 'agent-eval.db';
-
 type ManualStatus = 'pass' | 'fail' | null;
-
-/** error if any errored, pass if all passed, otherwise fail. */
-function computeRunStatus(statuses: string[]): 'pass' | 'fail' | 'error' {
-  if (statuses.some((s) => s === 'error')) return 'error';
-  if (statuses.every((s) => s === 'pass')) return 'pass';
-  return 'fail';
-}
 
 /**
  * Apply (or clear) a human review override on a test case and recompute the
- * parent run's effective status. Body: { testCaseId, status: 'pass'|'fail'|null, note? }.
+ * parent run's effective status plus `meta.casesPassed` at case granularity.
+ * Body: { testCaseId, status: 'pass'|'fail'|null, note? }.
  */
 export async function POST(request: NextRequest) {
   let body: { testCaseId?: string; status?: ManualStatus; note?: string | null };
@@ -37,7 +30,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const db = new Database(DB_PATH);
+    const db = openDashboardDb({ readonly: false });
     try {
       const row = db.prepare('SELECT run_id FROM test_cases WHERE id = ?').get(testCaseId) as
         | { run_id: string }
@@ -50,11 +43,19 @@ export async function POST(request: NextRequest) {
         'UPDATE test_cases SET manual_status = ?, manual_note = ?, reviewed_at = ? WHERE id = ?',
       ).run(status, body.note ?? null, status ? new Date().toISOString() : null, testCaseId);
 
-      const effRows = db
-        .prepare('SELECT status, manual_status FROM test_cases WHERE run_id = ?')
-        .all(row.run_id) as { status: string; manual_status: string | null }[];
-      const runStatus = computeRunStatus(effRows.map((r) => r.manual_status ?? r.status));
-      db.prepare('UPDATE runs SET status = ? WHERE run_id = ?').run(runStatus, row.run_id);
+      const caseRows = db
+        .prepare('SELECT case_id, status, manual_status FROM test_cases WHERE run_id = ?')
+        .all(row.run_id) as ReviewCaseRow[];
+      const runStatus = computeRunStatus(caseRows.map((r) => r.manual_status ?? r.status));
+      const metaRow = db.prepare('SELECT meta FROM runs WHERE run_id = ?').get(row.run_id) as
+        | { meta: string | null }
+        | undefined;
+      const meta = patchMetaCasesPassed(metaRow?.meta, caseRows);
+      db.prepare('UPDATE runs SET status = ?, meta = ? WHERE run_id = ?').run(
+        runStatus,
+        meta,
+        row.run_id,
+      );
 
       return NextResponse.json({
         runId: row.run_id,

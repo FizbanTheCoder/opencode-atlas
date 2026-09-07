@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
+import { existingAllowedProject } from '../../../lib/allowed-project';
+import { getRepoRoot } from '../../../lib/agent-eval-paths';
 
 interface AgentInfo { name: string; description: string; subagents: string[]; skills: string[]; }
 interface SkillInfo { name: string; description: string; }
@@ -77,9 +79,13 @@ function scanProjectInline(cwd: string) {
 }
 
 export function GET(request: NextRequest) {
-  const cwd = request.nextUrl.searchParams.get('cwd') ?? process.cwd();
+  const cwdParam = request.nextUrl.searchParams.get('cwd');
+  const cwd = cwdParam ? existingAllowedProject(cwdParam) : getRepoRoot();
+  if (cwdParam && !cwd) {
+    return NextResponse.json({ error: 'Invalid project directory' }, { status: 400 });
+  }
   try {
-    return NextResponse.json(scanProjectInline(cwd));
+    return NextResponse.json(scanProjectInline(cwd ?? getRepoRoot()));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });

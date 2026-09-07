@@ -40,6 +40,21 @@ describe('appendJobOutput', () => {
     expect(pub.progress.completed).toBe(1);
     expect(pub.progress.percent).toBe(50);
   });
+
+  it('collects runIds from run-done progress events instead of a table-wide id diff', () => {
+    const job = createJobRecord({ projectPath: '/proj', evalsDir: '/proj/evals' });
+    const done: ProgressEvent = {
+      type: 'run-done',
+      spec: 'calculator',
+      runId: 'run-abc',
+      status: 'pass',
+      completed: 2,
+      total: 2,
+    };
+    appendJobOutput(job, `${formatProgressLine(done)}\n`);
+    appendJobOutput(job, `${formatProgressLine(done)}\n`);
+    expect(toPublicJob(job).runIds).toEqual(['run-abc']);
+  });
 });
 
 describe('startEvalJob / cancelJob', () => {
