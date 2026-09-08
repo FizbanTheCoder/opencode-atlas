@@ -1,5 +1,5 @@
 import type BetterSqlite3 from 'better-sqlite3';
-import { SUITE_EXPR } from './database.js';
+import { ACTIVE_RUN_SQL, SUITE_EXPR } from './database.js';
 import { mergeStringLists, parseStringList } from './json-list.js';
 import { formatDeclaredTarget } from '../eval/suite.js';
 
@@ -53,6 +53,7 @@ export function getTrends(db: BetterSqlite3.Database, filter?: string | TrendFil
   const opts: TrendFilter = typeof filter === 'string' ? { agent: filter } : (filter ?? {});
   const conditions: string[] = [];
   const params: Record<string, unknown> = {};
+  conditions.push(ACTIVE_RUN_SQL);
   if (opts.suite) {
     conditions.push(`${SUITE_EXPR} = @suite`);
     params['suite'] = opts.suite;
@@ -60,7 +61,7 @@ export function getTrends(db: BetterSqlite3.Database, filter?: string | TrendFil
     conditions.push('agent = @agent');
     params['agent'] = opts.agent;
   }
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const where = `WHERE ${conditions.join(' AND ')}`;
 
   const sql = `
     SELECT
@@ -96,6 +97,7 @@ export function getAgentSummaries(db: BetterSqlite3.Database): AgentSummary[] {
       SUM(total_input_tokens) AS totalTokensInput,
       SUM(total_output_tokens) AS totalTokensOutput
     FROM runs
+    WHERE ${ACTIVE_RUN_SQL}
     GROUP BY agent
     ORDER BY totalRuns DESC
   `;
@@ -121,6 +123,7 @@ export function getSuiteSummaries(db: BetterSqlite3.Database): SuiteSummary[] {
       SUM(total_input_tokens) AS totalTokensInput,
       SUM(total_output_tokens) AS totalTokensOutput
     FROM runs
+    WHERE ${ACTIVE_RUN_SQL}
     GROUP BY ${SUITE_EXPR}
     ORDER BY totalRuns DESC
   `;

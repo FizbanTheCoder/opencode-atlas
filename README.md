@@ -236,6 +236,8 @@ Overview, Runs, and Trends are grouped by **eval suite** (the YAML filename stem
 
 The **Runs** page pages through every matching run (default 50 per page) and filters by suite, status, runner, agent, skill, command, or a search box (suite / run id / description / target). Agent, skill, and command filters match the declared target or the used-inventory lists. Filters live in the URL (`?suite=&status=&page=`).
 
+Archive a run to hide it from Overview, Trends, Compare, branch facets, and the main Runs list without deleting it. **Archived** (`/archived`) lists those runs so you can inspect or restore them. Delete removes the run (and its session logs) permanently. Archived runs never count in statistics.
+
 - Projects: runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs without `--project-dir` appear under "Unassigned".
 - Branches: the branch/commit are captured from the project's git repo, so results map to the changes on that branch. The Runs table shows a Branch column, and the Branch dropdown lists branches that have runs plus the project's live current branch.
 

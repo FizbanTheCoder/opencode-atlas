@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { buildRunScope } from '../../../lib/project-filter';
 import { openDashboardDb } from '../../../lib/db';
 import {
+  ACTIVE_RUN_SQL,
   SUITE_SQL,
   formatTarget,
   mergeStringLists,
@@ -50,7 +51,9 @@ export function GET(request: NextRequest) {
   try {
     const db = openDashboardDb({ readonly: true });
     const scope = buildRunScope(project, branch);
-    const where = scope.clause ? `WHERE ${scope.clause}` : '';
+    const where = scope.clause
+      ? `WHERE ${ACTIVE_RUN_SQL} AND ${scope.clause}`
+      : `WHERE ${ACTIVE_RUN_SQL}`;
     const rows = db.prepare(`
       SELECT
         ${SUITE_SQL} as suite,

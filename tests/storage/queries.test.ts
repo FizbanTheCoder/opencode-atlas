@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import type { RunResult } from '../../src/types.js';
 import type Database from 'better-sqlite3';
 import { initDatabase } from '../../src/storage/database.js';
-import { insertRun } from '../../src/storage/runs.js';
+import { archiveRun, insertRun } from '../../src/storage/runs.js';
 import { getAgentSummaries, getSuiteSummaries, getTrends } from '../../src/storage/queries.js';
 
 function makeRun(overrides: Partial<RunResult> & { runId: string }): RunResult {
@@ -161,6 +161,43 @@ describe('queries', () => {
       const summaries = getSuiteSummaries(db);
       expect(summaries).toHaveLength(1);
       expect(summaries[0]!.suite).toBe('gauge-code-guard');
+    });
+  });
+
+  describe('archived runs', () => {
+    it('excludes archived runs from agent, suite, and trend stats', () => {
+      insertRun(db, makeRun({
+        runId: 'live',
+        agent: 'alpha',
+        suite: 'alpha-suite',
+        evalSpec: 'alpha-suite',
+        timestamp: new Date('2025-01-10T08:00:00Z'),
+        status: 'pass',
+      }));
+      insertRun(db, makeRun({
+        runId: 'old',
+        agent: 'alpha',
+        suite: 'alpha-suite',
+        evalSpec: 'alpha-suite',
+        timestamp: new Date('2025-01-10T12:00:00Z'),
+        status: 'fail',
+      }));
+      expect(archiveRun(db, 'old')).toBe(true);
+
+      const agents = getAgentSummaries(db);
+      expect(agents).toHaveLength(1);
+      expect(agents[0]!.totalRuns).toBe(1);
+      expect(agents[0]!.passCount).toBe(1);
+
+      const suites = getSuiteSummaries(db);
+      expect(suites).toHaveLength(1);
+      expect(suites[0]!.totalRuns).toBe(1);
+      expect(suites[0]!.passCount).toBe(1);
+
+      const trends = getTrends(db);
+      expect(trends).toHaveLength(1);
+      expect(trends[0]!.runCount).toBe(1);
+      expect(trends[0]!.passRate).toBe(100);
     });
   });
 });

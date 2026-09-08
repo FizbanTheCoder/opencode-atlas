@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import type { RunResult } from '../../src/types.js';
 import type Database from 'better-sqlite3';
 import { initDatabase } from '../../src/storage/database.js';
-import { insertRun, getRun, listRuns } from '../../src/storage/runs.js';
+import { insertRun, getRun, listRuns, archiveRun, restoreRun, deleteRun } from '../../src/storage/runs.js';
+import { insertSessionLog, getSessionLogsForRun } from '../../src/storage/session-logs.js';
 
 function makeRun(overrides: Partial<RunResult> = {}): RunResult {
   const runId = overrides.runId ?? 'run-1';
@@ -197,6 +198,48 @@ describe('runs storage', () => {
       const rows = listRuns(db, { agent: 'alpha', limit: 1 });
       expect(rows).toHaveLength(1);
       expect(rows[0]!.agent).toBe('alpha');
+    });
+  });
+
+  describe('archive / restore / delete', () => {
+    beforeEach(() => {
+      insertRun(db, makeRun({ runId: 'keep', agent: 'alpha', timestamp: new Date('2025-01-02') }));
+      insertRun(db, makeRun({ runId: 'hide', agent: 'alpha', timestamp: new Date('2025-01-01') }));
+    });
+
+    it('hides archived runs from the default list and restores them', () => {
+      expect(archiveRun(db, 'hide')).toBe(true);
+      expect(listRuns(db).map((r) => r.run_id)).toEqual(['keep']);
+      expect(listRuns(db, { archived: 'only' }).map((r) => r.run_id)).toEqual(['hide']);
+      expect(listRuns(db, { archived: 'only' })[0]!.archived_at).toBeTruthy();
+      expect(getRun(db, 'hide')).not.toBeNull();
+
+      expect(restoreRun(db, 'hide')).toBe(true);
+      expect(listRuns(db).map((r) => r.run_id).sort()).toEqual(['hide', 'keep']);
+      expect(listRuns(db, { archived: 'only' })).toHaveLength(0);
+    });
+
+    it('returns false when the run does not exist', () => {
+      expect(archiveRun(db, 'missing')).toBe(false);
+      expect(restoreRun(db, 'missing')).toBe(false);
+      expect(deleteRun(db, 'missing')).toBe(false);
+    });
+
+    it('permanently deletes a run and its session logs', () => {
+      insertSessionLog(db, {
+        testCaseId: 'hide-tc-1',
+        runner: 'cli',
+        command: 'opencode',
+        args: [],
+        stdout: 'out',
+        stderr: '',
+        startedAt: new Date().toISOString(),
+      });
+      expect(getSessionLogsForRun(db, 'hide')).toHaveLength(1);
+      expect(deleteRun(db, 'hide')).toBe(true);
+      expect(getRun(db, 'hide')).toBeNull();
+      expect(listRuns(db, { archived: 'all' }).map((r) => r.run_id)).toEqual(['keep']);
+      expect(getSessionLogsForRun(db, 'hide')).toHaveLength(0);
     });
   });
 });

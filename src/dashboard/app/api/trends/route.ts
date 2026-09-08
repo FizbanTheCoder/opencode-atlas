@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { buildRunScope } from '../../../lib/project-filter';
 import { openDashboardDb } from '../../../lib/db';
-import { SUITE_SQL } from '../../../lib/suite';
+import { ACTIVE_RUN_SQL, SUITE_SQL } from '../../../lib/suite';
 
 export function GET(request: NextRequest) {
   const suite = request.nextUrl.searchParams.get('suite');
@@ -29,7 +29,7 @@ export function GET(request: NextRequest) {
       FROM runs
     `;
     const params: unknown[] = [];
-    const conditions: string[] = [];
+    const conditions: string[] = [ACTIVE_RUN_SQL];
     if (suite) {
       conditions.push(`${SUITE_SQL} = ?`);
       params.push(suite);

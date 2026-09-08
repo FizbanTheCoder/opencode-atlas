@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../../lib/format';
 import { SessionLogsTable } from '../../../components/SessionLogsTable';
 import { ModelUsageTable } from '../../../components/ModelUsageTable';
 import { ChipList, KindChip } from '../../../components/ChipList';
+import { RunLifecycleButtons } from '../../../components/RunLifecycleButtons';
 import { formatTarget, parseStringList } from '../../../lib/suite';
 
 interface Assertion {
@@ -103,6 +104,8 @@ interface RunDetail {
   passThreshold: number | null;
   /** Present only for cases that ran more than once. */
   repeatResults: RepeatSummary[];
+  archived?: boolean;
+  archived_at?: string | null;
   testCases: TestCase[];
 }
 
@@ -169,6 +172,7 @@ const tdStyle: React.CSSProperties = {
 
 export default function RunDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const id = params.id as string;
 
   const [run, setRun] = useState<RunDetail | null>(null);
@@ -242,12 +246,30 @@ export default function RunDetailPage() {
   return (
     <div>
       {/* Back link */}
-      <Link href="/runs" style={{ color: '#38bdf8', textDecoration: 'none', fontSize: '0.85rem' }}>
-        ← Back to Runs
+      <Link
+        href={run.archived ? '/archived' : '/runs'}
+        style={{ color: '#38bdf8', textDecoration: 'none', fontSize: '0.85rem' }}
+      >
+        {run.archived ? '← Back to Archived' : '← Back to Runs'}
       </Link>
 
+      {run.archived ? (
+        <div
+          style={{
+            marginTop: '1rem',
+            padding: '0.75rem 1rem',
+            backgroundColor: '#1e293b',
+            borderRadius: '0.5rem',
+            color: '#fbbf24',
+            fontSize: '0.85rem',
+          }}
+        >
+          This run is archived. It is hidden from Overview, Trends, Compare, and the main Runs list.
+        </div>
+      ) : null}
+
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', margin: '1rem 0 1.5rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', margin: '1rem 0 1.5rem', flexWrap: 'wrap' }}>
         <h1 style={{ marginTop: 0, marginBottom: 0 }}>
           Run{' '}
           <span style={{ fontFamily: 'monospace', color: '#38bdf8' }}>
@@ -255,6 +277,17 @@ export default function RunDetailPage() {
           </span>
         </h1>
         <span style={badgeStyle(run.status)}>{run.status}</span>
+        <RunLifecycleButtons
+          id={run.run_id}
+          archived={!!run.archived}
+          onDone={(kind) => {
+            if (kind === 'delete') {
+              router.push(run.archived ? '/archived' : '/runs');
+              return;
+            }
+            void reload();
+          }}
+        />
       </div>
 
       {/* Summary cards */}
