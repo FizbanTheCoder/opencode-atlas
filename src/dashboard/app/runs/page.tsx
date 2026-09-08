@@ -258,6 +258,7 @@ export function RunsView({ archived }: { archived: boolean }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [qDraft, setQDraft] = useState(urlQ);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     setQDraft(urlQ);
@@ -321,6 +322,7 @@ export function RunsView({ archived }: { archived: boolean }) {
     filters.page,
     filters.limit,
     archived,
+    refresh,
   ]);
 
   const setFilter = (key: FilterKey, value: string, mode: 'push' | 'replace' = 'push') => {
@@ -628,10 +630,7 @@ export function RunsView({ archived }: { archived: boolean }) {
                       <RunLifecycleButtons
                         id={run.id}
                         archived={archived || !!run.archived}
-                        onDone={() => {
-                          setRuns((prev) => prev.filter((r) => r.id !== run.id));
-                          setTotal((n) => Math.max(0, n - 1));
-                        }}
+                        onDone={() => setRefresh((n) => n + 1)}
                       />
                     </td>
                   </tr>
