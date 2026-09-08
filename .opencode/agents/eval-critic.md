@@ -23,7 +23,7 @@ Read the spec file, and when available the agent or skill definition it targets
 **Schema (blocking — these never run)**
 
 1. `level` is `e2e` or `unit`. Anything else aborts the whole evals directory.
-2. `agent` present unless `mode: skill`; `skill` present when `mode: skill`.
+2. `agent` present unless `mode: skill` or `mode: command`; `skill` present when `mode: skill`; `command` present when `mode: command`.
 3. `parent` only with `mode: subagent`.
 4. Every case has `id`, `prompt` and at least one `assert`; ids are unique.
 5. Every assertion `type` is one of the 12 known types and carries the keys that

@@ -25,9 +25,15 @@ describe('filterSpecsForProject', () => {
     dir = join(tmpdir(), `spec-filter-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
     mkdirSync(join(dir, '.opencode', 'agents'), { recursive: true });
     mkdirSync(join(dir, '.opencode', 'skills', 'gauge-code-guard'), { recursive: true });
+    mkdirSync(join(dir, '.opencode', 'commands'), { recursive: true });
     writeFileSync(join(dir, '.opencode', 'agents', 'test-wizard.md'), '# wizard\n');
     writeFileSync(join(dir, '.opencode', 'agents', 'test-wizard-qualify.md'), '# qualify\n');
+    writeFileSync(join(dir, '.opencode', 'agents', 'greeter.md'), '# greeter\n');
     writeFileSync(join(dir, '.opencode', 'skills', 'gauge-code-guard', 'SKILL.md'), '# skill\n');
+    writeFileSync(
+      join(dir, '.opencode', 'commands', 'greet.md'),
+      '---\ndescription: hi\nagent: greeter\n---\nHello $ARGUMENTS\n',
+    );
   });
 
   afterEach(() => {
@@ -101,5 +107,15 @@ describe('filterSpecsForProject', () => {
     const r = filterSpecsForProject(specs, dir);
     expect(r.specs.map((s) => s.skill)).toEqual(['gauge-code-guard']);
     expect(r.skipped[0]?.name).toBe('no-such-skill');
+  });
+
+  it('keeps command specs when the command file and its agent exist', () => {
+    const specs = [
+      spec({ command: 'greet', mode: 'command', test_cases: [hello] }),
+      spec({ command: 'no-such-command', mode: 'command', test_cases: [hello] }),
+    ];
+    const r = filterSpecsForProject(specs, dir);
+    expect(r.specs.map((s) => s.command)).toEqual(['greet']);
+    expect(r.skipped[0]?.name).toBe('no-such-command');
   });
 });

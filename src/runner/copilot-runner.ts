@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { ensureFallbackModelCall } from '../instrument/model-usage.js';
+import { wrapCommandPrompt } from '../eval/command-prompt.js';
 
 export interface CopilotOptions {
   /** Executable name/path (defaults to `copilot`; injectable for tests). */
@@ -174,12 +175,16 @@ export class CopilotRunner implements AgentRunner {
     if (config.mode === 'skill' && config.skillPath && existsSync(config.skillPath)) {
       const skill = readFileSync(config.skillPath, 'utf-8');
       fullPrompt = `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
+    } else if (config.mode === 'command' && config.commandPath && existsSync(config.commandPath)) {
+      const commandMd = readFileSync(config.commandPath, 'utf-8');
+      const name = config.commandPath.replace(/\\/g, '/').split('/').pop()?.replace(/\.md$/i, '') ?? 'command';
+      fullPrompt = wrapCommandPrompt(commandMd, name, prompt);
     }
 
     const args = ['-p', fullPrompt, '--output-format', 'json', '--allow-all-tools', '--no-color'];
     if (config.cwd) args.push('-C', config.cwd);
     if (config.model) args.push('--model', config.model);
-    if (config.agent && config.mode !== 'skill') args.push('--agent', config.agent);
+    if (config.agent && config.mode !== 'skill' && config.mode !== 'command') args.push('--agent', config.agent);
 
     const result = await runProcess(exe, args, (config.timeout ?? 300) * 1000);
     const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;

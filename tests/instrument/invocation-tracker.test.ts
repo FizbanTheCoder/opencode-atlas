@@ -25,6 +25,19 @@ describe('buildInvocationReport', () => {
     expect(report.skillsLoaded).toHaveLength(2);
   });
 
+  it('detects OpenCode command loads from file_read of commands/*.md', () => {
+    const trace: TraceEntry[] = [
+      entry('file_read', 'read', '.opencode/commands/write-eval.md'),
+      entry('file_read', 'read', '.opencode/commands/run-eval.md'),
+    ];
+
+    const report = buildInvocationReport(trace, 'eval-writer', [], [], ['write-eval']);
+
+    expect(report.commandsLoaded).toContain('write-eval');
+    expect(report.commandsLoaded).toContain('run-eval');
+    expect(report.commandsMissing).toEqual([]);
+  });
+
   it('detects hidden subagents from OpenCode task-tool payloads', () => {
     const trace: TraceEntry[] = [
       entry(

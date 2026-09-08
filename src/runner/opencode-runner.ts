@@ -4,6 +4,7 @@ import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry } from '../types.js';
 import { TraceCollector } from '../instrument/trace-collector.js';
 import { parseOpenCodeTrace } from './trace-parse.js';
+import { wrapCommandPrompt } from '../eval/command-prompt.js';
 
 /**
  * Agent runner using OpenCode REST API.
@@ -36,6 +37,10 @@ export class OpenCodeRunner implements AgentRunner {
     if (config.mode === 'skill' && config.skillPath) {
       const skillContent = readFileSync(config.skillPath, 'utf-8');
       fullPrompt = `You are using the following skill:\n\n${skillContent}\n\n---\n\nUser request:\n${prompt}`;
+    } else if (config.mode === 'command' && config.commandPath && existsSync(config.commandPath)) {
+      const commandMd = readFileSync(config.commandPath, 'utf-8');
+      const name = config.commandPath.replace(/\\/g, '/').split('/').pop()?.replace(/\.md$/i, '') ?? 'command';
+      fullPrompt = wrapCommandPrompt(commandMd, name, prompt);
     }
 
     // For agent/subagent mode — load agent definition as system context

@@ -74,6 +74,16 @@ export interface RunResult {
   runId: string;
   evalSpec: string;
   agent: string;
+  /** Eval YAML filename stem (`test-wizard-unit`); primary dashboard grouping key. */
+  suite?: string;
+  skill?: string;
+  parent?: string;
+  mode?: EvalSpec['mode'];
+  command?: string;
+  /** Distinct agents/subagents observed (declared + trace). */
+  usedAgents?: string[];
+  usedSkills?: string[];
+  usedCommands?: string[];
   /** Eval YAML `description` (shown in dashboard instead of repeating agent). */
   description?: string;
   timestamp: Date;
@@ -115,6 +125,8 @@ export interface AssertionDef {
   expect_tools?: string[];
   expect_skills?: string[];
   forbid_skills?: string[];
+  expect_commands?: string[];
+  forbid_commands?: string[];
   expect_subagents?: string[];
   forbid_subagents?: string[];
   source?: string;
@@ -172,9 +184,15 @@ export interface EvalSpec {
    * a `task` delegation to `@<agent>` (OpenCode rejects `--agent` on subagents).
    */
   parent?: string;
+  /**
+   * OpenCode slash-command under `.opencode/commands/<name>.md`.
+   * Required when `mode: command`; `agent` may be omitted (or taken from
+   * the command frontmatter).
+   */
+  command?: string;
   description?: string;
   level?: 'e2e' | 'unit';
-  mode?: 'standalone' | 'subagent' | 'skill';
+  mode?: 'standalone' | 'subagent' | 'skill' | 'command';
   repeats?: number;
   pass_threshold?: number;
   /**
@@ -206,8 +224,10 @@ export interface RunConfig {
   agent?: string;
   /** Primary orchestrator when evaluating a hidden subagent via task delegation. */
   parentAgent?: string;
-  mode?: 'standalone' | 'subagent' | 'skill';
+  mode?: 'standalone' | 'subagent' | 'skill' | 'command';
   skillPath?: string;
+  /** Absolute path to `.opencode/commands/<name>.md` when `mode: command`. */
+  commandPath?: string;
   /** Continue OpenCode `--session` past human checkpoints (orchestrators). */
   continueOnCheckpoint?: boolean;
   maxContinues?: number;
@@ -334,6 +354,9 @@ export interface InvocationReport {
   skillsLoaded: string[];
   skillsExpected: string[];
   skillsMissing: string[];
+  commandsLoaded: string[];
+  commandsExpected: string[];
+  commandsMissing: string[];
   subagentsCalled: string[];
   subagentsExpected: string[];
   subagentsMissing: string[];

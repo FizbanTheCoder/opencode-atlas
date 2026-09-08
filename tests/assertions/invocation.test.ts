@@ -136,4 +136,18 @@ describe('assertInvocation', () => {
     const result = assertInvocation(trace, {});
     expect(result.passed).toBe(true);
   });
+
+  it('passes when expected commands were loaded', () => {
+    const trace: TraceEntry[] = [
+      entry('file_read', 'read', '.opencode/commands/write-eval.md'),
+    ];
+    const result = assertInvocation(trace, { expect_commands: ['write-eval'] });
+    expect(result.passed).toBe(true);
+  });
+
+  it('fails when expected commands are missing', () => {
+    const result = assertInvocation([], { expect_commands: ['write-eval'] });
+    expect(result.passed).toBe(false);
+    expect(result.message).toContain('Missing commands');
+  });
 });

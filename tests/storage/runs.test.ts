@@ -126,6 +126,31 @@ describe('runs storage', () => {
       expect(got!.runner).toBe('copilot');
     });
 
+    it('round-trips suite identity and used inventory', () => {
+      const run = makeRun({
+        runId: 'run-suite',
+        evalSpec: 'twu-caveman',
+        agent: 'test-wizard',
+        suite: 'twu-caveman',
+        skill: undefined,
+        parent: 'orchestrator',
+        mode: 'subagent',
+        usedAgents: ['orchestrator', 'test-wizard'],
+        usedSkills: ['gauge-code-guard'],
+        usedCommands: ['write-eval'],
+      });
+      insertRun(db, run);
+      const got = getRun(db, 'run-suite')!;
+      expect(got.suite).toBe('twu-caveman');
+      expect(got.evalSpec).toBe('twu-caveman');
+      expect(got.mode).toBe('subagent');
+      expect(got.parent).toBe('orchestrator');
+      expect(got.usedAgents).toEqual(['orchestrator', 'test-wizard']);
+      expect(got.usedSkills).toEqual(['gauge-code-guard']);
+      expect(got.usedCommands).toEqual(['write-eval']);
+      expect(listRuns(db, { suite: 'twu-caveman' })).toHaveLength(1);
+    });
+
     it('returns null for non-existent run', () => {
       expect(getRun(db, 'nope')).toBeNull();
     });

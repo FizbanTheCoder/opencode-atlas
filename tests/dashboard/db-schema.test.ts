@@ -36,6 +36,8 @@ describe('ensureDashboardSchema', () => {
     const runCols = (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name);
     expect(runCols).toContain('runner');
     expect(runCols).toContain('description');
+    expect(runCols).toContain('suite');
+    expect(runCols).toContain('used_agents');
 
     const tcCols = (db.prepare('PRAGMA table_info(test_cases)').all() as { name: string }[]).map((c) => c.name);
     expect(tcCols).toContain('description');

@@ -14,6 +14,7 @@ import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 import { extractTaskSubagentNames } from '../instrument/invocation-tracker.js';
 import { ensureFallbackModelCall } from '../instrument/model-usage.js';
 import { runTimedProcess, TimedProcessError } from './process.js';
+import { wrapCommandPrompt } from '../eval/command-prompt.js';
 import {
   asRecord,
   extractAgent,
@@ -227,6 +228,12 @@ export function prepareOpenCodePrompt(prompt: string, config: RunConfig): string
     return `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
   }
 
+  if (config.mode === 'command' && config.commandPath && existsSync(config.commandPath)) {
+    const commandMd = readFileSync(config.commandPath, 'utf-8');
+    const name = config.commandPath.replace(/\\/g, '/').split('/').pop()?.replace(/\.md$/i, '') ?? 'command';
+    return wrapCommandPrompt(commandMd, name, prompt);
+  }
+
   // Real wiring: run the primary parent and require a task-tool delegation.
   if (config.mode === 'subagent' && config.parentAgent && config.agent) {
     return [
@@ -274,6 +281,8 @@ export function buildOpenCodeCliArgs(
     args.push('--session', sessionId.trim());
   } else if (config.mode === 'subagent' && config.parentAgent) {
     args.push('--agent', config.parentAgent);
+  } else if (config.mode === 'command') {
+    if (config.agent) args.push('--agent', config.agent);
   } else if (config.agent && config.mode !== 'skill' && config.mode !== 'subagent') {
     args.push('--agent', config.agent);
   }

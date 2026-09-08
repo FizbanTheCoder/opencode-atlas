@@ -110,6 +110,45 @@ test_cases:
       expect(spec.test_cases[0].assert[0].type).toBe('llm-judge');
     });
 
+    it('parses spec with mode: command and command field', () => {
+      const yaml = `
+command: greet
+mode: command
+description: "Slash-command eval"
+test_cases:
+  - id: tc_cmd
+    prompt: "Alice"
+    assert:
+      - type: contains
+        value: "Alice"
+`;
+      const filepath = join(tmpDir, 'greet-command.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      const spec = loadEvalSpec(filepath);
+
+      expect(spec.command).toBe('greet');
+      expect(spec.mode).toBe('command');
+      expect(spec.agent).toBeUndefined();
+      expect(spec.sourceFile).toBe('greet-command.eval.yaml');
+    });
+
+    it('throws on mode: command without command field', () => {
+      const yaml = `
+mode: command
+test_cases:
+  - id: tc001
+    prompt: "Hello"
+    assert:
+      - type: contains
+        value: "hi"
+`;
+      const filepath = join(tmpDir, 'command-no-name.eval.yaml');
+      writeFileSync(filepath, yaml);
+
+      expect(() => loadEvalSpec(filepath)).toThrow(/command/i);
+    });
+
     it('parses spec with level: e2e', () => {
       const yaml = `
 agent: test-agent
@@ -492,6 +531,7 @@ test_cases:
     const specs: EvalSpec[] = [
       { agent: 'alpha', sourceFile: 'alpha.eval.yaml', test_cases: [{ id: '1', prompt: 'p', assert: [{ type: 'contains', value: 'x' }] }] },
       { skill: 'review', mode: 'skill', sourceFile: 'review.eval.yaml', test_cases: [{ id: '2', prompt: 'p', assert: [{ type: 'contains', value: 'y' }] }] },
+      { command: 'greet', mode: 'command', sourceFile: 'greet-command.eval.yaml', test_cases: [{ id: '3', prompt: 'p', assert: [{ type: 'contains', value: 'z' }] }] },
     ];
 
     it('matches by file name with the .eval.yaml suffix', () => {
@@ -503,9 +543,10 @@ test_cases:
       expect(filterBySpec(specs, 'alpha')[0].agent).toBe('alpha');
     });
 
-    it('falls back to agent / skill name', () => {
+    it('falls back to agent / skill / command name', () => {
       expect(filterBySpec(specs, 'review')).toHaveLength(1);
       expect(filterBySpec(specs, 'review')[0].skill).toBe('review');
+      expect(filterBySpec(specs, 'greet')[0].command).toBe('greet');
     });
 
     it('returns empty array when nothing matches', () => {

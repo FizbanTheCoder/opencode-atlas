@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { buildRunScope } from '../../../lib/project-filter';
 import { openDashboardDb } from '../../../lib/db';
+import { formatTarget, parseStringList, SUITE_SQL } from '../../../lib/suite';
 
 export function GET(request: NextRequest) {
+  const suite = request.nextUrl.searchParams.get('suite');
   const agent = request.nextUrl.searchParams.get('agent');
   const project = request.nextUrl.searchParams.get('project');
   const branch = request.nextUrl.searchParams.get('branch');
@@ -18,6 +20,9 @@ export function GET(request: NextRequest) {
       project, project_path, runner,
       total_input_tokens, total_output_tokens, total_cost, total_duration,
       git_branch, git_commit,
+      ${SUITE_SQL} as suite,
+      skill, parent, mode, command,
+      used_agents, used_skills, used_commands,
       COALESCE(
         json_extract(meta, '$.passThreshold'),
         json_extract(meta, '$.repeatResults[0].passThreshold')
@@ -35,7 +40,10 @@ export function GET(request: NextRequest) {
     const params: unknown[] = [];
 
     const conditions: string[] = [];
-    if (agent) {
+    if (suite) {
+      conditions.push(`${SUITE_SQL} = ?`);
+      params.push(suite);
+    } else if (agent) {
       conditions.push('agent = ?');
       params.push(agent);
     }
@@ -50,7 +58,19 @@ export function GET(request: NextRequest) {
     sql += ' ORDER BY timestamp DESC LIMIT ?';
     params.push(limit);
 
-    const runs = db.prepare(sql).all(...params);
+    const runs = (db.prepare(sql).all(...params) as Array<Record<string, unknown>>).map((row) => ({
+      ...row,
+      usedAgents: parseStringList(row['used_agents']),
+      usedSkills: parseStringList(row['used_skills']),
+      usedCommands: parseStringList(row['used_commands']),
+      target: formatTarget({
+        agent: row['agent'] as string | null,
+        skill: row['skill'] as string | null,
+        command: row['command'] as string | null,
+        mode: row['mode'] as string | null,
+        parent: row['parent'] as string | null,
+      }),
+    }));
     db.close();
     return NextResponse.json(runs);
   } catch (error) {

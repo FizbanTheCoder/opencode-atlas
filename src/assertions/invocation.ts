@@ -4,6 +4,8 @@ import { buildInvocationReport } from '../instrument/invocation-tracker.js';
 interface InvocationOpts {
   expect_skills?: string[];
   forbid_skills?: string[];
+  expect_commands?: string[];
+  forbid_commands?: string[];
   expect_subagents?: string[];
   forbid_subagents?: string[];
 }
@@ -33,6 +35,8 @@ export function assertInvocation(
 ): AssertionResult {
   const expectSkills = opts.expect_skills ?? [];
   const forbidSkills = opts.forbid_skills ?? [];
+  const expectCommands = opts.expect_commands ?? [];
+  const forbidCommands = opts.forbid_commands ?? [];
   const expectSubagents = opts.expect_subagents ?? [];
   const forbidSubagents = opts.forbid_subagents ?? [];
 
@@ -41,6 +45,7 @@ export function assertInvocation(
     '',
     expectSkills,
     expectSubagents,
+    expectCommands,
   );
 
   const issues: string[] = [];
@@ -57,6 +62,19 @@ export function assertInvocation(
   if (forbiddenSkillsPresent.length > 0) {
     issues.push(
       `Forbidden skills loaded: ${forbiddenSkillsPresent.join(', ')}`,
+    );
+  }
+
+  if (report.commandsMissing.length > 0) {
+    issues.push(`Missing commands: ${report.commandsMissing.join(', ')}`);
+  }
+
+  const forbiddenCommandsPresent = forbidCommands.filter((s) =>
+    report.commandsLoaded.includes(s),
+  );
+  if (forbiddenCommandsPresent.length > 0) {
+    issues.push(
+      `Forbidden commands loaded: ${forbiddenCommandsPresent.join(', ')}`,
     );
   }
 
@@ -87,11 +105,13 @@ export function assertInvocation(
 
   const expectedParts: string[] = [];
   if (expectSkills.length > 0) expectedParts.push(`skills=[${expectSkills.join(', ')}]`);
+  if (expectCommands.length > 0) expectedParts.push(`commands=[${expectCommands.join(', ')}]`);
   if (expectSubagents.length > 0) expectedParts.push(`subagents=[${expectSubagents.join(', ')}]`);
   const expectedStr = expectedParts.length > 0 ? expectedParts.join('; ') : 'none';
 
   const actualParts: string[] = [];
   if (report.skillsLoaded.length > 0) actualParts.push(`skills=[${report.skillsLoaded.join(', ')}]`);
+  if (report.commandsLoaded.length > 0) actualParts.push(`commands=[${report.commandsLoaded.join(', ')}]`);
   if (report.subagentsCalled.length > 0) actualParts.push(`subagents=[${report.subagentsCalled.join(', ')}]`);
   const actualStr = actualParts.length > 0 ? actualParts.join('; ') : 'none';
 

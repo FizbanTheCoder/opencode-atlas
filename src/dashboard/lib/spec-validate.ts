@@ -29,8 +29,12 @@ export function validateSpecContent(content: string): SpecValidation {
     if (typeof s['skill'] !== 'string' || !(s['skill'] as string).trim()) {
       errors.push('`skill` is required when mode is "skill".');
     }
+  } else if (mode === 'command') {
+    if (typeof s['command'] !== 'string' || !(s['command'] as string).trim()) {
+      errors.push('`command` is required when mode is "command".');
+    }
   } else if (typeof s['agent'] !== 'string' || !(s['agent'] as string).trim()) {
-    errors.push('`agent` is required (or set `mode: skill` with a `skill`).');
+    errors.push('`agent` is required (or set `mode: skill` / `mode: command`).');
   }
 
   const tcs = s['test_cases'];

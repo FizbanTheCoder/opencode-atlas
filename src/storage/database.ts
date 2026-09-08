@@ -31,7 +31,15 @@ export function initDatabase(filepath: string): Database.Database {
       total_cost     REAL NOT NULL DEFAULT 0,
       total_duration REAL NOT NULL DEFAULT 0,
       status         TEXT NOT NULL CHECK(status IN ('pass','fail','error')),
-      meta           TEXT
+      meta           TEXT,
+      suite          TEXT,
+      skill          TEXT,
+      parent         TEXT,
+      mode           TEXT,
+      command        TEXT,
+      used_agents    TEXT,
+      used_skills    TEXT,
+      used_commands  TEXT
     );
 
     CREATE TABLE IF NOT EXISTS test_cases (
@@ -89,25 +97,43 @@ export function initDatabase(filepath: string): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_session_logs_runner ON session_logs(runner);
   `);
 
-  migrateRuns(db);
+  migrateEvalSchema(db);
 
   return db;
 }
 
+/** SQL expression for the suite grouping key (filename stem, else historical eval_spec). */
+export const SUITE_EXPR = `COALESCE(NULLIF(TRIM(suite), ''), eval_spec)`;
+
+const RUN_OPTIONAL_COLUMNS = [
+  'project',
+  'project_path',
+  'runner',
+  'description',
+  'suite',
+  'skill',
+  'parent',
+  'mode',
+  'command',
+  'used_agents',
+  'used_skills',
+  'used_commands',
+] as const;
+
 /**
- * Idempotently bring an existing `runs` table up to date. Older databases were
- * created before project-scoping, so add the `project` / `project_path` columns
- * when missing. New databases already have them from the CREATE above.
+ * Idempotently bring an existing `runs` / `test_cases` table up to date.
+ * Shared by the CLI (`initDatabase`) and the dashboard so read-only API
+ * routes do not 500 against a DB that has never been opened by the CLI.
  */
-function migrateRuns(db: Database.Database): void {
+export function migrateEvalSchema(db: Database.Database): void {
   const runCols = new Set(
     (db.prepare(`PRAGMA table_info(runs)`).all() as { name: string }[]).map((c) => c.name),
   );
-  if (!runCols.has('project')) db.exec(`ALTER TABLE runs ADD COLUMN project TEXT`);
-  if (!runCols.has('project_path')) db.exec(`ALTER TABLE runs ADD COLUMN project_path TEXT`);
-  if (!runCols.has('runner')) db.exec(`ALTER TABLE runs ADD COLUMN runner TEXT`);
-  if (!runCols.has('description')) db.exec(`ALTER TABLE runs ADD COLUMN description TEXT`);
+  for (const col of RUN_OPTIONAL_COLUMNS) {
+    if (!runCols.has(col)) db.exec(`ALTER TABLE runs ADD COLUMN ${col} TEXT`);
+  }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_path)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_suite ON runs(suite)`);
 
   // Manual review + input preview columns on test_cases (added later).
   const tcCols = new Set(

@@ -62,6 +62,7 @@ describe('initDatabase', () => {
     const names = indexes.map((i) => i.name);
     expect(names).toContain('idx_runs_agent');
     expect(names).toContain('idx_runs_timestamp');
+    expect(names).toContain('idx_runs_suite');
     expect(names).toContain('idx_test_cases_run');
     expect(names).toContain('idx_assertions_tc');
     db.close();

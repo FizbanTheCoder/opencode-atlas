@@ -35,6 +35,19 @@ test_cases:
     expect(r.ok).toBe(true);
   });
 
+  it('accepts a command-mode spec', () => {
+    const r = validateSpecContent(`mode: command
+command: greet
+test_cases:
+  - id: c1
+    prompt: Alice
+    assert:
+      - type: contains
+        value: Alice
+`);
+    expect(r.ok).toBe(true);
+  });
+
   it('reports YAML parse errors', () => {
     const r = validateSpecContent('agent: [unterminated');
     expect(r.ok).toBe(false);
