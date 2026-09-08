@@ -72,3 +72,12 @@ export function normalizeRunDetail(raw: Record<string, unknown>): CompareRunDeta
     : [];
   return { ...normalizeRunSummary(raw), testCases: cases };
 }
+
+/** Accept the paginated `{ runs }` payload or a legacy bare array. */
+export function unwrapRunsList(data: unknown): Record<string, unknown>[] {
+  if (Array.isArray(data)) return data as Record<string, unknown>[];
+  if (data && typeof data === 'object' && Array.isArray((data as { runs?: unknown }).runs)) {
+    return (data as { runs: Record<string, unknown>[] }).runs;
+  }
+  return [];
+}
