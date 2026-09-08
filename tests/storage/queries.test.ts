@@ -6,7 +6,7 @@ import type { RunResult } from '../../src/types.js';
 import type Database from 'better-sqlite3';
 import { initDatabase } from '../../src/storage/database.js';
 import { insertRun } from '../../src/storage/runs.js';
-import { getAgentSummaries, getTrends } from '../../src/storage/queries.js';
+import { getAgentSummaries, getSuiteSummaries, getTrends } from '../../src/storage/queries.js';
 
 function makeRun(overrides: Partial<RunResult> & { runId: string }): RunResult {
   return {
@@ -100,6 +100,67 @@ describe('queries', () => {
       const trends = getTrends(db, 'alpha');
       expect(trends).toHaveLength(1);
       expect(trends[0]!.runCount).toBe(1);
+    });
+
+    it('filters trends by suite', () => {
+      insertRun(db, makeRun({
+        runId: 'r1',
+        suite: 'twu-caveman',
+        evalSpec: 'twu-caveman',
+        timestamp: new Date('2025-01-10'),
+      }));
+      insertRun(db, makeRun({
+        runId: 'r2',
+        suite: 'java-write',
+        evalSpec: 'java-write',
+        timestamp: new Date('2025-01-10'),
+      }));
+
+      const trends = getTrends(db, { suite: 'twu-caveman' });
+      expect(trends).toHaveLength(1);
+      expect(trends[0]!.runCount).toBe(1);
+    });
+  });
+
+  describe('getSuiteSummaries', () => {
+    it('groups by eval file stem instead of collapsing agents', () => {
+      insertRun(db, makeRun({
+        runId: 'r1',
+        agent: 'test-wizard',
+        suite: 'test-wizard-unit',
+        evalSpec: 'test-wizard-unit',
+        status: 'pass',
+      }));
+      insertRun(db, makeRun({
+        runId: 'r2',
+        agent: 'test-wizard',
+        suite: 'twu-caveman',
+        evalSpec: 'twu-caveman',
+        status: 'fail',
+      }));
+      insertRun(db, makeRun({
+        runId: 'r3',
+        agent: 'unknown',
+        suite: 'gauge-code-guard',
+        evalSpec: 'gauge-code-guard',
+        skill: 'gauge-code-guard',
+        status: 'pass',
+      }));
+
+      const summaries = getSuiteSummaries(db);
+      expect(summaries.map((s) => s.suite).sort()).toEqual([
+        'gauge-code-guard',
+        'test-wizard-unit',
+        'twu-caveman',
+      ]);
+      expect(summaries.find((s) => s.suite === 'test-wizard-unit')!.totalRuns).toBe(1);
+    });
+
+    it('falls back to eval_spec when suite is missing (legacy rows)', () => {
+      insertRun(db, makeRun({ runId: 'legacy', agent: 'unknown', evalSpec: 'gauge-code-guard' }));
+      const summaries = getSuiteSummaries(db);
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]!.suite).toBe('gauge-code-guard');
     });
   });
 });

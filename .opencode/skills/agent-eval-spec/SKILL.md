@@ -3,7 +3,7 @@ name: agent-eval-spec
 description: >
   The complete field-by-field contract for agent-eval `*.eval.yaml` specs —
   every top-level field, every runner and metrics key, all 12 assertion types
-  with copy-paste YAML, the three modes, and the CLI flags that run them. Load
+  with copy-paste YAML, the four modes, and the CLI flags that run them. Load
   when writing, reviewing or debugging an eval spec, or when a spec fails Zod
   validation.
 triggers:
@@ -20,23 +20,24 @@ Authority: the Zod schema in `src/eval/spec-loader.ts` and `AssertionDef` in
 `src/types.ts`. If this file and the schema disagree, the schema wins.
 
 Specs live in an evals directory as `*.eval.yaml` / `*.eval.yml`. A spec whose
-`agent:` / `skill:` is missing from `<project-dir>/.opencode/` is **skipped**.
+`agent:` / `skill:` / `command:` is missing from `<project-dir>/.opencode/` is **skipped**.
 One invalid file aborts loading of the whole directory.
 
 ---
 
 ## 1. Top-level fields
 
-Everything is optional except `test_cases` (non-empty) and — unless
-`mode: skill` — `agent`.
+Everything is optional except `test_cases` (non-empty) and a target:
+`agent` unless `mode: skill` or `mode: command`.
 
 ```yaml
-agent: my-agent            # required unless mode: skill
+agent: my-agent            # required unless mode: skill or command
 skill: my-skill            # required when mode: skill (agent may be omitted)
+command: greet             # required when mode: command (agent may be omitted)
 parent: orchestrator       # only valid with mode: subagent
 description: "One-line summary shown in reports and the dashboard"
 level: e2e                 # e2e | unit  — nothing else validates
-mode: standalone           # standalone (default) | subagent | skill
+mode: standalone           # standalone (default) | subagent | skill | command
 repeats: 3                 # repeat every case N times (CLI --repeats overrides)
 pass_threshold: 0.8        # fraction of repeats that must pass (0–1)
 runners: [opencode]        # restrict backends; omit = all selected on the CLI
@@ -135,8 +136,22 @@ test_cases:
   - id: tc_skill
     prompt: "Follow the skill and summarise the steps."
     assert:
-      - type: invocation
-        expect_skills: [my-skill]
+      - type: llm-judge
+        rubric: "The reply follows the skill."
+```
+
+**command** — inlines `.opencode/commands/<name>.md`, substitutes `$ARGUMENTS`
+with the case prompt, and passes `--agent` from the spec or command frontmatter.
+
+```yaml
+mode: command
+command: greet
+test_cases:
+  - id: tc_cmd
+    prompt: "Alice"
+    assert:
+      - type: regex
+        pattern: "(?i)hello|hi"
 ```
 
 ## 4. Assertion types (all 12)
@@ -188,6 +203,8 @@ Each case needs at least one. An unknown `type` fails Zod before the run starts.
 - type: invocation        # task payloads (subagent_type / @name) count as subagent calls
   expect_skills: [typescript]
   forbid_skills: [deploy]
+  expect_commands: [write-eval]
+  forbid_commands: [eval-doctor]
   expect_subagents: [calc-helper]
   forbid_subagents: [unrelated-bot]
 ```

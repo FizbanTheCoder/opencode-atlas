@@ -3,17 +3,31 @@ import { getDbPath } from './agent-eval-paths';
 
 /**
  * Idempotently add columns the dashboard SELECTs that older DBs may lack.
- * Mirrors `migrateRuns` in src/storage/database.ts so read-only API routes
- * do not 500 against a DB that has never been opened by the CLI.
+ * Mirrors `migrateEvalSchema` in src/storage/database.ts so read-only API
+ * routes do not 500 against a DB that has never been opened by the CLI.
  */
 export function ensureDashboardSchema(db: Database.Database): void {
   const runCols = new Set(
     (db.prepare(`PRAGMA table_info(runs)`).all() as { name: string }[]).map((c) => c.name),
   );
-  if (!runCols.has('project')) db.exec(`ALTER TABLE runs ADD COLUMN project TEXT`);
-  if (!runCols.has('project_path')) db.exec(`ALTER TABLE runs ADD COLUMN project_path TEXT`);
-  if (!runCols.has('runner')) db.exec(`ALTER TABLE runs ADD COLUMN runner TEXT`);
-  if (!runCols.has('description')) db.exec(`ALTER TABLE runs ADD COLUMN description TEXT`);
+  const runAdds = [
+    'project',
+    'project_path',
+    'runner',
+    'description',
+    'suite',
+    'skill',
+    'parent',
+    'mode',
+    'command',
+    'used_agents',
+    'used_skills',
+    'used_commands',
+  ];
+  for (const col of runAdds) {
+    if (!runCols.has(col)) db.exec(`ALTER TABLE runs ADD COLUMN ${col} TEXT`);
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_suite ON runs(suite)`);
 
   const tcCols = new Set(
     (db.prepare(`PRAGMA table_info(test_cases)`).all() as { name: string }[]).map((c) => c.name),

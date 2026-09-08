@@ -98,6 +98,8 @@ export async function runAssertions(
           assertInvocation(trace, {
             expect_skills: def.expect_skills,
             forbid_skills: def.forbid_skills,
+            expect_commands: def.expect_commands,
+            forbid_commands: def.forbid_commands,
             expect_subagents: def.expect_subagents,
             forbid_subagents: def.forbid_subagents,
           }, output),

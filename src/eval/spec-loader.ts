@@ -39,6 +39,8 @@ const AssertionDefSchema = z.object({
   expect_tools: z.array(z.string()).optional(),
   expect_skills: z.array(z.string()).optional(),
   forbid_skills: z.array(z.string()).optional(),
+  expect_commands: z.array(z.string()).optional(),
+  forbid_commands: z.array(z.string()).optional(),
   expect_subagents: z.array(z.string()).optional(),
   forbid_subagents: z.array(z.string()).optional(),
   source: z.string().optional(),
@@ -127,9 +129,10 @@ const EvalSpecSchema = z
     agent: z.string().optional(),
     skill: z.string().optional(),
     parent: z.string().optional(),
+    command: z.string().optional(),
     description: z.string().optional(),
     level: z.enum(['e2e', 'unit']).optional(),
-    mode: z.enum(['standalone', 'subagent', 'skill']).optional(),
+    mode: z.enum(['standalone', 'subagent', 'skill', 'command']).optional(),
     repeats: z.number().optional(),
     pass_threshold: z.number().optional(),
     /** Restrict which backends may run this spec; omit = all backends. */
@@ -139,12 +142,16 @@ const EvalSpecSchema = z
     metrics: MetricsDefSchema.optional(),
   })
   .refine(
-    (spec) => spec.mode === 'skill' || spec.agent != null,
-    { message: 'agent is required when mode is not "skill"' },
+    (spec) => spec.mode === 'skill' || spec.mode === 'command' || spec.agent != null,
+    { message: 'agent is required when mode is not "skill" or "command"' },
   )
   .refine(
     (spec) => spec.mode !== 'skill' || spec.skill != null,
     { message: 'skill is required when mode is "skill"' },
+  )
+  .refine(
+    (spec) => spec.mode !== 'command' || spec.command != null,
+    { message: 'command is required when mode is "command"' },
   )
   .refine(
     (spec) => spec.parent == null || spec.mode === 'subagent',
@@ -168,7 +175,9 @@ export function loadEvalSpec(filepath: string): EvalSpec {
   try {
     const raw = readFileSync(filepath, 'utf-8');
     const parsed = parse(raw);
-    return EvalSpecSchema.parse(parsed) as EvalSpec;
+    const spec = EvalSpecSchema.parse(parsed) as EvalSpec;
+    spec.sourceFile = basename(filepath);
+    return spec;
   } catch (err) {
     const name = basename(filepath);
     if (err instanceof Error && err.message.startsWith(`failed in ${name}:`)) throw err;
@@ -187,9 +196,7 @@ export function loadEvalSpecs(dir: string): EvalSpec[] {
 
   for (const entry of entries) {
     if (entry.endsWith('.eval.yaml') || entry.endsWith('.eval.yml')) {
-      const spec = loadEvalSpec(join(dir, entry));
-      spec.sourceFile = entry;
-      specs.push(spec);
+      specs.push(loadEvalSpec(join(dir, entry)));
     }
   }
 
@@ -248,7 +255,8 @@ export function filterBySpec(specs: EvalSpec[], name: string): EvalSpec[] {
     (s) =>
       (s.sourceFile != null && stripSpecSuffix(s.sourceFile) === target) ||
       s.agent === name ||
-      s.skill === name,
+      s.skill === name ||
+      s.command === name,
   );
 }
 

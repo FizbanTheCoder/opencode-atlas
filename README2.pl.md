@@ -9,25 +9,29 @@ To jest przewodnik pisania speców `*.eval.yaml`. Jak odpalać CLI, OpenCode i d
 | Fixture | Co sprawdza | Komenda |
 |---------|-------------|--------|
 | `examples/greeter-project` | smoke standalone (`regex`) | `--project-dir examples/greeter-project --evals-dir examples/greeter-project/evals --spec greeter` |
+| `examples/greeter-project` (`greet-command`) | komenda OpenCode (`mode: command`) | `--project-dir examples/greeter-project --evals-dir examples/greeter-project/evals --spec greet-command` |
 | `examples/calculator-project` | liczbowe `contains` | `--project-dir examples/calculator-project --evals-dir examples/calculator-project/evals --spec calculator` |
 | `examples/writer-project` | `file_exists` / `file_contains` | `--project-dir examples/writer-project --evals-dir examples/writer-project/evals --spec writer` |
 | `examples/orchestrator-project` | parent deleguje do ukrytego subagenta | `--project-dir examples/orchestrator-project --evals-dir examples/orchestrator-project/evals --spec orchestrator` |
 | `evals/example-subagent.eval.yaml` | to samo wiring, `mode: subagent` + `parent:` | `--project-dir examples/orchestrator-project --evals-dir ./evals --spec example-subagent` |
 
-Spec, którego `agent` / `skill` nie ma w `--project-dir/.opencode`, jest **pomijany** (stuby typu `evals/example.eval.yaml` nigdy nie trafiają do prawdziwego modelu).
+Spec, którego `agent` / `skill` / `command` nie ma w `--project-dir/.opencode`, jest **pomijany** (stuby typu `evals/example.eval.yaml` nigdy nie trafiają do prawdziwego modelu).
 
 ---
 
 ## 1. Szkielet speca (każde pole top-level)
 
-Wszystkie pola poniżej są opcjonalne oprócz `test_cases` (niepusta lista) oraz — chyba że `mode: skill` — `agent`.
+Wszystkie pola poniżej są opcjonalne oprócz `test_cases` (niepusta lista) oraz celu: `agent` (domyślnie), albo `skill` z `mode: skill`, albo `command` z `mode: command`.
 
 ```yaml
-# Wymagane, chyba że mode to skill:
+# Wymagane, chyba że mode to skill lub command:
 agent: my-agent
 
 # Wymagane przy mode: skill (agent można pominąć):
 skill: my-skill
+
+# Wymagane przy mode: command (agent można pominąć; brany z frontmatter komendy):
+command: greet
 
 # Tylko z mode: subagent. Uruchamia --agent <parent> i wymaga task → @<agent>:
 parent: orchestrator
@@ -37,7 +41,7 @@ description: "Jednolinijkowy opis w raportach i dashboardzie"
 # e2e | unit  — cokolwiek innego (np. integration) odpala walidację Zod
 level: e2e
 
-# standalone (domyślne) | subagent | skill
+# standalone (domyślne) | subagent | skill | command
 mode: standalone
 
 # Powtórz każdy case N razy (CLI --repeats nadpisuje)
@@ -194,6 +198,23 @@ test_cases:
 ```
 
 `parent` bez `mode: subagent` to błąd Zod.
+
+### Komenda OpenCode
+
+Ewaluuje slash-command z `.opencode/commands/<name>.md`. Harness podstawia `$ARGUMENTS` promptem przypadku, wkleja ciało komendy i przekazuje `--agent` ze speca albo z frontmatteru pliku komendy.
+
+```yaml
+mode: command
+command: greet
+test_cases:
+  - id: tc_cmd
+    prompt: "Alice"
+    assert:
+      - type: regex
+        pattern: "(?i)hello|hi"
+```
+
+Zobacz `examples/greeter-project/evals/greet-command.eval.yaml`.
 
 ---
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { loadConfig } from '../config.js';
@@ -32,6 +33,9 @@ import { emitProgress, type ProgressEvent } from '../eval/progress.js';
 import { checkBudgets, resolveTokenBudget, type Budgets } from '../instrument/budgets.js';
 import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
 import { filterSpecsForProject } from '../eval/spec-filter.js';
+import { parseCommandFrontmatter } from '../eval/command-prompt.js';
+import { declaredTargetName, specLabel, suiteNameFromSpec } from '../eval/suite.js';
+import { collectUsedInventory } from '../instrument/used-inventory.js';
 import {
   assertExecParallel,
   expandExecutions,
@@ -134,6 +138,20 @@ function buildRepeatResult(
   };
 }
 
+function commandPathFor(spec: EvalSpec, cwd?: string): string | undefined {
+  if (spec.mode !== 'command' || !spec.command) return undefined;
+  return resolve(cwd ?? process.cwd(), '.opencode', 'commands', `${spec.command}.md`);
+}
+
+function agentForRun(spec: EvalSpec, cwd?: string): string | undefined {
+  if (spec.agent) return spec.agent;
+  const path = commandPathFor(spec, cwd);
+  if (path && existsSync(path)) {
+    return parseCommandFrontmatter(readFileSync(path, 'utf-8')).agent;
+  }
+  return undefined;
+}
+
 /**
  * Run a single test case once against the runner, in the given working
  * directory (`cwd`, an isolated workspace when isolation is enabled).
@@ -158,12 +176,13 @@ async function runTestCase(
     model: spec.runner?.model ?? defaultModel,
     cwd,
     timeout: resolveRunTimeout(spec.runner?.timeout, extras?.configTimeout),
-    agent: spec.agent,
+    agent: agentForRun(spec, cwd),
     parentAgent: spec.parent,
     mode: spec.mode,
     skillPath: spec.mode === 'skill' && spec.skill
       ? resolve(cwd ?? process.cwd(), '.opencode', 'skills', spec.skill, 'SKILL.md')
       : undefined,
+    commandPath: commandPathFor(spec, cwd),
     continueOnCheckpoint: spec.runner?.continue_on_checkpoint,
     maxContinues: spec.runner?.max_continues,
     testCaseId: id,
@@ -310,7 +329,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
     type: 'plan',
     total,
     specs: specs.map((s) => ({
-      name: s.agent ?? s.skill ?? 'unknown',
+      name: specLabel(s),
       cases: s.test_cases.reduce((n, tc) => n + repeatCountFor(s, tc, repeats), 0),
     })),
   });
@@ -320,7 +339,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
   const flat = await mapWithConcurrency(executions, parallel, async (ex, index) => {
     const spec = specs[ex.specIndex]!;
     const tc = spec.test_cases[ex.tcIndex]!;
-    const specName = spec.agent ?? spec.skill ?? 'unknown';
+    const specName = specLabel(spec);
     const projectCwd = specProjectCwd[ex.specIndex];
     let dir: string | undefined = projectCwd;
     let cleanup: () => void = () => {};
@@ -417,10 +436,20 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
       c.runs.some((t) => t.status === 'error' || t.status === 'timeout'),
     );
 
+    const used = collectUsedInventory(spec, allTestCaseResults.flatMap((tc) => tc.trace));
+    const suite = suiteNameFromSpec(spec);
     const runResult: RunResult = {
       runId: randomUUID(),
-      evalSpec: spec.agent ?? spec.skill ?? 'unknown',
-      agent: spec.agent ?? 'unknown',
+      evalSpec: suite,
+      agent: declaredTargetName(spec),
+      suite,
+      skill: spec.skill,
+      parent: spec.parent,
+      mode: spec.mode,
+      command: spec.command,
+      usedAgents: used.agents,
+      usedSkills: used.skills,
+      usedCommands: used.commands,
       description: spec.description,
       timestamp: new Date(),
       project: runProjectName,

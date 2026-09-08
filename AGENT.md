@@ -21,7 +21,7 @@ Invoke the CLI as `node bin/agent-eval.js …` from the **agent-eval repo root**
 2. **Always pass `--evals-dir`** when specs are not `./evals` relative to cwd.
 3. **Same SQLite file as the dashboard.** Dashboard sets `AGENT_EVAL_DB` to `<cwd>/agent-eval.db`. If you run evals into `/tmp/...` or another cwd, the UI will not show the run.
 4. **OpenCode must be serving** for real model runs: `opencode serve --port 4096`. Without it, `run` still finishes but cases are stored as `error`.
-5. **Specs whose `agent` / `skill` is missing** from `--project-dir/.opencode` are **skipped**. Stub `evals/example.eval.yaml` (`agent: example-agent`) never hits a real model.
+5. **Specs whose `agent` / `skill` / `command` is missing** from `--project-dir/.opencode` are **skipped**. Stub `evals/example.eval.yaml` (`agent: example-agent`) never hits a real model.
 6. **`level` is only `e2e` or `unit`.** `integration` fails Zod and aborts `loadEvalSpecs` for the whole directory.
 7. Do not put secrets in specs, logs, or this file. OpenCode keys live in the environment (`OPENCODE_API_KEY` / `ZEN_API_KEY`) and are read when `opencode serve` starts — restart the server after rotating a key.
 

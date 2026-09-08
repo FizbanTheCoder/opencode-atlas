@@ -9,25 +9,29 @@ This is the authoring guide for `*.eval.yaml` specs. How to invoke the CLI, Open
 | Fixture | What it covers | Command |
 |---------|----------------|---------|
 | `examples/greeter-project` | standalone smoke (`regex`) | `--project-dir examples/greeter-project --evals-dir examples/greeter-project/evals --spec greeter` |
+| `examples/greeter-project` (`greet-command`) | OpenCode slash-command (`mode: command`) | `--project-dir examples/greeter-project --evals-dir examples/greeter-project/evals --spec greet-command` |
 | `examples/calculator-project` | numeric `contains` | `--project-dir examples/calculator-project --evals-dir examples/calculator-project/evals --spec calculator` |
 | `examples/writer-project` | `file_exists` / `file_contains` | `--project-dir examples/writer-project --evals-dir examples/writer-project/evals --spec writer` |
 | `examples/orchestrator-project` | parent delegates to a hidden subagent | `--project-dir examples/orchestrator-project --evals-dir examples/orchestrator-project/evals --spec orchestrator` |
 | `evals/example-subagent.eval.yaml` | same wiring, `mode: subagent` + `parent:` | `--project-dir examples/orchestrator-project --evals-dir ./evals --spec example-subagent` |
 
-Specs whose `agent` / `skill` is missing from `--project-dir/.opencode` are **skipped** (stubs like `evals/example.eval.yaml` never hit a real model).
+Specs whose `agent` / `skill` / `command` is missing from `--project-dir/.opencode` are **skipped** (stubs like `evals/example.eval.yaml` never hit a real model).
 
 ---
 
 ## 1. Spec skeleton (every top-level field)
 
-Every field below is optional except `test_cases` (non-empty) and, unless `mode: skill`, `agent`.
+Every field below is optional except `test_cases` (non-empty) and a target: `agent` (default), or `skill` with `mode: skill`, or `command` with `mode: command`.
 
 ```yaml
-# Required unless mode is skill:
+# Required unless mode is skill or command:
 agent: my-agent
 
 # Required when mode is skill (agent may be omitted):
 skill: my-skill
+
+# Required when mode is command (agent may be omitted; taken from command frontmatter if present):
+command: greet
 
 # Only valid with mode: subagent. Runs --agent <parent> and requires task → @<agent>:
 parent: orchestrator
@@ -37,7 +41,7 @@ description: "One-line summary shown in reports and the dashboard"
 # e2e | unit  — anything else (e.g. integration) fails Zod validation
 level: e2e
 
-# standalone (default) | subagent | skill
+# standalone (default) | subagent | skill | command
 mode: standalone
 
 # Repeat every case N times (CLI --repeats overrides)
@@ -195,6 +199,27 @@ test_cases:
 
 `parent` without `mode: subagent` is a Zod error.
 
+### OpenCode command
+
+Evals a slash-command under `.opencode/commands/<name>.md`. The harness substitutes `$ARGUMENTS` with the case prompt, inlines the command body, and passes `--agent` from the spec or the command frontmatter.
+
+```yaml
+mode: command
+command: greet
+test_cases:
+  - id: tc_cmd
+    prompt: "Alice"
+    assert:
+      - type: regex
+        pattern: "(?i)hello|hi"
+      - type: invocation
+        expect_commands: [greet]
+```
+
+`expect_commands` passes only when the trace `file_read`s `.opencode/commands/<name>.md`. Command *mode* inlines the file, so grade command-mode evals with output assertions (`contains` / `regex` / `llm-judge`), not `expect_commands`. Use `expect_commands` when a standalone agent is supposed to load a command at runtime.
+
+See `examples/greeter-project/evals/greet-command.eval.yaml`.
+
 ---
 
 ## 4. How to test a subagent
@@ -310,12 +335,14 @@ Like guideline-check, but the source is an `AGENTS.md` (or `file:` override). Ne
 
 ### `invocation`
 
-Skills and/or subagents that must / must not have been invoked. `task` tool payloads (`subagent_type` / `@name`) count as subagent calls.
+Skills, OpenCode commands, and/or subagents that must / must not have been invoked. `task` tool payloads (`subagent_type` / `@name`) count as subagent calls. Commands are detected from `file_read` of `.opencode/commands/<name>.md`.
 
 ```yaml
 - type: invocation
   expect_skills: [typescript]
   forbid_skills: [deploy]
+  expect_commands: [write-eval]
+  forbid_commands: [eval-doctor]
   expect_subagents: [calc-helper]
   forbid_subagents: [unrelated-bot]
 ```

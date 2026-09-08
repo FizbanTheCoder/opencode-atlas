@@ -77,6 +77,7 @@ If `<PROJECT_DIR>/AGENTS.md` exists, its hard invariants are eval material
 | Hidden subagent, real `task` wiring | `subagent` | `parent: <orchestrator>` |
 | Hidden subagent, prompt-level behaviour only | `subagent` | no `parent` (definition is inlined) |
 | Skill (`SKILL.md`) | `skill` | `skill: <name>`, `agent:` optional |
+| OpenCode command (`.opencode/commands/<name>.md`) | `command` | `command: <name>`, `agent:` optional (frontmatter `agent` is used if omitted) |
 
 `level: unit` = one narrow behaviour, cheap. `level: e2e` = the real
 end-to-end flow. `parent` without `mode: subagent` is a Zod error.

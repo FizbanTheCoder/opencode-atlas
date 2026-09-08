@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { formatDurationMs } from '../../../lib/format';
 import { SessionLogsTable } from '../../../components/SessionLogsTable';
 import { ModelUsageTable } from '../../../components/ModelUsageTable';
+import { ChipList, KindChip } from '../../../components/ChipList';
+import { formatTarget, parseStringList } from '../../../lib/suite';
 
 interface Assertion {
   id: number;
@@ -89,6 +91,14 @@ interface RunDetail {
   total_output_tokens: number;
   total_cost: number;
   total_duration: number;
+  suite: string | null;
+  skill: string | null;
+  parent: string | null;
+  mode: string | null;
+  command: string | null;
+  used_agents: string | null;
+  used_skills: string | null;
+  used_commands: string | null;
   /** Effective `pass_threshold` for the run (null when cases disagree). */
   passThreshold: number | null;
   /** Present only for cases that ran more than once. */
@@ -250,8 +260,22 @@ export default function RunDetailPage() {
       {/* Summary cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', marginBottom: '2rem' }}>
         <div style={cardStyle}>
-          <div style={labelStyle}>Agent</div>
-          <div style={valStyle}>{run.agent}</div>
+          <div style={labelStyle}>Suite</div>
+          <div style={valStyle}>{run.suite || run.eval_spec || '—'}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Target</div>
+          <div style={{ ...valStyle, fontSize: '0.95rem' }}>
+            <KindChip label={formatTarget(run)} />
+          </div>
+        </div>
+        <div style={{ ...cardStyle, gridColumn: 'span 2' }}>
+          <div style={labelStyle}>Used agents / skills / commands</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            <ChipList items={parseStringList(run.used_agents)} kind="agent" empty="no agents recorded" />
+            <ChipList items={parseStringList(run.used_skills)} kind="skill" empty="no skills recorded" />
+            <ChipList items={parseStringList(run.used_commands)} kind="command" empty="no commands recorded" />
+          </div>
         </div>
         <div style={{ ...cardStyle, gridColumn: 'span 2' }}>
           <div style={labelStyle}>Description</div>

@@ -107,6 +107,7 @@ metrics:
 - **`standalone`** — the agent runs as a top-level process (default).
 - **`subagent`** — the agent runs as a delegated subagent.
 - **`skill`** — evaluates a skill directly; `agent` field is optional.
+- **`command`** — evaluates an OpenCode slash-command (`.opencode/commands/<name>.md`); `agent` may be omitted or taken from the command frontmatter.
 
 ## Isolation & Parallelism
 
@@ -222,7 +223,7 @@ From the dashboard you can also **manage project locations**, **author eval spec
 The **Editor** page creates and edits eval specs directly in the browser, so you can add test cases without leaving the dashboard:
 
 - Pick a project location, then **open an existing spec** or start a **new spec** from a template.
-- Edit the YAML, click **Validate** for an instant structural check (YAML parses, an `agent`/`skill` is set, and every case has an `id`, `prompt`, and non-empty `assert`), then **Save**.
+- Edit the YAML, click **Validate** for an instant structural check (YAML parses, an `agent`/`skill`/`command` is set, and every case has an `id`, `prompt`, and non-empty `assert`), then **Save**.
 - Saved files land in `<project>/evals/<name>.eval.yaml` (filenames are sanitized) and are immediately runnable from the **Run** page or the CLI.
 
 The editor performs a lightweight validation for fast feedback; the CLI still applies the full schema at run time.
@@ -230,6 +231,8 @@ The editor performs a lightweight validation for fast feedback; the CLI still ap
 ### Project & branch scoping
 
 Every run is attributed to a project (the `.opencode` location it targets) and to the git branch it ran on. Use the **Project** and **Branch** dropdowns in the top nav to scope all statistics — Overview, Runs, Trends, and Compare — to a single project and/or branch (including "the branch you're on now"), or to "All".
+
+Overview, Runs, and Trends are grouped by **eval suite** (the YAML filename stem, e.g. `twu-caveman`), not by agent. Each row lists the declared target (`agent:` / `skill:` / `command:`) and the agents, skills, and commands actually used in the traces. Specs that share one agent (or omit `agent` in skill/command mode) stay as separate suites.
 
 - Projects: runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs without `--project-dir` appear under "Unassigned".
 - Branches: the branch/commit are captured from the project's git repo, so results map to the changes on that branch. The Runs table shows a Branch column, and the Branch dropdown lists branches that have runs plus the project's live current branch.

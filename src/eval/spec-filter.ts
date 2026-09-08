@@ -1,6 +1,8 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EvalSpec } from '../types.js';
+import { parseCommandFrontmatter } from './command-prompt.js';
+import { specLabel } from './suite.js';
 
 export interface SkippedSpec {
   name: string;
@@ -13,7 +15,7 @@ export interface SpecFilterResult {
 }
 
 function specName(spec: EvalSpec): string {
-  return spec.agent ?? spec.skill ?? 'unknown';
+  return specLabel(spec);
 }
 
 /**
@@ -47,6 +49,36 @@ export function filterSpecsForProject(
           reason: `skill "${skill}" not found in ${skillMd}`,
         });
         continue;
+      }
+      kept.push(spec);
+      continue;
+    }
+
+    if (spec.mode === 'command') {
+      const command = spec.command;
+      if (!command) {
+        skipped.push({ name: specName(spec), reason: 'command mode but no command name' });
+        continue;
+      }
+      const commandMdPath = join(projectDir, '.opencode', 'commands', `${command}.md`);
+      if (!existsSync(commandMdPath)) {
+        skipped.push({
+          name: specName(spec),
+          reason: `command "${command}" not found in ${commandMdPath}`,
+        });
+        continue;
+      }
+      const commandAgent =
+        spec.agent ?? parseCommandFrontmatter(readFileSync(commandMdPath, 'utf-8')).agent;
+      if (commandAgent) {
+        const agentMd = join(projectDir, '.opencode', 'agents', `${commandAgent}.md`);
+        if (!existsSync(agentMd)) {
+          skipped.push({
+            name: specName(spec),
+            reason: `command agent "${commandAgent}" not found in project .opencode/agents`,
+          });
+          continue;
+        }
       }
       kept.push(spec);
       continue;

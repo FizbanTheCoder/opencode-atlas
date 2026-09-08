@@ -7,6 +7,7 @@ import { stripAnsi } from '../reporter/ansi.js';
 import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 import { ensureFallbackModelCall } from '../instrument/model-usage.js';
 import { runTimedProcess, TimedProcessError } from './process.js';
+import { wrapCommandPrompt } from '../eval/command-prompt.js';
 
 export interface CopilotCliOptions {
   /** Executable name/path (defaults to `copilot`; injectable for tests). */
@@ -152,6 +153,12 @@ export function prepareCopilotPrompt(prompt: string, config: RunConfig): string 
     return `You are using the following skill:\n\n${skill}\n\n---\n\nUser request:\n${prompt}`;
   }
 
+  if (config.mode === 'command' && config.commandPath && existsSync(config.commandPath)) {
+    const commandMd = readFileSync(config.commandPath, 'utf-8');
+    const name = config.commandPath.replace(/\\/g, '/').split('/').pop()?.replace(/\.md$/i, '') ?? 'command';
+    return wrapCommandPrompt(commandMd, name, prompt);
+  }
+
   if (config.mode === 'subagent' && config.parentAgent && config.agent) {
     return [
       `You are the "${config.parentAgent}" orchestrator.`,
@@ -164,7 +171,7 @@ export function prepareCopilotPrompt(prompt: string, config: RunConfig): string 
     ].join('\n');
   }
 
-  if (config.agent && config.cwd) {
+  if (config.agent && config.cwd && config.mode !== 'command') {
     const agentDefPath = join(config.cwd, '.opencode', 'agents', `${config.agent}.md`);
     if (existsSync(agentDefPath)) {
       const agentDef = readFileSync(agentDefPath, 'utf-8');

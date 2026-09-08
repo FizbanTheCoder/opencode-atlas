@@ -3,6 +3,9 @@ import type { TraceEntry, InvocationReport } from '../types.js';
 /** Pattern matching `.opencode/skills/<name>/SKILL.md` file reads. */
 const SKILL_PATH_RE = /\.opencode\/skills\/([^/]+)\/SKILL\.md$/;
 
+/** Pattern matching `.opencode/commands/<name>.md` file reads. */
+const COMMAND_PATH_RE = /\.opencode\/commands\/([^/]+)\.md$/;
+
 const TASK_AGENT_KEYS = ['subagent_type', 'subagent', 'agent', 'name'];
 
 /** Pull hidden-subagent names out of an OpenCode `task` tool payload. */
@@ -37,6 +40,7 @@ export function extractTaskSubagentNames(input: string): string[] {
  * @param agentName - Name of the agent that produced the trace.
  * @param expectedSkills - Skills that were expected to be loaded.
  * @param expectedSubagents - Subagents that were expected to be called.
+ * @param expectedCommands - OpenCode commands expected to be loaded.
  * @returns A report of what was actually invoked vs. what was expected.
  */
 export function buildInvocationReport(
@@ -44,8 +48,10 @@ export function buildInvocationReport(
   agentName: string,
   expectedSkills: string[],
   expectedSubagents: string[],
+  expectedCommands: string[] = [],
 ): InvocationReport {
   const skillsLoadedSet = new Set<string>();
+  const commandsLoadedSet = new Set<string>();
   const subagentsCalledSet = new Set<string>();
   const toolCallCount: Record<string, number> = {};
 
@@ -53,11 +59,15 @@ export function buildInvocationReport(
     // Count every entry by type
     toolCallCount[entry.type] = (toolCallCount[entry.type] ?? 0) + 1;
 
-    // Detect skill loads from file_read of SKILL.md paths
+    // Detect skill / command loads from file_read paths
     if (entry.type === 'file_read' && entry.input) {
-      const match = SKILL_PATH_RE.exec(entry.input);
-      if (match?.[1]) {
-        skillsLoadedSet.add(match[1]);
+      const skillMatch = SKILL_PATH_RE.exec(entry.input);
+      if (skillMatch?.[1]) {
+        skillsLoadedSet.add(skillMatch[1]);
+      }
+      const commandMatch = COMMAND_PATH_RE.exec(entry.input);
+      if (commandMatch?.[1]) {
+        commandsLoadedSet.add(commandMatch[1]);
       }
     }
 
@@ -75,10 +85,14 @@ export function buildInvocationReport(
   }
 
   const skillsLoaded = [...skillsLoadedSet];
+  const commandsLoaded = [...commandsLoadedSet];
   const subagentsCalled = [...subagentsCalledSet];
 
   const skillsMissing = expectedSkills.filter(
     (s) => !skillsLoadedSet.has(s),
+  );
+  const commandsMissing = expectedCommands.filter(
+    (s) => !commandsLoadedSet.has(s),
   );
   const subagentsMissing = expectedSubagents.filter(
     (s) => !subagentsCalledSet.has(s),
@@ -89,6 +103,9 @@ export function buildInvocationReport(
     skillsLoaded,
     skillsExpected: expectedSkills,
     skillsMissing,
+    commandsLoaded,
+    commandsExpected: expectedCommands,
+    commandsMissing,
     subagentsCalled,
     subagentsExpected: expectedSubagents,
     subagentsMissing,

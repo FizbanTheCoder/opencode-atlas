@@ -3,9 +3,16 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { scopeQuery } from '../lib/current-project';
+import { ChipList, KindChip } from '../components/ChipList';
 
-interface AgentSummary {
+interface SuiteSummary {
+  suite: string;
   agent: string;
+  target: string;
+  mode: string | null;
+  usedAgents: string[];
+  usedSkills: string[];
+  usedCommands: string[];
   totalRuns: number;
   /** Share of test cases that met their pass_threshold. */
   passRate: number;
@@ -58,7 +65,7 @@ function statusColor(status: string | null): string {
 
 export default function OverviewPage() {
   const router = useRouter();
-  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [suites, setSuites] = useState<SuiteSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,7 +77,7 @@ export default function OverviewPage() {
       })
       .then((data) => {
         if (data.error) throw new Error(data.error);
-        setAgents(data);
+        setSuites(data);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
@@ -88,7 +95,7 @@ export default function OverviewPage() {
             </div>
           ))}
         </div>
-        <div style={{ color: '#94a3b8', marginTop: '1rem' }}>Loading agents…</div>
+        <div style={{ color: '#94a3b8', marginTop: '1rem' }}>Loading suites…</div>
       </div>
     );
   }
@@ -98,24 +105,22 @@ export default function OverviewPage() {
       <div>
         <h1 style={{ marginTop: 0 }}>agent-eval Dashboard</h1>
         <div style={{ backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.5rem', border: '1px solid #ef4444' }}>
-          <span style={{ color: '#ef4444', fontWeight: 600 }}>Error loading agents:</span>{' '}
+          <span style={{ color: '#ef4444', fontWeight: 600 }}>Error loading suites:</span>{' '}
           <span style={{ color: '#e2e8f0' }}>{error}</span>
         </div>
       </div>
     );
   }
 
-  const totalAgents = agents.length;
-  const totalRuns = agents.reduce((s, a) => s + a.totalRuns, 0);
-  // Averaged over test cases, not runs — a run is all-or-nothing, so run-level
-  // averaging collapses to 0% as soon as every run has one failing case.
-  const totalCases = agents.reduce((s, a) => s + (a.totalCases ?? 0), 0);
-  const passedCases = agents.reduce((s, a) => s + (a.passedCases ?? 0), 0);
+  const totalSuites = suites.length;
+  const totalRuns = suites.reduce((s, a) => s + a.totalRuns, 0);
+  const totalCases = suites.reduce((s, a) => s + (a.totalCases ?? 0), 0);
+  const passedCases = suites.reduce((s, a) => s + (a.passedCases ?? 0), 0);
   const overallPassRate = totalCases > 0 ? passedCases / totalCases : 0;
   const overallRunPassRate = totalRuns > 0
-    ? agents.reduce((s, a) => s + a.runPassRate * a.totalRuns, 0) / totalRuns
+    ? suites.reduce((s, a) => s + a.runPassRate * a.totalRuns, 0) / totalRuns
     : 0;
-  const totalCost = agents.reduce((s, a) => s + a.avgCost * a.totalRuns, 0);
+  const totalCost = suites.reduce((s, a) => s + a.avgCost * a.totalRuns, 0);
 
   return (
     <div>
@@ -123,8 +128,8 @@ export default function OverviewPage() {
 
       <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '2rem' }}>
         <div style={cardStyle}>
-          <div style={labelStyle}>Total Agents</div>
-          <div style={valueStyle}>{totalAgents}</div>
+          <div style={labelStyle}>Eval suites</div>
+          <div style={valueStyle}>{totalSuites}</div>
         </div>
         <div style={cardStyle}>
           <div style={labelStyle}>Total Runs</div>
@@ -152,7 +157,7 @@ export default function OverviewPage() {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
           <thead>
             <tr style={{ borderBottom: '1px solid #334155' }}>
-              {['Agent', 'Runs', 'Pass Rate', 'Avg Cost', 'Last Run', 'Status'].map((h) => (
+              {['Suite', 'Target', 'Used agents', 'Skills', 'Commands', 'Runs', 'Pass Rate', 'Avg Cost', 'Last Run', 'Status'].map((h) => (
                 <th key={h} style={{ textAlign: 'left', padding: '0.75rem 1rem', color: '#94a3b8', fontWeight: 500 }}>
                   {h}
                 </th>
@@ -160,18 +165,30 @@ export default function OverviewPage() {
             </tr>
           </thead>
           <tbody>
-            {agents.map((a) => (
+            {suites.map((a) => (
               <tr
-                key={a.agent}
+                key={a.suite}
                 style={{ borderBottom: '1px solid #334155', cursor: 'pointer' }}
                 onMouseEnter={(e) => { (e.currentTarget as HTMLTableRowElement).style.backgroundColor = '#262f3d'; }}
                 onMouseLeave={(e) => { (e.currentTarget as HTMLTableRowElement).style.backgroundColor = 'transparent'; }}
-                onClick={() => router.push(`/runs?agent=${encodeURIComponent(a.agent)}`)}
+                onClick={() => router.push(`/runs?suite=${encodeURIComponent(a.suite)}`)}
               >
                 <td style={{ padding: '0.75rem 1rem' }}>
-                  <span style={{ color: '#38bdf8', fontWeight: 600, textDecoration: 'none' }}>
-                    {a.agent}
+                  <span style={{ color: '#38bdf8', fontWeight: 600 }}>
+                    {a.suite}
                   </span>
+                </td>
+                <td style={{ padding: '0.75rem 1rem' }}>
+                  <KindChip label={a.target} />
+                </td>
+                <td style={{ padding: '0.75rem 1rem' }}>
+                  <ChipList items={a.usedAgents ?? []} kind="agent" />
+                </td>
+                <td style={{ padding: '0.75rem 1rem' }}>
+                  <ChipList items={a.usedSkills ?? []} kind="skill" />
+                </td>
+                <td style={{ padding: '0.75rem 1rem' }}>
+                  <ChipList items={a.usedCommands ?? []} kind="command" />
                 </td>
                 <td style={{ padding: '0.75rem 1rem', color: '#e2e8f0' }}>
                   {a.totalRuns.toLocaleString()}

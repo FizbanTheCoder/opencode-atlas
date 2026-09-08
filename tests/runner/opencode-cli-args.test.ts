@@ -52,6 +52,25 @@ describe('buildOpenCodeCliArgs', () => {
     });
     expect(args).not.toContain('--agent');
   });
+
+  it('passes --agent from command frontmatter for command mode', () => {
+    const args = buildOpenCodeCliArgs('Alice', {
+      cwd: '/proj',
+      agent: 'greeter',
+      mode: 'command',
+      commandPath: '/missing/greet.md',
+    });
+    expect(args).toContain('--agent');
+    expect(args).toContain('greeter');
+  });
+
+  it('omits --agent for command mode without an agent', () => {
+    const args = buildOpenCodeCliArgs('Alice', {
+      mode: 'command',
+      commandPath: '/missing/greet.md',
+    });
+    expect(args).not.toContain('--agent');
+  });
 });
 
 describe('prepareOpenCodePrompt', () => {
@@ -93,6 +112,19 @@ describe('prepareOpenCodePrompt', () => {
     expect(prompt).toContain('You are the agent "test-wizard-qualify"');
     expect(prompt).toContain('You are qualify.');
     expect(prompt).toContain('check dupes');
+  });
+
+  it('wraps an OpenCode command template and substitutes $ARGUMENTS', () => {
+    mkdirSync(join(dir, '.opencode', 'commands'), { recursive: true });
+    const commandPath = join(dir, '.opencode', 'commands', 'greet.md');
+    writeFileSync(commandPath, '---\nagent: greeter\n---\nHello $ARGUMENTS\n');
+    const prompt = prepareOpenCodePrompt('Alice', {
+      mode: 'command',
+      commandPath,
+    });
+    expect(prompt).toContain('/greet');
+    expect(prompt).toContain('Hello Alice');
+    expect(prompt).not.toContain('$ARGUMENTS');
   });
 });
 

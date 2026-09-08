@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { buildRunScope } from '../../../lib/project-filter';
 import { openDashboardDb } from '../../../lib/db';
+import { SUITE_SQL } from '../../../lib/suite';
 
 export function GET(request: NextRequest) {
+  const suite = request.nextUrl.searchParams.get('suite');
   const agent = request.nextUrl.searchParams.get('agent');
   const project = request.nextUrl.searchParams.get('project');
   const branch = request.nextUrl.searchParams.get('branch');
@@ -28,7 +30,10 @@ export function GET(request: NextRequest) {
     `;
     const params: unknown[] = [];
     const conditions: string[] = [];
-    if (agent) {
+    if (suite) {
+      conditions.push(`${SUITE_SQL} = ?`);
+      params.push(suite);
+    } else if (agent) {
       conditions.push('agent = ?');
       params.push(agent);
     }

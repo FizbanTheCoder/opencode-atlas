@@ -17,8 +17,8 @@ try {
 }
 
 /* ---------- Types ---------- */
-interface Agent {
-  agent: string;
+interface Suite {
+  suite: string;
   totalRuns: number;
 }
 
@@ -154,30 +154,30 @@ function FallbackTable({ data }: { data: TrendPoint[] }) {
 
 /* ---------- Page component ---------- */
 export default function TrendsPage() {
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [selectedAgent, setSelectedAgent] = useState('');
+  const [suites, setSuites] = useState<Suite[]>([]);
+  const [selectedSuite, setSelectedSuite] = useState('');
   const [trends, setTrends] = useState<TrendPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  /* Fetch agent list once */
+  /* Fetch suite list once */
   useEffect(() => {
     fetch(`/api/agents${scopeQuery()}`)
       .then((r) => {
-        if (!r.ok) throw new Error(`Agents API ${r.status}`);
+        if (!r.ok) throw new Error(`Suites API ${r.status}`);
         return r.json();
       })
-      .then((data) => setAgents(data))
+      .then((data) => setSuites(data))
       .catch(() => {
         /* non-critical — dropdown just won't populate */
       });
   }, []);
 
-  /* Fetch trends when selected agent changes */
+  /* Fetch trends when selected suite changes */
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const url = `/api/trends${scopeQuery({ agent: selectedAgent })}`;
+    const url = `/api/trends${scopeQuery({ suite: selectedSuite })}`;
     fetch(url)
       .then((r) => {
         if (!r.ok) throw new Error(`Trends API ${r.status}`);
@@ -189,7 +189,7 @@ export default function TrendsPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [selectedAgent]);
+  }, [selectedSuite]);
 
   /* Derived chart data */
   const labels = useMemo(() => trends.map((t) => t.date), [trends]);
@@ -248,18 +248,18 @@ export default function TrendsPage() {
         <div>
           <h1 style={{ marginTop: 0, marginBottom: '0.25rem' }}>Trends</h1>
           <p style={{ color: '#94a3b8', margin: 0 }}>
-            Pass rate, cost, and duration trends over time.
+            Pass rate, cost, and duration trends per eval suite (YAML file).
           </p>
         </div>
         <select
-          value={selectedAgent}
-          onChange={(e) => setSelectedAgent(e.target.value)}
+          value={selectedSuite}
+          onChange={(e) => setSelectedSuite(e.target.value)}
           style={selectStyle}
         >
-          <option value="">All Agents</option>
-          {agents.map((a) => (
-            <option key={a.agent} value={a.agent}>
-              {a.agent}
+          <option value="">All suites</option>
+          {suites.map((a) => (
+            <option key={a.suite} value={a.suite}>
+              {a.suite}
             </option>
           ))}
         </select>
@@ -295,7 +295,7 @@ export default function TrendsPage() {
             color: '#64748b',
           }}
         >
-          No trend data available{selectedAgent ? ` for ${selectedAgent}` : ''}.
+          No trend data available{selectedSuite ? ` for ${selectedSuite}` : ''}.
         </div>
       )}
 

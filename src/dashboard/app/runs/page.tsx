@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../../lib/format';
 import { scopeQuery } from '../../lib/current-project';
+import { ChipList, KindChip } from '../../components/ChipList';
 
 interface Run {
   id: string;
@@ -20,14 +21,19 @@ interface Run {
   total_duration: number;
   git_branch: string | null;
   git_commit: string | null;
+  suite: string | null;
+  target: string | null;
+  usedAgents: string[];
+  usedSkills: string[];
+  usedCommands: string[];
   /** Effective `pass_threshold` (0–1), null when unknown or mixed per case. */
   pass_threshold: number | null;
   case_count: number | null;
   cases_passed: number | null;
 }
 
-interface AgentSummary {
-  agent: string;
+interface SuiteSummary {
+  suite: string;
 }
 
 const statusColor: Record<string, string> = {
@@ -99,24 +105,24 @@ export default function RunsPage() {
 function RunsPageInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const agentFilter = searchParams.get('agent') ?? '';
+  const suiteFilter = searchParams.get('suite') ?? searchParams.get('agent') ?? '';
 
   const [runs, setRuns] = useState<Run[]>([]);
-  const [agents, setAgents] = useState<string[]>([]);
+  const [suites, setSuites] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/agents${scopeQuery()}`)
       .then((r) => r.json())
-      .then((data: AgentSummary[]) => setAgents(data.map((a) => a.agent)))
+      .then((data: SuiteSummary[]) => setSuites(data.map((a) => a.suite)))
       .catch(() => {});
   }, []);
 
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const qs = scopeQuery({ limit: '50', agent: agentFilter });
+    const qs = scopeQuery({ limit: '50', suite: suiteFilter });
     fetch(`/api/runs${qs}`)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -130,11 +136,11 @@ function RunsPageInner() {
         setError(e.message);
         setLoading(false);
       });
-  }, [agentFilter]);
+  }, [suiteFilter]);
 
   const handleFilterChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
-    router.push(val ? `/runs?agent=${encodeURIComponent(val)}` : '/runs');
+    router.push(val ? `/runs?suite=${encodeURIComponent(val)}` : '/runs');
   };
 
   if (loading) {
@@ -166,7 +172,7 @@ function RunsPageInner() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
         <h1 style={{ marginTop: 0, marginBottom: 0 }}>Runs</h1>
         <select
-          value={agentFilter}
+          value={suiteFilter}
           onChange={handleFilterChange}
           style={{
             backgroundColor: '#1e293b',
@@ -177,8 +183,8 @@ function RunsPageInner() {
             fontSize: '0.85rem',
           }}
         >
-          <option value="">All Agents</option>
-          {agents.map((a) => (
+          <option value="">All suites</option>
+          {suites.map((a) => (
             <option key={a} value={a}>
               {a}
             </option>
@@ -196,7 +202,7 @@ function RunsPageInner() {
             color: '#64748b',
           }}
         >
-          No runs found{agentFilter ? ` for agent "${agentFilter}"` : ''}.
+          No runs found{suiteFilter ? ` for suite "${suiteFilter}"` : ''}.
         </div>
       ) : (
         <div style={{ overflowX: 'auto' }}>
@@ -204,11 +210,11 @@ function RunsPageInner() {
             <thead>
               <tr>
                 <th style={thStyle}>Run ID</th>
-                {agentFilter ? (
-                  <th style={thStyle}>Test</th>
-                ) : (
-                  <th style={thStyle}>Agent</th>
-                )}
+                <th style={thStyle}>Suite</th>
+                <th style={thStyle}>Target</th>
+                <th style={thStyle}>Agents</th>
+                <th style={thStyle}>Skills</th>
+                <th style={thStyle}>Commands</th>
                 <th style={thStyle}>Runner</th>
                 <th style={thStyle}>Status</th>
                 <th style={thStyle} title="Cases meeting pass_threshold / total cases">
@@ -234,9 +240,26 @@ function RunsPageInner() {
                     </Link>
                   </td>
                   <td style={tdStyle}>
-                    {agentFilter
-                      ? (run.description?.trim() || run.eval_spec || '—')
-                      : run.agent}
+                    <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
+                      {run.suite || run.eval_spec || '—'}
+                    </span>
+                    {run.description?.trim() ? (
+                      <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '0.15rem' }}>
+                        {run.description}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td style={tdStyle}>
+                    <KindChip label={run.target || run.agent || 'unknown'} />
+                  </td>
+                  <td style={tdStyle}>
+                    <ChipList items={run.usedAgents ?? []} kind="agent" />
+                  </td>
+                  <td style={tdStyle}>
+                    <ChipList items={run.usedSkills ?? []} kind="skill" />
+                  </td>
+                  <td style={tdStyle}>
+                    <ChipList items={run.usedCommands ?? []} kind="command" />
                   </td>
                   <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>
                     {run.runner ?? '—'}

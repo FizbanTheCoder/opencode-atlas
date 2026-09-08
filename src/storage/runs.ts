@@ -1,6 +1,8 @@
 import type BetterSqlite3 from 'better-sqlite3';
-import type { RunResult, TestCaseResult, AssertionResult, TokenUsage, TraceEntry, GitInfo } from '../types.js';
+import type { RunResult, TestCaseResult, AssertionResult, TokenUsage, TraceEntry, GitInfo, EvalSpec } from '../types.js';
 import { computeEffectiveRunStatus, patchMetaCasesPassed, type ReviewCaseRow } from './review-meta.js';
+import { parseStringList } from './json-list.js';
+import { SUITE_EXPR } from './database.js';
 
 /** Flat run row returned by listRuns (no hydrated children). */
 export interface RunRow {
@@ -18,12 +20,22 @@ export interface RunRow {
   total_output_tokens: number;
   total_cost: number;
   total_duration: number;
+  suite: string | null;
+  skill: string | null;
+  parent: string | null;
+  mode: string | null;
+  command: string | null;
+  used_agents: string | null;
+  used_skills: string | null;
+  used_commands: string | null;
 }
 
 /** Options for listRuns filtering. */
 export interface ListRunsOptions {
   agent?: string;
   evalSpec?: string;
+  /** Grouping key: eval YAML stem (`COALESCE(suite, eval_spec)`). */
+  suite?: string;
   /**
    * Scope by project. An absolute project path filters to that project;
    * the literal `'unassigned'` filters to runs with no project attribution.
@@ -47,11 +59,15 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
     INSERT INTO runs (run_id, eval_spec, agent, description, timestamp,
       git_branch, git_commit, git_dirty, project, project_path, runner,
       total_input_tokens, total_output_tokens,
-      total_cost, total_duration, status, meta)
+      total_cost, total_duration, status, meta,
+      suite, skill, parent, mode, command,
+      used_agents, used_skills, used_commands)
     VALUES (@run_id, @eval_spec, @agent, @description, @timestamp,
       @git_branch, @git_commit, @git_dirty, @project, @project_path, @runner,
       @total_input_tokens, @total_output_tokens,
-      @total_cost, @total_duration, @status, @meta)
+      @total_cost, @total_duration, @status, @meta,
+      @suite, @skill, @parent, @mode, @command,
+      @used_agents, @used_skills, @used_commands)
   `);
 
   const insertTestCaseStmt = db.prepare(`
@@ -85,6 +101,14 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
       total_duration: run.totalDuration,
       status: run.status,
       meta: run.meta ? JSON.stringify(run.meta) : null,
+      suite: run.suite ?? null,
+      skill: run.skill ?? null,
+      parent: run.parent ?? null,
+      mode: run.mode ?? null,
+      command: run.command ?? null,
+      used_agents: run.usedAgents ? JSON.stringify(run.usedAgents) : null,
+      used_skills: run.usedSkills ? JSON.stringify(run.usedSkills) : null,
+      used_commands: run.usedCommands ? JSON.stringify(run.usedCommands) : null,
     });
 
     for (const tc of run.testCases) {
@@ -175,6 +199,14 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
     runId: row['run_id'] as string,
     evalSpec: row['eval_spec'] as string,
     agent: row['agent'] as string,
+    suite: (row['suite'] as string | null) ?? undefined,
+    skill: (row['skill'] as string | null) ?? undefined,
+    parent: (row['parent'] as string | null) ?? undefined,
+    mode: (row['mode'] as EvalSpec['mode'] | null) ?? undefined,
+    command: (row['command'] as string | null) ?? undefined,
+    usedAgents: parseStringList(row['used_agents']),
+    usedSkills: parseStringList(row['used_skills']),
+    usedCommands: parseStringList(row['used_commands']),
     description: (row['description'] as string | null) ?? undefined,
     timestamp: new Date(row['timestamp'] as string),
     project: (row['project'] as string | null) ?? undefined,
@@ -209,6 +241,10 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
     conditions.push('eval_spec = @evalSpec');
     params['evalSpec'] = opts.evalSpec;
   }
+  if (opts?.suite) {
+    conditions.push(`${SUITE_EXPR} = @suite`);
+    params['suite'] = opts.suite;
+  }
   if (opts?.project === 'unassigned') {
     conditions.push('project_path IS NULL');
   } else if (opts?.project) {
@@ -230,7 +266,8 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
   if (opts?.offset) params['offset'] = opts.offset;
 
   const sql = `SELECT run_id, eval_spec, agent, description, timestamp, project, project_path, runner, git_branch, status,
-    total_input_tokens, total_output_tokens, total_cost, total_duration
+    total_input_tokens, total_output_tokens, total_cost, total_duration,
+    suite, skill, parent, mode, command, used_agents, used_skills, used_commands
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 
   return db.prepare(sql).all(params) as RunRow[];
