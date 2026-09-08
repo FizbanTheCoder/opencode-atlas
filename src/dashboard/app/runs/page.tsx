@@ -328,13 +328,58 @@ function RunsPageInner() {
   const rangeStart = total === 0 ? 0 : offset + 1;
   const rangeEnd = offset + runs.length;
   const filtered = hasActiveFilters(filters);
+  const rangeLabel =
+    loading && runs.length === 0
+      ? 'Loading…'
+      : total === 0
+        ? `Showing 0 of 0${filtered ? ' (filtered)' : ''}`
+        : `Showing ${rangeStart}–${rangeEnd} of ${total}${filtered ? ' (filtered)' : ''}`;
+
+  const renderPager = () =>
+    pageCount > 1 ? (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => setFilter('page', String(page - 1))}
+          style={pageBtnStyle(false, page <= 1)}
+        >
+          Previous
+        </button>
+        {paginationItems(page, pageCount).map((item, i) =>
+          item === 'ellipsis' ? (
+            <span key={`e-${i}`} style={{ color: '#64748b', padding: '0 0.2rem' }}>
+              …
+            </span>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              disabled={item === page}
+              onClick={() => setFilter('page', String(item))}
+              style={pageBtnStyle(item === page, item === page)}
+            >
+              {item}
+            </button>
+          ),
+        )}
+        <button
+          type="button"
+          disabled={page >= pageCount}
+          onClick={() => setFilter('page', String(page + 1))}
+          style={pageBtnStyle(false, page >= pageCount)}
+        >
+          Next
+        </button>
+      </div>
+    ) : null;
 
   return (
     <div>
       <div
         style={{
           display: 'flex',
-          alignItems: 'flex-start',
+          alignItems: 'center',
           justifyContent: 'space-between',
           gap: '1rem',
           marginBottom: '1rem',
@@ -342,10 +387,9 @@ function RunsPageInner() {
         }}
       >
         <h1 style={{ marginTop: 0, marginBottom: 0 }}>Runs</h1>
-        <div style={{ color: '#94a3b8', fontSize: '0.85rem', paddingTop: '0.35rem' }}>
-          {loading && runs.length === 0
-            ? 'Loading…'
-            : `Showing ${rangeStart}–${rangeEnd} of ${total}${filtered ? ' (filtered)' : ''}`}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>{rangeLabel}</div>
+          {renderPager()}
         </div>
       </div>
 
@@ -565,7 +609,7 @@ function RunsPageInner() {
             </table>
           </div>
 
-          {pageCount > 1 || total > limit ? (
+          {pageCount > 1 ? (
             <div
               style={{
                 display: 'flex',
@@ -579,41 +623,7 @@ function RunsPageInner() {
               <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>
                 Page {page} of {pageCount}
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setFilter('page', String(page - 1))}
-                  style={pageBtnStyle(false, page <= 1)}
-                >
-                  Previous
-                </button>
-                {paginationItems(page, pageCount).map((item, i) =>
-                  item === 'ellipsis' ? (
-                    <span key={`e-${i}`} style={{ color: '#64748b', padding: '0 0.2rem' }}>
-                      …
-                    </span>
-                  ) : (
-                    <button
-                      key={item}
-                      type="button"
-                      disabled={item === page}
-                      onClick={() => setFilter('page', String(item))}
-                      style={pageBtnStyle(item === page, item === page)}
-                    >
-                      {item}
-                    </button>
-                  ),
-                )}
-                <button
-                  type="button"
-                  disabled={page >= pageCount}
-                  onClick={() => setFilter('page', String(page + 1))}
-                  style={pageBtnStyle(false, page >= pageCount)}
-                >
-                  Next
-                </button>
-              </div>
+              {renderPager()}
             </div>
           ) : null}
         </div>
