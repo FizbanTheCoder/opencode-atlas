@@ -234,6 +234,8 @@ Every run is attributed to a project (the `.opencode` location it targets) and t
 
 Overview, Runs, and Trends are grouped by **eval suite** (the YAML filename stem, e.g. `twu-caveman`), not by agent. Each row lists the declared target (`agent:` / `skill:` / `command:`) and the agents, skills, and commands actually used in the traces. Specs that share one agent (or omit `agent` in skill/command mode) stay as separate suites.
 
+The **Runs** page pages through every matching run (default 50 per page) and filters by suite, status, runner, agent, skill, command, or a search box (suite / run id / description / target). Agent, skill, and command filters match the declared target or the used-inventory lists. Filters live in the URL (`?suite=&status=&page=`).
+
 - Projects: runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs without `--project-dir` appear under "Unassigned".
 - Branches: the branch/commit are captured from the project's git repo, so results map to the changes on that branch. The Runs table shows a Branch column, and the Branch dropdown lists branches that have runs plus the project's live current branch.
 

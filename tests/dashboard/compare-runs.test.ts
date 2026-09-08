@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeRunDetail, normalizeRunSummary } from '../../src/dashboard/lib/compare-runs.js';
+import { normalizeRunDetail, normalizeRunSummary, unwrapRunsList } from '../../src/dashboard/lib/compare-runs.js';
 
 describe('normalizeRunSummary', () => {
   it('maps list-API fields (id, timestamp, total_input_tokens)', () => {
@@ -75,5 +75,20 @@ describe('normalizeRunDetail', () => {
       input_tokens: 2,
       output_tokens: 3,
     });
+  });
+});
+
+describe('unwrapRunsList', () => {
+  it('returns a legacy bare array', () => {
+    expect(unwrapRunsList([{ id: 'a' }])).toEqual([{ id: 'a' }]);
+  });
+
+  it('unwraps the paginated { runs } payload', () => {
+    expect(unwrapRunsList({ runs: [{ id: 'b' }], total: 1 })).toEqual([{ id: 'b' }]);
+  });
+
+  it('returns [] for unexpected payloads', () => {
+    expect(unwrapRunsList(null)).toEqual([]);
+    expect(unwrapRunsList({ error: 'nope' })).toEqual([]);
   });
 });

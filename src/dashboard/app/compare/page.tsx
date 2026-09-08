@@ -5,6 +5,7 @@ import { scopeQuery } from '../../lib/current-project';
 import {
   normalizeRunDetail,
   normalizeRunSummary,
+  unwrapRunsList,
   type CompareRunDetail,
   type CompareRunSummary,
   type CompareTestCase,
@@ -101,8 +102,8 @@ export default function ComparePage() {
   useEffect(() => {
     fetch(`/api/runs${scopeQuery({ limit: '20' })}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
-      .then((data: Record<string, unknown>[]) => {
-        setRuns(data.map(normalizeRunSummary));
+      .then((data: unknown) => {
+        setRuns(unwrapRunsList(data).map(normalizeRunSummary));
         setLoading(false);
       })
       .catch((e: Error) => {
