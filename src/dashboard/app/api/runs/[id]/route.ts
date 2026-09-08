@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { openDashboardDb } from '../../../../lib/db';
+import { archiveRun, deleteRun, restoreRun } from '../../../../../storage/runs';
 
 /** Repeat aggregate as persisted in `runs.meta`, minus the nested run copies. */
 interface RepeatSummary {
@@ -67,7 +68,46 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     db.close();
     const { passThreshold, repeatResults } = parseMeta(run['meta']);
     const { meta: _meta, ...rest } = run;
-    return NextResponse.json({ ...rest, passThreshold, repeatResults, testCases });
+    return NextResponse.json({
+      ...rest,
+      archived: !!run['archived_at'],
+      passThreshold,
+      repeatResults,
+      testCases,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const body = (await req.json().catch(() => ({}))) as { action?: string };
+    const action = body.action;
+    if (action !== 'archive' && action !== 'restore') {
+      return NextResponse.json({ error: 'action must be archive or restore' }, { status: 400 });
+    }
+    const db = openDashboardDb({ readonly: false });
+    const ok = action === 'archive' ? archiveRun(db, id) : restoreRun(db, id);
+    db.close();
+    if (!ok) return NextResponse.json({ error: 'Run not found' }, { status: 404 });
+    return NextResponse.json({ id, action, archived: action === 'archive' });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const db = openDashboardDb({ readonly: false });
+    const ok = deleteRun(db, id);
+    db.close();
+    if (!ok) return NextResponse.json({ error: 'Run not found' }, { status: 404 });
+    return NextResponse.json({ id, deleted: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });

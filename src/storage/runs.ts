@@ -2,7 +2,7 @@ import type BetterSqlite3 from 'better-sqlite3';
 import type { RunResult, TestCaseResult, AssertionResult, TokenUsage, TraceEntry, GitInfo, EvalSpec } from '../types.js';
 import { computeEffectiveRunStatus, patchMetaCasesPassed, type ReviewCaseRow } from './review-meta.js';
 import { parseStringList } from './json-list.js';
-import { SUITE_EXPR } from './database.js';
+import { ACTIVE_RUN_SQL, ARCHIVED_RUN_SQL, SUITE_EXPR } from './database.js';
 
 /** Flat run row returned by listRuns (no hydrated children). */
 export interface RunRow {
@@ -28,6 +28,7 @@ export interface RunRow {
   used_agents: string | null;
   used_skills: string | null;
   used_commands: string | null;
+  archived_at: string | null;
 }
 
 /** Options for listRuns filtering. */
@@ -48,6 +49,12 @@ export interface ListRunsOptions {
   branch?: string;
   limit?: number;
   offset?: number;
+  /**
+   * `exclude` (default) — active runs only.
+   * `only` — archived runs only.
+   * `all` — both.
+   */
+  archived?: 'exclude' | 'only' | 'all';
 }
 
 /**
@@ -257,6 +264,12 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
     conditions.push('git_branch = @branch');
     params['branch'] = opts.branch;
   }
+  const archived = opts?.archived ?? 'exclude';
+  if (archived === 'exclude') {
+    conditions.push(ACTIVE_RUN_SQL);
+  } else if (archived === 'only') {
+    conditions.push(ARCHIVED_RUN_SQL);
+  }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const limit = opts?.limit ? `LIMIT @limit` : '';
@@ -267,7 +280,7 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
 
   const sql = `SELECT run_id, eval_spec, agent, description, timestamp, project, project_path, runner, git_branch, status,
     total_input_tokens, total_output_tokens, total_cost, total_duration,
-    suite, skill, parent, mode, command, used_agents, used_skills, used_commands
+    suite, skill, parent, mode, command, used_agents, used_skills, used_commands, archived_at
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 
   return db.prepare(sql).all(params) as RunRow[];
@@ -336,4 +349,39 @@ export function reviewTestCase(
     row.run_id,
   );
   return { runId: row.run_id, runStatus };
+}
+
+function runExists(db: BetterSqlite3.Database, runId: string): boolean {
+  const row = db.prepare('SELECT 1 AS ok FROM runs WHERE run_id = ?').get(runId) as { ok: number } | undefined;
+  return !!row;
+}
+
+/** Soft-hide a run from lists and stats. Returns false if the run is missing. */
+export function archiveRun(db: BetterSqlite3.Database, runId: string): boolean {
+  if (!runExists(db, runId)) return false;
+  db.prepare('UPDATE runs SET archived_at = ? WHERE run_id = ?').run(new Date().toISOString(), runId);
+  return true;
+}
+
+/** Restore an archived run to active lists and stats. */
+export function restoreRun(db: BetterSqlite3.Database, runId: string): boolean {
+  if (!runExists(db, runId)) return false;
+  db.prepare('UPDATE runs SET archived_at = NULL WHERE run_id = ?').run(runId);
+  return true;
+}
+
+/**
+ * Permanently delete a run, its test cases / assertions (FK cascade),
+ * and orphaned session logs. Returns false if the run is missing.
+ */
+export function deleteRun(db: BetterSqlite3.Database, runId: string): boolean {
+  if (!runExists(db, runId)) return false;
+  const tx = db.transaction(() => {
+    db.prepare(
+      `DELETE FROM session_logs WHERE test_case_id IN (SELECT id FROM test_cases WHERE run_id = ?)`,
+    ).run(runId);
+    db.prepare('DELETE FROM runs WHERE run_id = ?').run(runId);
+  });
+  tx();
+  return true;
 }

@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { projectFilter } from '../../../lib/project-filter';
 import { getRepoRoot } from '../../../lib/agent-eval-paths';
 import { openDashboardDb } from '../../../lib/db';
+import { ACTIVE_RUN_SQL } from '../../../lib/suite';
 import { existingAllowedProject } from '../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,9 @@ export async function GET(request: NextRequest) {
     const db = openDashboardDb({ readonly: true });
     try {
       const pf = projectFilter(project);
-      const where = pf.clause ? `WHERE ${pf.clause} AND git_branch IS NOT NULL` : 'WHERE git_branch IS NOT NULL';
+      const where = pf.clause
+        ? `WHERE ${ACTIVE_RUN_SQL} AND ${pf.clause} AND git_branch IS NOT NULL`
+        : `WHERE ${ACTIVE_RUN_SQL} AND git_branch IS NOT NULL`;
       const rows = db
         .prepare(`SELECT DISTINCT git_branch FROM runs ${where} ORDER BY git_branch`)
         .all(...pf.params) as { git_branch: string }[];

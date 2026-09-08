@@ -39,7 +39,8 @@ export function initDatabase(filepath: string): Database.Database {
       command        TEXT,
       used_agents    TEXT,
       used_skills    TEXT,
-      used_commands  TEXT
+      used_commands  TEXT,
+      archived_at    TEXT
     );
 
     CREATE TABLE IF NOT EXISTS test_cases (
@@ -105,6 +106,12 @@ export function initDatabase(filepath: string): Database.Database {
 /** SQL expression for the suite grouping key (filename stem, else historical eval_spec). */
 export const SUITE_EXPR = `COALESCE(NULLIF(TRIM(suite), ''), eval_spec)`;
 
+/** Active (not archived) runs. Used by every stats / default list query. */
+export const ACTIVE_RUN_SQL = `archived_at IS NULL`;
+
+/** Soft-hidden runs that still exist for inspect / restore. */
+export const ARCHIVED_RUN_SQL = `archived_at IS NOT NULL`;
+
 const RUN_OPTIONAL_COLUMNS = [
   'project',
   'project_path',
@@ -118,6 +125,7 @@ const RUN_OPTIONAL_COLUMNS = [
   'used_agents',
   'used_skills',
   'used_commands',
+  'archived_at',
 ] as const;
 
 /**
@@ -134,6 +142,7 @@ export function migrateEvalSchema(db: Database.Database): void {
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_path)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_suite ON runs(suite)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_archived ON runs(archived_at)`);
 
   // Manual review + input preview columns on test_cases (added later).
   const tcCols = new Set(

@@ -47,3 +47,9 @@ export function formatTarget(row: {
 
 /** SQL expression for the suite grouping key (filename stem, else historical eval_spec). */
 export const SUITE_SQL = `COALESCE(NULLIF(TRIM(suite), ''), eval_spec)`;
+
+/** Active (not archived) runs — every stats query must include this. */
+export const ACTIVE_RUN_SQL = `archived_at IS NULL`;
+
+/** Soft-hidden runs (inspect / restore only). */
+export const ARCHIVED_RUN_SQL = `archived_at IS NOT NULL`;

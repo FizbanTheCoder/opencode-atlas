@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import type Database from 'better-sqlite3';
 import type { RunResult } from '../../src/types.js';
 import { initDatabase } from '../../src/storage/database.js';
-import { insertRun } from '../../src/storage/runs.js';
+import { archiveRun, insertRun } from '../../src/storage/runs.js';
 import {
   DEFAULT_RUNS_LIMIT,
   MAX_RUNS_LIMIT,
@@ -50,6 +50,11 @@ describe('parseRunsListSearchParams', () => {
     expect(q.limit).toBe(DEFAULT_RUNS_LIMIT);
     expect(q.suite).toBe('');
     expect(q.status).toBe('');
+    expect(q.archived).toBe(false);
+  });
+
+  it('parses archived=1', () => {
+    expect(parseRunsListSearchParams(new URLSearchParams('archived=1')).archived).toBe(true);
   });
 
   it('clamps limit and rejects invalid status', () => {
@@ -155,6 +160,7 @@ describe('queryRunsList', () => {
       branch: '',
       page: 1,
       limit: 50,
+      archived: false,
       ...extra,
     });
 
@@ -217,5 +223,18 @@ describe('queryRunsList', () => {
     const skillRun = q({ suite: 'beta-suite' }).runs[0];
     expect(skillRun?.['target']).toBe('skill:gauge-code-guard');
     expect(skillRun?.['usedSkills']).toEqual(['gauge-code-guard']);
+  });
+
+  it('excludes archived runs from the default list and lists them with archived=true', () => {
+    expect(archiveRun(db, 'fail-skill')).toBe(true);
+    const active = q();
+    expect(active.runs.map((r) => r['id'])).not.toContain('fail-skill');
+    expect(active.filters.suites).not.toContain('beta-suite');
+
+    const hidden = q({ archived: true });
+    expect(hidden.total).toBe(1);
+    expect(hidden.runs[0]?.['id']).toBe('fail-skill');
+    expect(hidden.runs[0]?.['archived_at']).toBeTruthy();
+    expect(hidden.filters.suites).toEqual(['beta-suite']);
   });
 });

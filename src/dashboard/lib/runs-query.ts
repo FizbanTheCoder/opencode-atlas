@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { buildRunScope } from './project-filter';
-import { formatTarget, parseStringList, SUITE_SQL } from './suite';
+import { ACTIVE_RUN_SQL, ARCHIVED_RUN_SQL, formatTarget, parseStringList, SUITE_SQL } from './suite';
 
 export const DEFAULT_RUNS_LIMIT = 50;
 export const MAX_RUNS_LIMIT = 200;
@@ -20,6 +20,8 @@ export interface RunsListQuery {
   branch: string;
   page: number;
   limit: number;
+  /** When true, list archived runs only. Default is active runs only. */
+  archived: boolean;
 }
 
 export interface RunsListFacets {
@@ -73,6 +75,7 @@ export function parseRunsListSearchParams(
     branch: trimParam(params.get('branch')),
     page: parsePositiveInt(params.get('page'), 1),
     limit: parsePositiveInt(params.get('limit'), DEFAULT_RUNS_LIMIT, MAX_RUNS_LIMIT),
+    archived: ['1', 'true', 'yes'].includes(trimParam(params.get('archived')).toLowerCase()),
   };
 }
 
@@ -88,13 +91,15 @@ function andJoin(parts: string[]): string {
 export function buildRunsListWhere(
   query: Pick<
     RunsListQuery,
-    'suite' | 'status' | 'runner' | 'agent' | 'skill' | 'command' | 'q' | 'project' | 'branch'
+    'suite' | 'status' | 'runner' | 'agent' | 'skill' | 'command' | 'q' | 'project' | 'branch' | 'archived'
   >,
   opts: { includeFilters?: boolean } = {},
 ): { clause: string; params: unknown[] } {
   const includeFilters = opts.includeFilters !== false;
   const conditions: string[] = [];
   const params: unknown[] = [];
+
+  conditions.push(query.archived ? ARCHIVED_RUN_SQL : ACTIVE_RUN_SQL);
 
   const scope = buildRunScope(query.project, query.branch);
   if (scope.clause) {
@@ -180,7 +185,7 @@ function distinctNames(
 
 export function queryRunsFacets(
   db: Database.Database,
-  query: Pick<RunsListQuery, 'project' | 'branch'>,
+  query: Pick<RunsListQuery, 'project' | 'branch' | 'archived'>,
 ): RunsListFacets {
   const scope = buildRunsListWhere(
     {
@@ -193,6 +198,7 @@ export function queryRunsFacets(
       q: '',
       project: query.project,
       branch: query.branch,
+      archived: query.archived,
     },
     { includeFilters: false },
   );
@@ -236,6 +242,7 @@ const RUN_SELECT = `SELECT run_id as id, agent, eval_spec, description, status, 
       ${SUITE_SQL} as suite,
       skill, parent, mode, command,
       used_agents, used_skills, used_commands,
+      archived_at,
       COALESCE(
         json_extract(meta, '$.passThreshold'),
         json_extract(meta, '$.repeatResults[0].passThreshold')
@@ -254,6 +261,7 @@ const RUN_SELECT = `SELECT run_id as id, agent, eval_spec, description, status, 
 export function mapRunListRow(row: Record<string, unknown>): Record<string, unknown> {
   return {
     ...row,
+    archived: !!row['archived_at'],
     usedAgents: parseStringList(row['used_agents']),
     usedSkills: parseStringList(row['used_skills']),
     usedCommands: parseStringList(row['used_commands']),

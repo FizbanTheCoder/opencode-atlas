@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { formatDurationMs } from '../../lib/format';
 import { scopeQuery } from '../../lib/current-project';
 import { ChipList, KindChip } from '../../components/ChipList';
+import { RunLifecycleButtons } from '../../components/RunLifecycleButtons';
 
 const DEFAULT_RUNS_LIMIT = 50;
 
@@ -28,6 +29,8 @@ interface Run {
   usedAgents: string[];
   usedSkills: string[];
   usedCommands: string[];
+  archived?: boolean;
+  archived_at?: string | null;
   /** Effective `pass_threshold` (0–1), null when unknown or mixed per case. */
   pass_threshold: number | null;
   case_count: number | null;
@@ -132,13 +135,14 @@ function readFilters(sp: URLSearchParams): Record<FilterKey, string> {
   };
 }
 
-function runsHref(filters: Record<string, string>): string {
+function runsHref(filters: Record<string, string>, archived: boolean): string {
   const sp = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value) sp.set(key, value);
   }
+  const base = archived ? '/archived' : '/runs';
   const q = sp.toString();
-  return q ? `/runs?${q}` : '/runs';
+  return q ? `${base}?${q}` : base;
 }
 
 function optionList(values: string[], selected: string): string[] {
@@ -233,12 +237,12 @@ function FilterSelect({
 export default function RunsPage() {
   return (
     <Suspense fallback={<p style={{ color: '#94a3b8' }}>Loading runs…</p>}>
-      <RunsPageInner />
+      <RunsView archived={false} />
     </Suspense>
   );
 }
 
-function RunsPageInner() {
+export function RunsView({ archived }: { archived: boolean }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const filters = readFilters(searchParams);
@@ -263,10 +267,10 @@ function RunsPageInner() {
     if (qDraft === urlQ) return;
     const timer = setTimeout(() => {
       const next = { ...readFilters(searchParams), q: qDraft, page: '' };
-      router.replace(runsHref(next));
+      router.replace(runsHref(next, archived));
     }, 300);
     return () => clearTimeout(timer);
-  }, [qDraft, urlQ, router, searchParams]);
+  }, [qDraft, urlQ, router, searchParams, archived]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -282,6 +286,7 @@ function RunsPageInner() {
       skill: filters.skill,
       command: filters.command,
       q: filters.q,
+      archived: archived ? '1' : '',
     });
     fetch(`/api/runs${qs}`, { signal: controller.signal })
       .then((r) => {
@@ -315,12 +320,13 @@ function RunsPageInner() {
     filters.q,
     filters.page,
     filters.limit,
+    archived,
   ]);
 
   const setFilter = (key: FilterKey, value: string, mode: 'push' | 'replace' = 'push') => {
     const next = { ...readFilters(searchParams), [key]: value };
     if (key !== 'page') next.page = '';
-    const href = runsHref(next);
+    const href = runsHref(next, archived);
     if (mode === 'replace') router.replace(href);
     else router.push(href);
   };
@@ -386,7 +392,21 @@ function RunsPageInner() {
           flexWrap: 'wrap',
         }}
       >
-        <h1 style={{ marginTop: 0, marginBottom: 0 }}>Runs</h1>
+        <div>
+          <h1 style={{ marginTop: 0, marginBottom: 0 }}>{archived ? 'Archived runs' : 'Runs'}</h1>
+          {archived ? (
+            <p style={{ margin: '0.35rem 0 0', color: '#94a3b8', fontSize: '0.85rem', maxWidth: '40rem' }}>
+              Archived runs are hidden from Overview, Trends, Compare, and the main Runs list. Restore one to
+              bring it back into stats, or delete it permanently.
+            </p>
+          ) : (
+            <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
+              <Link href="/archived" style={{ color: '#38bdf8', textDecoration: 'none' }}>
+                View archived runs
+              </Link>
+            </p>
+          )}
+        </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
           <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>{rangeLabel}</div>
           {renderPager()}
@@ -482,7 +502,7 @@ function RunsPageInner() {
         {filtered ? (
           <button
             type="button"
-            onClick={() => router.push('/runs')}
+            onClick={() => router.push(archived ? '/archived' : '/runs')}
             style={{ ...controlStyle, cursor: 'pointer', height: '2.15rem' }}
           >
             Clear filters
@@ -516,7 +536,7 @@ function RunsPageInner() {
             color: '#64748b',
           }}
         >
-          No runs found{filtered ? ' for the current filters' : ''}.
+          No {archived ? 'archived ' : ''}runs found{filtered ? ' for the current filters' : ''}.
         </div>
       ) : (
         <div style={{ opacity: loading ? 0.65 : 1 }}>
@@ -541,6 +561,7 @@ function RunsPageInner() {
                   <th style={thStyle}>Branch</th>
                   <th style={thStyle}>Date</th>
                   <th style={thStyle}>Commit</th>
+                  <th style={thStyle}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -602,6 +623,16 @@ function RunsPageInner() {
                     </td>
                     <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem', color: '#94a3b8' }}>
                       {run.git_commit ? run.git_commit.slice(0, 7) : '—'}
+                    </td>
+                    <td style={tdStyle}>
+                      <RunLifecycleButtons
+                        id={run.id}
+                        archived={archived || !!run.archived}
+                        onDone={() => {
+                          setRuns((prev) => prev.filter((r) => r.id !== run.id));
+                          setTotal((n) => Math.max(0, n - 1));
+                        }}
+                      />
                     </td>
                   </tr>
                 ))}

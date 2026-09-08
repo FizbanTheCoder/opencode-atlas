@@ -23,11 +23,13 @@ export function ensureDashboardSchema(db: Database.Database): void {
     'used_agents',
     'used_skills',
     'used_commands',
+    'archived_at',
   ];
   for (const col of runAdds) {
     if (!runCols.has(col)) db.exec(`ALTER TABLE runs ADD COLUMN ${col} TEXT`);
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_suite ON runs(suite)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_archived ON runs(archived_at)`);
 
   const tcCols = new Set(
     (db.prepare(`PRAGMA table_info(test_cases)`).all() as { name: string }[]).map((c) => c.name),

@@ -35,6 +35,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <strong style={{ fontSize: '1.2rem', color: '#38bdf8' }}>agent-eval</strong>
           <a href="/" style={{ color: '#94a3b8', textDecoration: 'none' }}>Overview</a>
           <a href="/runs" style={{ color: '#94a3b8', textDecoration: 'none' }}>Runs</a>
+          <a href="/archived" style={{ color: '#94a3b8', textDecoration: 'none' }}>Archived</a>
           <a href="/run" style={{ color: '#94a3b8', textDecoration: 'none' }}>Run</a>
           <a href="/editor" style={{ color: '#94a3b8', textDecoration: 'none' }}>Editor</a>
           <a href="/compare" style={{ color: '#94a3b8', textDecoration: 'none' }}>Compare</a>
