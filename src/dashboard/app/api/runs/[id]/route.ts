@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { openDashboardDb } from '../../../../lib/db';
-import { archiveRun, deleteRun, restoreRun } from '../../../../../storage/runs';
+import { archiveRun, deleteRun, restoreRun } from '../../../../lib/run-lifecycle';
 
 /** Repeat aggregate as persisted in `runs.meta`, minus the nested run copies. */
 interface RepeatSummary {
