@@ -29,6 +29,7 @@ interface Run {
   usedAgents: string[];
   usedSkills: string[];
   usedCommands: string[];
+  usedModels: string[];
   archived?: boolean;
   archived_at?: string | null;
   /** Effective `pass_threshold` (0–1), null when unknown or mixed per case. */
@@ -44,6 +45,7 @@ interface RunsFacets {
   agents: string[];
   skills: string[];
   commands: string[];
+  models: string[];
 }
 
 interface RunsListPayload {
@@ -63,11 +65,12 @@ const EMPTY_FACETS: RunsFacets = {
   agents: [],
   skills: [],
   commands: [],
+  models: [],
 };
 
 const PAGE_SIZES = [25, 50, 100, 200];
 
-type FilterKey = 'suite' | 'status' | 'runner' | 'agent' | 'skill' | 'command' | 'q' | 'page' | 'limit';
+type FilterKey = 'suite' | 'status' | 'runner' | 'agent' | 'skill' | 'command' | 'model' | 'q' | 'page' | 'limit';
 
 const statusColor: Record<string, string> = {
   pass: '#22c55e',
@@ -129,6 +132,7 @@ function readFilters(sp: URLSearchParams): Record<FilterKey, string> {
     agent: sp.get('agent') ?? '',
     skill: sp.get('skill') ?? '',
     command: sp.get('command') ?? '',
+    model: sp.get('model') ?? '',
     q: sp.get('q') ?? '',
     page: sp.get('page') ?? '',
     limit: sp.get('limit') ?? '',
@@ -170,6 +174,7 @@ function hasActiveFilters(filters: Record<FilterKey, string>): boolean {
       filters.agent ||
       filters.skill ||
       filters.command ||
+      filters.model ||
       filters.q,
   );
 }
@@ -278,6 +283,7 @@ export function RunsView({ archived }: { archived: boolean }) {
       agent: filters.agent,
       skill: filters.skill,
       command: filters.command,
+      model: filters.model,
       q: filters.q,
       archived: archived ? '1' : '',
     });
@@ -310,6 +316,7 @@ export function RunsView({ archived }: { archived: boolean }) {
     filters.agent,
     filters.skill,
     filters.command,
+    filters.model,
     filters.q,
     filters.page,
     filters.limit,
@@ -427,7 +434,7 @@ export function RunsView({ archived }: { archived: boolean }) {
             type="search"
             value={qDraft}
             onChange={(e) => setQDraft(e.target.value)}
-            placeholder="Suite, run id, agent, skill…"
+            placeholder="Suite, run id, agent, skill, model…"
             aria-label="Search runs"
             style={{ ...controlStyle, width: '100%', boxSizing: 'border-box' }}
           />
@@ -473,6 +480,13 @@ export function RunsView({ archived }: { archived: boolean }) {
           allLabel="All commands"
           options={optionList(facets.commands, filters.command)}
           onChange={(v) => setFilter('command', v)}
+        />
+        <FilterSelect
+          label="Model"
+          value={filters.model}
+          allLabel="All models"
+          options={optionList(facets.models, filters.model)}
+          onChange={(v) => setFilter('model', v)}
         />
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '7rem' }}>
           <span style={{ fontSize: '0.7rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -544,6 +558,7 @@ export function RunsView({ archived }: { archived: boolean }) {
                   <th style={thStyle}>Agents</th>
                   <th style={thStyle}>Skills</th>
                   <th style={thStyle}>Commands</th>
+                  <th style={thStyle}>Model</th>
                   <th style={thStyle}>Runner</th>
                   <th style={thStyle}>Status</th>
                   <th style={thStyle} title="Cases meeting pass_threshold / total cases">
@@ -590,6 +605,9 @@ export function RunsView({ archived }: { archived: boolean }) {
                     </td>
                     <td style={tdStyle}>
                       <ChipList items={run.usedCommands ?? []} kind="command" />
+                    </td>
+                    <td style={tdStyle}>
+                      <ChipList items={run.usedModels ?? []} kind="model" />
                     </td>
                     <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>
                       {run.runner ?? '—'}

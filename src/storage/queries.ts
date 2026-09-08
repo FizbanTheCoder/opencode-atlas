@@ -43,10 +43,12 @@ export interface SuiteSummary {
 export interface TrendFilter {
   agent?: string;
   suite?: string;
+  /** Distinct model id stored in `used_models` (e.g. `opencode/gpt-5.5`). */
+  model?: string;
 }
 
 /**
- * Get daily trend data, optionally filtered by suite (eval file) or agent.
+ * Get daily trend data, optionally filtered by suite (eval file), agent, or model.
  * Returns one TrendPoint per day ordered chronologically.
  */
 export function getTrends(db: BetterSqlite3.Database, filter?: string | TrendFilter): TrendPoint[] {
@@ -60,6 +62,12 @@ export function getTrends(db: BetterSqlite3.Database, filter?: string | TrendFil
   } else if (opts.agent) {
     conditions.push('agent = @agent');
     params['agent'] = opts.agent;
+  }
+  if (opts.model) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(TRIM(used_models), ''), '[]')) WHERE json_each.value = @model)`,
+    );
+    params['model'] = opts.model;
   }
   const where = `WHERE ${conditions.join(' AND ')}`;
 
@@ -147,6 +155,7 @@ export interface SuiteDashboardRow {
   usedAgents: string[];
   usedSkills: string[];
   usedCommands: string[];
+  usedModels: string[];
 }
 
 interface RawSuiteRun {
@@ -159,6 +168,7 @@ interface RawSuiteRun {
   used_agents: string | null;
   used_skills: string | null;
   used_commands: string | null;
+  used_models: string | null;
   status: string;
   timestamp: string;
   total_cost: number;
@@ -207,6 +217,7 @@ export function aggregateSuiteDashboard(rows: RawSuiteRun[]): SuiteDashboardRow[
       usedAgents: mergeStringLists(...list.map((r) => parseStringList(r.used_agents))),
       usedSkills: mergeStringLists(...list.map((r) => parseStringList(r.used_skills))),
       usedCommands: mergeStringLists(...list.map((r) => parseStringList(r.used_commands))),
+      usedModels: mergeStringLists(...list.map((r) => parseStringList(r.used_models))),
     });
   }
   out.sort((a, b) => a.suite.localeCompare(b.suite));

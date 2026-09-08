@@ -84,6 +84,8 @@ export interface RunResult {
   usedAgents?: string[];
   usedSkills?: string[];
   usedCommands?: string[];
+  /** Distinct models observed (declared `runner.model` + `model_call` traces). */
+  usedModels?: string[];
   /** Eval YAML `description` (shown in dashboard instead of repeating agent). */
   description?: string;
   timestamp: Date;

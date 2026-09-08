@@ -139,6 +139,7 @@ describe('runs storage', () => {
         usedAgents: ['orchestrator', 'test-wizard'],
         usedSkills: ['gauge-code-guard'],
         usedCommands: ['write-eval'],
+        usedModels: ['opencode/gpt-5.5', 'anthropic/claude-sonnet-4-5'],
       });
       insertRun(db, run);
       const got = getRun(db, 'run-suite')!;
@@ -149,6 +150,8 @@ describe('runs storage', () => {
       expect(got.usedAgents).toEqual(['orchestrator', 'test-wizard']);
       expect(got.usedSkills).toEqual(['gauge-code-guard']);
       expect(got.usedCommands).toEqual(['write-eval']);
+      expect(got.usedModels).toEqual(['anthropic/claude-sonnet-4-5', 'opencode/gpt-5.5']);
+      expect(listRuns(db, { suite: 'twu-caveman' })[0]?.used_models).toContain('opencode/gpt-5.5');
       expect(listRuns(db, { suite: 'twu-caveman' })).toHaveLength(1);
     });
 

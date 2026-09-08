@@ -37,6 +37,7 @@ interface SuiteRunRow {
   used_agents: string | null;
   used_skills: string | null;
   used_commands: string | null;
+  used_models: string | null;
   status: string;
   timestamp: string;
   total_cost: number;
@@ -58,7 +59,7 @@ export function GET(request: NextRequest) {
       SELECT
         ${SUITE_SQL} as suite,
         agent, skill, parent, mode, command,
-        used_agents, used_skills, used_commands,
+        used_agents, used_skills, used_commands, used_models,
         status, timestamp, total_cost, total_duration,
         ${CASE_COUNT_SQL} as caseCount,
         ${CASES_PASSED_SQL} as casesPassed
@@ -91,6 +92,7 @@ export function GET(request: NextRequest) {
           usedAgents: mergeStringLists(...list.map((r) => parseStringList(r.used_agents))),
           usedSkills: mergeStringLists(...list.map((r) => parseStringList(r.used_skills))),
           usedCommands: mergeStringLists(...list.map((r) => parseStringList(r.used_commands))),
+          usedModels: mergeStringLists(...list.map((r) => parseStringList(r.used_models))),
           totalRuns,
           lastStatus: newest.status,
           totalCases,

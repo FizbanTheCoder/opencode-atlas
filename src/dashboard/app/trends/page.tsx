@@ -20,6 +20,7 @@ try {
 interface Suite {
   suite: string;
   totalRuns: number;
+  usedModels?: string[];
 }
 
 interface TrendPoint {
@@ -156,6 +157,7 @@ function FallbackTable({ data }: { data: TrendPoint[] }) {
 export default function TrendsPage() {
   const [suites, setSuites] = useState<Suite[]>([]);
   const [selectedSuite, setSelectedSuite] = useState('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [trends, setTrends] = useState<TrendPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -173,11 +175,21 @@ export default function TrendsPage() {
       });
   }, []);
 
-  /* Fetch trends when selected suite changes */
+  const models = useMemo(() => {
+    const set = new Set<string>();
+    for (const suite of suites) {
+      for (const model of suite.usedModels ?? []) {
+        if (model.trim()) set.add(model);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [suites]);
+
+  /* Fetch trends when selected suite or model changes */
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const url = `/api/trends${scopeQuery({ suite: selectedSuite })}`;
+    const url = `/api/trends${scopeQuery({ suite: selectedSuite, model: selectedModel })}`;
     fetch(url)
       .then((r) => {
         if (!r.ok) throw new Error(`Trends API ${r.status}`);
@@ -189,7 +201,7 @@ export default function TrendsPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [selectedSuite]);
+  }, [selectedSuite, selectedModel]);
 
   /* Derived chart data */
   const labels = useMemo(() => trends.map((t) => t.date), [trends]);
@@ -251,18 +263,34 @@ export default function TrendsPage() {
             Pass rate, cost, and duration trends per eval suite (YAML file).
           </p>
         </div>
-        <select
-          value={selectedSuite}
-          onChange={(e) => setSelectedSuite(e.target.value)}
-          style={selectStyle}
-        >
-          <option value="">All suites</option>
-          {suites.map((a) => (
-            <option key={a.suite} value={a.suite}>
-              {a.suite}
-            </option>
-          ))}
-        </select>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <select
+            value={selectedSuite}
+            onChange={(e) => setSelectedSuite(e.target.value)}
+            style={selectStyle}
+            aria-label="Suite"
+          >
+            <option value="">All suites</option>
+            {suites.map((a) => (
+              <option key={a.suite} value={a.suite}>
+                {a.suite}
+              </option>
+            ))}
+          </select>
+          <select
+            value={selectedModel}
+            onChange={(e) => setSelectedModel(e.target.value)}
+            style={selectStyle}
+            aria-label="Model"
+          >
+            <option value="">All models</option>
+            {models.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {loading && (
@@ -295,7 +323,8 @@ export default function TrendsPage() {
             color: '#64748b',
           }}
         >
-          No trend data available{selectedSuite ? ` for ${selectedSuite}` : ''}.
+          No trend data available{selectedSuite ? ` for ${selectedSuite}` : ''}
+          {selectedModel ? ` (${selectedModel})` : ''}.
         </div>
       )}
 

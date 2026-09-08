@@ -100,6 +100,7 @@ interface RunDetail {
   used_agents: string | null;
   used_skills: string | null;
   used_commands: string | null;
+  used_models: string | null;
   /** Effective `pass_threshold` for the run (null when cases disagree). */
   passThreshold: number | null;
   /** Present only for cases that ran more than once. */
@@ -303,11 +304,12 @@ export default function RunDetailPage() {
           </div>
         </div>
         <div style={{ ...cardStyle, gridColumn: 'span 2' }}>
-          <div style={labelStyle}>Used agents / skills / commands</div>
+          <div style={labelStyle}>Used agents / skills / commands / models</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
             <ChipList items={parseStringList(run.used_agents)} kind="agent" empty="no agents recorded" />
             <ChipList items={parseStringList(run.used_skills)} kind="skill" empty="no skills recorded" />
             <ChipList items={parseStringList(run.used_commands)} kind="command" empty="no commands recorded" />
+            <ChipList items={parseStringList(run.used_models)} kind="model" empty="no models recorded" />
           </div>
         </div>
         <div style={{ ...cardStyle, gridColumn: 'span 2' }}>

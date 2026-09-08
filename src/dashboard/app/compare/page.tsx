@@ -52,7 +52,8 @@ const tdStyle: React.CSSProperties = {
 function formatRunLabel(run: RunSummary): string {
   const shortId = run.id.slice(0, 8);
   const date = new Date(run.timestamp).toLocaleDateString();
-  return `${shortId} — ${run.agent} — ${date}`;
+  const models = run.usedModels.length ? ` · ${run.usedModels.join(', ')}` : '';
+  return `${shortId} — ${run.agent}${models} — ${date}`;
 }
 
 function formatTokens(n: number): string {
@@ -206,6 +207,14 @@ export default function ComparePage() {
               delta: run2.testCases.length - run1.testCases.length,
               deltaStr: formatDelta(run2.testCases.length - run1.testCases.length, String),
               color: deltaColor(run2.testCases.length - run1.testCases.length, true),
+            },
+            {
+              label: 'Model',
+              v1: run1.usedModels.join(', ') || '—',
+              v2: run2.usedModels.join(', ') || '—',
+              delta: run1.usedModels.join('\0') === run2.usedModels.join('\0') ? 0 : 1,
+              deltaStr: 'changed',
+              color: '#f59e0b',
             },
           ];
         })()

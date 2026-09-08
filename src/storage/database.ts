@@ -40,6 +40,7 @@ export function initDatabase(filepath: string): Database.Database {
       used_agents    TEXT,
       used_skills    TEXT,
       used_commands  TEXT,
+      used_models    TEXT,
       archived_at    TEXT
     );
 
@@ -125,6 +126,7 @@ const RUN_OPTIONAL_COLUMNS = [
   'used_agents',
   'used_skills',
   'used_commands',
+  'used_models',
   'archived_at',
 ] as const;
 

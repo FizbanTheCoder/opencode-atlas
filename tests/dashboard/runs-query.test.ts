@@ -67,15 +67,16 @@ describe('parseRunsListSearchParams', () => {
     expect(q.suite).toBe('twu');
   });
 
-  it('accepts status/runner/search filters', () => {
+  it('accepts status/runner/search/model filters', () => {
     const q = parseRunsListSearchParams(
-      new URLSearchParams('status=fail&runner=copilot&q=wizard&page=3&limit=25'),
+      new URLSearchParams('status=fail&runner=copilot&q=wizard&page=3&limit=25&model=opencode/gpt-5.5'),
     );
     expect(q.status).toBe('fail');
     expect(q.runner).toBe('copilot');
     expect(q.q).toBe('wizard');
     expect(q.page).toBe(3);
     expect(q.limit).toBe(25);
+    expect(q.model).toBe('opencode/gpt-5.5');
   });
 });
 
@@ -105,6 +106,7 @@ describe('queryRunsList', () => {
         status: 'pass',
         usedAgents: ['wizard', 'reviewer'],
         usedSkills: ['qualify'],
+        usedModels: ['opencode/gpt-5.5'],
         timestamp: new Date(`2025-02-01T00:${String(i).padStart(2, '0')}:00Z`),
         projectPath: '/p/a',
         git: { branch: 'main', commit: 'aaa', dirty: false },
@@ -120,6 +122,7 @@ describe('queryRunsList', () => {
       runner: 'copilot',
       status: 'fail',
       usedSkills: ['gauge-code-guard'],
+      usedModels: ['anthropic/claude-sonnet-4-5'],
       description: 'legacy skill run',
       timestamp: new Date('2025-03-01T00:00:00Z'),
       projectPath: '/p/a',
@@ -135,6 +138,7 @@ describe('queryRunsList', () => {
       runner: 'cli',
       status: 'error',
       usedCommands: ['greet'],
+      usedModels: ['opencode/deepseek-v4-flash'],
       timestamp: new Date('2025-04-01T00:00:00Z'),
       projectPath: '/p/b',
       git: { branch: 'main', commit: 'ccc', dirty: false },
@@ -155,6 +159,7 @@ describe('queryRunsList', () => {
       agent: '',
       skill: '',
       command: '',
+      model: '',
       q: '',
       project: '',
       branch: '',
@@ -200,6 +205,14 @@ describe('queryRunsList', () => {
     expect(q({ agent: 'reviewer' }).total).toBe(12);
     expect(q({ skill: 'gauge-code-guard' }).total).toBe(1);
     expect(q({ command: 'greet' }).total).toBe(1);
+  });
+
+  it('filters by used model and lists model facets', () => {
+    expect(q({ model: 'opencode/gpt-5.5' }).total).toBe(12);
+    expect(q({ model: 'anthropic/claude-sonnet-4-5' }).runs[0]?.['id']).toBe('fail-skill');
+    const listed = q({ project: '/p/a' });
+    expect(listed.filters.models).toEqual(['anthropic/claude-sonnet-4-5', 'opencode/gpt-5.5']);
+    expect(q({ suite: 'alpha-suite' }).runs[0]?.['usedModels']).toEqual(['opencode/gpt-5.5']);
   });
 
   it('searches suite, description, and run id', () => {

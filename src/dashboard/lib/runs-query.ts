@@ -15,6 +15,7 @@ export interface RunsListQuery {
   agent: string;
   skill: string;
   command: string;
+  model: string;
   q: string;
   project: string;
   branch: string;
@@ -31,6 +32,7 @@ export interface RunsListFacets {
   agents: string[];
   skills: string[];
   commands: string[];
+  models: string[];
 }
 
 export interface RunsListResponse {
@@ -70,6 +72,7 @@ export function parseRunsListSearchParams(
     agent: trimParam(params.get('agent')),
     skill: trimParam(params.get('skill')),
     command: trimParam(params.get('command')),
+    model: trimParam(params.get('model')),
     q: trimParam(params.get('q')),
     project: trimParam(params.get('project')),
     branch: trimParam(params.get('branch')),
@@ -91,7 +94,7 @@ function andJoin(parts: string[]): string {
 export function buildRunsListWhere(
   query: Pick<
     RunsListQuery,
-    'suite' | 'status' | 'runner' | 'agent' | 'skill' | 'command' | 'q' | 'project' | 'branch' | 'archived'
+    'suite' | 'status' | 'runner' | 'agent' | 'skill' | 'command' | 'model' | 'q' | 'project' | 'branch' | 'archived'
   >,
   opts: { includeFilters?: boolean } = {},
 ): { clause: string; params: unknown[] } {
@@ -135,12 +138,16 @@ export function buildRunsListWhere(
     conditions.push(`(command = ? OR ${jsonArrayContains('used_commands')})`);
     params.push(query.command, query.command);
   }
+  if (query.model) {
+    conditions.push(jsonArrayContains('used_models'));
+    params.push(query.model);
+  }
   if (query.q) {
     const like = likeContains(query.q);
     conditions.push(
-      `(${SUITE_SQL} LIKE ? ESCAPE '\\' OR IFNULL(eval_spec, '') LIKE ? ESCAPE '\\' OR IFNULL(description, '') LIKE ? ESCAPE '\\' OR run_id LIKE ? ESCAPE '\\' OR IFNULL(agent, '') LIKE ? ESCAPE '\\' OR IFNULL(skill, '') LIKE ? ESCAPE '\\' OR IFNULL(command, '') LIKE ? ESCAPE '\\')`,
+      `(${SUITE_SQL} LIKE ? ESCAPE '\\' OR IFNULL(eval_spec, '') LIKE ? ESCAPE '\\' OR IFNULL(description, '') LIKE ? ESCAPE '\\' OR run_id LIKE ? ESCAPE '\\' OR IFNULL(agent, '') LIKE ? ESCAPE '\\' OR IFNULL(skill, '') LIKE ? ESCAPE '\\' OR IFNULL(command, '') LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(TRIM(used_models), ''), '[]')) WHERE json_each.value LIKE ? ESCAPE '\\'))`,
     );
-    params.push(like, like, like, like, like, like, like);
+    params.push(like, like, like, like, like, like, like, like);
   }
 
   return { clause: andJoin(conditions), params };
@@ -195,6 +202,7 @@ export function queryRunsFacets(
       agent: '',
       skill: '',
       command: '',
+      model: '',
       q: '',
       project: query.project,
       branch: query.branch,
@@ -232,6 +240,16 @@ export function queryRunsFacets(
     agents: distinctNames(db, 'agent', 'used_agents', scope),
     skills: distinctNames(db, 'skill', 'used_skills', scope),
     commands: distinctNames(db, 'command', 'used_commands', scope),
+    models: distinctValues(
+      db,
+      `SELECT DISTINCT json_each.value AS v
+       FROM runs, json_each(COALESCE(NULLIF(TRIM(used_models), ''), '[]'))
+       ${whereSql(
+         andJoin([scope.clause, `json_each.value IS NOT NULL AND TRIM(json_each.value) != ''`]),
+       )}
+       ORDER BY v COLLATE NOCASE`,
+      scope.params,
+    ),
   };
 }
 
@@ -241,7 +259,7 @@ const RUN_SELECT = `SELECT run_id as id, agent, eval_spec, description, status, 
       git_branch, git_commit,
       ${SUITE_SQL} as suite,
       skill, parent, mode, command,
-      used_agents, used_skills, used_commands,
+      used_agents, used_skills, used_commands, used_models,
       archived_at,
       COALESCE(
         json_extract(meta, '$.passThreshold'),
@@ -265,6 +283,7 @@ export function mapRunListRow(row: Record<string, unknown>): Record<string, unkn
     usedAgents: parseStringList(row['used_agents']),
     usedSkills: parseStringList(row['used_skills']),
     usedCommands: parseStringList(row['used_commands']),
+    usedModels: parseStringList(row['used_models']),
     target: formatTarget({
       agent: row['agent'] as string | null,
       skill: row['skill'] as string | null,

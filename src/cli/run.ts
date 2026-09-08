@@ -436,7 +436,11 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
       c.runs.some((t) => t.status === 'error' || t.status === 'timeout'),
     );
 
-    const used = collectUsedInventory(spec, allTestCaseResults.flatMap((tc) => tc.trace));
+    const used = collectUsedInventory(
+      spec,
+      allTestCaseResults.flatMap((tc) => tc.trace),
+      { models: ctx.defaultModel ? [ctx.defaultModel] : [] },
+    );
     const suite = suiteNameFromSpec(spec);
     const runResult: RunResult = {
       runId: randomUUID(),
@@ -450,6 +454,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
       usedAgents: used.agents,
       usedSkills: used.skills,
       usedCommands: used.commands,
+      usedModels: used.models,
       description: spec.description,
       timestamp: new Date(),
       project: runProjectName,

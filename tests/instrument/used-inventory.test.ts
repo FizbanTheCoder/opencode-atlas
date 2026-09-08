@@ -47,4 +47,31 @@ describe('collectUsedInventory', () => {
     expect(used.agents).toEqual(['eval-writer']);
     expect(used.skills).toEqual(['typescript']);
   });
+
+  it('collects distinct models from model_call traces and declared runner.model', () => {
+    const traces: TraceEntry[] = [
+      entry('model_call', 'opencode/gpt-5.5', { model: 'opencode/gpt-5.5' }),
+      entry('model_call', 'opencode/gpt-5.5', { model: 'opencode/gpt-5.5' }),
+      entry('model_call', 'anthropic/claude-sonnet-4-5', { model: 'anthropic/claude-sonnet-4-5' }),
+      entry('tool_call', 'bash'),
+    ];
+    const used = collectUsedInventory(
+      { agent: 'eval-writer', mode: 'standalone', runner: { model: 'opencode/gpt-5.5' } },
+      traces,
+      { models: ['opencode/deepseek-v4-flash'] },
+    );
+    expect(used.models).toEqual([
+      'anthropic/claude-sonnet-4-5',
+      'opencode/deepseek-v4-flash',
+      'opencode/gpt-5.5',
+    ]);
+  });
+
+  it('skips unknown/empty model names and still records a declared model without traces', () => {
+    const used = collectUsedInventory(
+      { agent: 'greeter', mode: 'standalone', runner: { model: 'opencode/gpt-5.5' } },
+      [entry('model_call', 'unknown'), entry('model_call', '  ')],
+    );
+    expect(used.models).toEqual(['opencode/gpt-5.5']);
+  });
 });
