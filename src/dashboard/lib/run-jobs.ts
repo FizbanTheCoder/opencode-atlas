@@ -93,6 +93,9 @@ function ingestLine(job: JobRecord, line: string): void {
   const event = parseProgressLine(line.replace(/\r$/, ''));
   if (event) {
     job.progress = applyProgressEvent(job.progress, event);
+    if (event.type === 'run-done' && event.runId && !job.runIds.includes(event.runId)) {
+      job.runIds.push(event.runId);
+    }
     return;
   }
   job.log += `${line}\n`;
@@ -144,7 +147,6 @@ export interface StartEvalJobOptions {
   repoRoot?: string;
   env?: NodeJS.ProcessEnv;
   spawnChild?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
-  resolveNewRunIds?: () => string[];
 }
 
 function pruneJobs(): void {
@@ -188,11 +190,6 @@ export function startEvalJob(opts: StartEvalJobOptions): JobPublic {
     job.exitCode = code;
     job.finishedAt = new Date().toISOString();
     job.child = null;
-    try {
-      job.runIds = opts.resolveNewRunIds?.() ?? job.runIds;
-    } catch {
-      /* keep existing runIds */
-    }
     if (job.cancelled) {
       job.status = 'cancelled';
     } else if (job.status !== 'error') {

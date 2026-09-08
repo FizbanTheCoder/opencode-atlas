@@ -2,25 +2,11 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, statSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import Database from 'better-sqlite3';
 import { getCliPath, getRepoRoot, getDbPath } from '../../../lib/agent-eval-paths';
 import { startEvalJob, getJob, listJobs, cancelJob } from '../../../lib/run-jobs';
+import { existingAllowedProject } from '../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
-
-function existingRunIds(): Set<string> {
-  try {
-    const db = new Database(getDbPath(), { readonly: true });
-    try {
-      const rows = db.prepare('SELECT run_id FROM runs').all() as { run_id: string }[];
-      return new Set(rows.map((r) => r.run_id));
-    } finally {
-      db.close();
-    }
-  } catch {
-    return new Set();
-  }
-}
 
 export async function POST(request: NextRequest) {
   let body: { projectPath?: string; projectName?: string; evalsDir?: string; agent?: string; tag?: string; spec?: string; case?: string };
@@ -34,7 +20,10 @@ export async function POST(request: NextRequest) {
   if (!rawProject) {
     return NextResponse.json({ error: 'projectPath is required' }, { status: 400 });
   }
-  const projectPath = resolve(rawProject);
+  const projectPath = existingAllowedProject(rawProject);
+  if (!projectPath) {
+    return NextResponse.json({ error: `Not an allowlisted project directory: ${resolve(rawProject)}` }, { status: 400 });
+  }
   if (!existsSync(projectPath) || !statSync(projectPath).isDirectory()) {
     return NextResponse.json({ error: `Not a directory: ${projectPath}` }, { status: 400 });
   }
@@ -63,17 +52,12 @@ export async function POST(request: NextRequest) {
   if (body.spec?.trim()) args.push('--spec', body.spec.trim());
   if (body.case?.trim()) args.push('--case', body.case.trim());
 
-  const before = existingRunIds();
   const job = startEvalJob({
     projectPath,
     evalsDir,
     args,
     repoRoot: getRepoRoot(),
     env: { ...process.env, AGENT_EVAL_DB: getDbPath() },
-    resolveNewRunIds: () => {
-      const after = existingRunIds();
-      return [...after].filter((rid) => !before.has(rid));
-    },
   });
 
   return NextResponse.json({ jobId: job.id, status: job.status, progress: job.progress }, { status: 202 });

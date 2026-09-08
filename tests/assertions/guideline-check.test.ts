@@ -133,11 +133,14 @@ describe('buildEvalPrompt', () => {
 });
 
 describe('assertGuidelineCheck', () => {
+  const ws = { cwd: TMP_DIR };
+
   it('fails clearly when no judge is configured', async () => {
     const result = await assertGuidelineCheck(
       'agent output',
       sampleTrace,
-      join(TMP_DIR, 'guidelines.md'),
+      'guidelines.md',
+      ws,
     );
     expect(result.passed).toBe(false);
     expect(result.type).toBe('guideline-check');
@@ -148,8 +151,8 @@ describe('assertGuidelineCheck', () => {
     const result = await assertGuidelineCheck(
       'agent output',
       sampleTrace,
-      join(TMP_DIR, 'guidelines.md'),
-      { judge: fakeJudge('{"compliant": true, "score": 1, "violations": [], "passed_guidelines": 3, "total_guidelines": 3}') },
+      'guidelines.md',
+      { ...ws, judge: fakeJudge('{"compliant": true, "score": 1, "violations": [], "passed_guidelines": 3, "total_guidelines": 3}') },
     );
     expect(result.passed).toBe(true);
     expect(JSON.parse(result.actual!).compliant).toBe(true);
@@ -159,8 +162,9 @@ describe('assertGuidelineCheck', () => {
     const result = await assertGuidelineCheck(
       'agent output',
       sampleTrace,
-      join(TMP_DIR, 'guidelines.md'),
+      'guidelines.md',
       {
+        ...ws,
         judge: fakeJudge(
           '{"compliant": false, "score": 0.2, "violations": [{"guideline": "Testing", "finding": "no tests", "severity": "high"}], "passed_guidelines": 2, "total_guidelines": 3}',
         ),
@@ -175,8 +179,8 @@ describe('assertGuidelineCheck', () => {
     const result = await assertGuidelineCheck(
       'agent output',
       sampleTrace,
-      join(TMP_DIR, 'guidelines.md'),
-      { judge: fakeJudge('the output looks fine to me') },
+      'guidelines.md',
+      { ...ws, judge: fakeJudge('the output looks fine to me') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('could not parse');
@@ -186,8 +190,8 @@ describe('assertGuidelineCheck', () => {
     const result = await assertGuidelineCheck(
       'output',
       sampleTrace,
-      join(TMP_DIR, 'nonexistent.md'),
-      { judge: fakeJudge('{"compliant": true}') },
+      'nonexistent.md',
+      { ...ws, judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('Failed to load guidelines');
@@ -197,8 +201,8 @@ describe('assertGuidelineCheck', () => {
     const result = await assertGuidelineCheck(
       'output',
       sampleTrace,
-      join(TMP_DIR, 'empty.md'),
-      { judge: fakeJudge('{"compliant": true}') },
+      'empty.md',
+      { ...ws, judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('empty');
@@ -208,20 +212,34 @@ describe('assertGuidelineCheck', () => {
     const result = await assertGuidelineCheck(
       'output',
       sampleTrace,
-      join(TMP_DIR, 'guidelines.md'),
-      { sections: ['Nonexistent Section'], judge: fakeJudge('{"compliant": true}') },
+      'guidelines.md',
+      { ...ws, sections: ['Nonexistent Section'], judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('No matching sections');
   });
+
+  it('fails when the guidelines path escapes the workspace', async () => {
+    const result = await assertGuidelineCheck(
+      'output',
+      sampleTrace,
+      '../package.json',
+      { cwd: TMP_DIR, judge: fakeJudge('{"compliant": true}') },
+    );
+    expect(result.passed).toBe(false);
+    expect(result.message).toMatch(/escapes workspace/i);
+  });
 });
 
 describe('assertAgentsMdCheck', () => {
+  const ws = { cwd: TMP_DIR };
+
   it('fails clearly when no judge is configured', async () => {
     const result = await assertAgentsMdCheck(
       'agent output',
       sampleTrace,
-      join(TMP_DIR, 'AGENTS.md'),
+      'AGENTS.md',
+      ws,
     );
     expect(result.passed).toBe(false);
     expect(result.type).toBe('agents-md-check');
@@ -232,8 +250,8 @@ describe('assertAgentsMdCheck', () => {
     const result = await assertAgentsMdCheck(
       'agent output',
       sampleTrace,
-      join(TMP_DIR, 'AGENTS.md'),
-      { judge: fakeJudge('{"compliant": true, "score": 1, "violations": []}') },
+      'AGENTS.md',
+      { ...ws, judge: fakeJudge('{"compliant": true, "score": 1, "violations": []}') },
     );
     expect(result.passed).toBe(true);
     expect(JSON.parse(result.actual!).compliant).toBe(true);
@@ -243,8 +261,8 @@ describe('assertAgentsMdCheck', () => {
     const result = await assertAgentsMdCheck(
       'output',
       sampleTrace,
-      join(TMP_DIR, 'missing-AGENTS.md'),
-      { judge: fakeJudge('{"compliant": true}') },
+      'missing-AGENTS.md',
+      { ...ws, judge: fakeJudge('{"compliant": true}') },
     );
     expect(result.passed).toBe(false);
     expect(result.message).toContain('Failed to load AGENTS.md');

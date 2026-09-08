@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { loadConfig } from '../config.js';
 import { initDatabase } from '../storage/database.js';
 import { getRun } from '../storage/runs.js';
+import { resolveDbPath } from './db-path.js';
 
 function pctChange(prev: number, curr: number): string {
   if (prev === 0) return 'N/A';
@@ -16,7 +17,7 @@ export const compareCommand = new Command('compare')
   .argument('<runId2>', 'Second run ID (current)')
   .action((runId1: string, runId2: string) => {
     const config = loadConfig();
-    const db = initDatabase(config.storage);
+    const db = initDatabase(resolveDbPath({ configStorage: config.storage }));
 
     const run1 = getRun(db, runId1);
     const run2 = getRun(db, runId2);

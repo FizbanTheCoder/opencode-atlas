@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { loadConfig } from '../config.js';
 import { initDatabase } from '../storage/database.js';
 import { listRuns } from '../storage/runs.js';
+import { resolveDbPath } from './db-path.js';
 
 export const historyCommand = new Command('history')
   .description('List previous eval runs')
@@ -9,7 +10,7 @@ export const historyCommand = new Command('history')
   .option('--limit <n>', 'Maximum number of runs to show', '20')
   .action((opts: { agent?: string; limit: string }) => {
     const config = loadConfig();
-    const db = initDatabase(config.storage);
+    const db = initDatabase(resolveDbPath({ configStorage: config.storage }));
 
     const runs = listRuns(db, {
       agent: opts.agent,

@@ -3,6 +3,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import { initDatabase } from '../storage/database.js';
+import { loadConfig } from '../config.js';
+import { resolveDbPath } from './db-path.js';
 
 const IS_WIN = process.platform === 'win32';
 
@@ -24,11 +26,19 @@ function xSpawnSync(command: string, args: string[], cwd: string) {
   return spawnSync(command, args, { cwd, stdio: 'inherit' });
 }
 
+/** Argv for `npx next …` — always binds loopback so the UI is not on 0.0.0.0. */
+export function dashboardNextArgs(opts: { port: string; prod?: boolean }): string[] {
+  const cmd = opts.prod ? 'start' : 'dev';
+  const args = ['next', cmd, '--hostname', '127.0.0.1', '--port', opts.port];
+  if (!opts.prod) args.push('--turbopack');
+  return args;
+}
+
 export const dashboardCommand = new Command('dashboard')
   .description('Launch the eval results dashboard')
-  .option('--port <port>', 'Port to listen on', '3000')
+  .option('--port <port>', 'Port to listen on')
   .option('--prod', 'Run in production mode (next start instead of next dev)')
-  .action((opts: { port: string; prod?: boolean }) => {
+  .action((opts: { port?: string; prod?: boolean }) => {
     const dashboardDir = resolve(process.cwd(), 'src', 'dashboard');
     const cmd = opts.prod ? 'start' : 'dev';
 
@@ -76,16 +86,17 @@ export const dashboardCommand = new Command('dashboard')
     }
 
     // Migrate the eval DB before Next opens it read-only (adds columns like
-    // `runner` that older databases may lack).
-    const dbPath = resolve(process.cwd(), 'agent-eval.db');
+    // `runner` that older databases may lack). Honor AGENT_EVAL_DB / config.storage
+    // instead of always rewriting to ./agent-eval.db.
+    const config = loadConfig();
+    const port = opts.port ?? String(config.dashboard.port || 3000);
+    const dbPath = resolveDbPath({ configStorage: config.storage });
     initDatabase(dbPath).close();
 
-    console.log(`Starting dashboard (next ${cmd}) on port ${opts.port}...`);
-    console.log(`  → http://localhost:${opts.port}`);
+    console.log(`Starting dashboard (next ${cmd}) on 127.0.0.1:${port}...`);
+    console.log(`  → http://127.0.0.1:${port}`);
 
-    const args = ['next', cmd, '--port', opts.port];
-    if (!opts.prod) args.push('--turbopack');  // Use Turbopack in dev mode
-    
+    const args = dashboardNextArgs({ port, prod: opts.prod });
     const child = xSpawn('npx', args, dashboardDir, {
       ...process.env,
       AGENT_EVAL_DB: dbPath,

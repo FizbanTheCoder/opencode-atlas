@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Command } from 'commander';
+import { scanProject } from '../discovery/scanner.js';
 
 const DEFAULT_CONFIG = `evals_dir: ./evals
 storage: ./agent-eval.db
@@ -36,6 +37,67 @@ metrics:
   time_budget: 30
 `;
 
+/** Write one eval stub per discovered agent/skill. Returns created filenames. */
+export function generateOpencodeEvalStubs(cwd: string, evalsDir: string): string[] {
+  const created: string[] = [];
+  const map = scanProject(cwd);
+  for (const agent of map.agents) {
+    const file = `${agent.name}.eval.yaml`;
+    const dest = join(evalsDir, file);
+    if (existsSync(dest)) continue;
+    writeFileSync(dest, agentStubYaml(agent.name), 'utf-8');
+    created.push(file);
+  }
+  for (const skill of map.skills) {
+    const file = `${skill.name}.eval.yaml`;
+    const dest = join(evalsDir, file);
+    if (existsSync(dest)) continue;
+    writeFileSync(dest, skillStubYaml(skill.name), 'utf-8');
+    created.push(file);
+  }
+  return created;
+}
+
+function agentStubYaml(name: string): string {
+  return `agent: ${name}
+description: "Auto-generated eval stub for ${name}"
+level: e2e
+mode: standalone
+
+runner:
+  timeout: 120
+
+test_cases:
+  - id: tc001_basic
+    description: "Agent handles a basic prompt"
+    prompt: "List the files in the current directory."
+    assert:
+      - type: contains
+        value: "."
+    tags: [smoke, auto-generated]
+`;
+}
+
+function skillStubYaml(name: string): string {
+  return `skill: ${name}
+mode: skill
+description: "Auto-generated eval stub for skill ${name}"
+level: e2e
+
+runner:
+  timeout: 120
+
+test_cases:
+  - id: tc001_basic
+    description: "Skill handles a basic prompt"
+    prompt: "Follow the ${name} skill."
+    assert:
+      - type: contains
+        value: "."
+    tags: [smoke, auto-generated]
+`;
+}
+
 export const initCommand = new Command('init')
   .description('Initialize agent-eval project structure')
   .option('--from-opencode', 'Generate eval stubs from OpenCode project')
@@ -70,34 +132,16 @@ export const initCommand = new Command('init')
     }
 
     if (opts.fromOpencode) {
-      // Stub generation from OpenCode project
       console.log('\n  --from-opencode: Scanning for agents and skills...');
-      // Look for .opencode directory
       const opencodeDir = join(cwd, '.opencode');
       if (existsSync(opencodeDir)) {
-        console.log('  Found .opencode/ — generating stubs...');
-        // Generate stub eval specs for discovered agents
-        const agentStubPath = join(evalsDir, 'opencode-agent.eval.yaml');
-        if (!existsSync(agentStubPath)) {
-          const stub = `agent: opencode-default
-description: "Auto-generated eval stub for OpenCode agent"
-level: e2e
-mode: standalone
-
-runner:
-  timeout: 120
-
-test_cases:
-  - id: tc001_basic
-    description: "Agent handles a basic prompt"
-    prompt: "List the files in the current directory."
-    assert:
-      - type: contains
-        value: "."
-    tags: [smoke, auto-generated]
-`;
-          writeFileSync(agentStubPath, stub, 'utf-8');
-          console.log('✓ Created evals/opencode-agent.eval.yaml');
+        const created = generateOpencodeEvalStubs(cwd, evalsDir);
+        if (created.length === 0) {
+          console.log('  Found .opencode/ — stubs already exist or nothing to generate.');
+        } else {
+          for (const file of created) {
+            console.log(`✓ Created evals/${file}`);
+          }
         }
       } else {
         console.log('  No .opencode/ directory found — skipping stub generation.');

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  assertExecParallel,
   expandExecutions,
   passThresholdFor,
   repeatCountFor,
@@ -88,17 +89,30 @@ describe('passThresholdFor', () => {
     expect(passThresholdFor(s, tc({ id: '1' }))).toBe(0.6);
     expect(passThresholdFor(s, tc({ id: '1' }), 80)).toBe(0.8);
   });
+
+  it('treats --threshold 0 as 0% (always pass), not a fallback to 100', () => {
+    const s = spec({ test_cases: [tc({ id: '1' })] });
+    expect(passThresholdFor(s, tc({ id: '1' }), '0')).toBe(0);
+    expect(passThresholdFor(s, tc({ id: '1' }), 0)).toBe(0);
+  });
+
+  it('throws on invalid --threshold instead of coercing to 100', () => {
+    const s = spec({ test_cases: [tc({ id: '1' })] });
+    expect(() => passThresholdFor(s, tc({ id: '1' }), 'nope')).toThrow(/Invalid --threshold/);
+  });
 });
 
 describe('resolveIsolation', () => {
-  it('prefers CLI, then copy over worktree over none, then config', () => {
+  it('prefers CLI, then copy over worktree, then config', () => {
     const worktree = spec({ runner: { isolation: 'worktree' }, test_cases: [tc({ id: '1' })] });
     const copy = spec({ runner: { isolation: 'copy' }, test_cases: [tc({ id: '1' })] });
+    const noneSpec = spec({ runner: { isolation: 'none' }, test_cases: [tc({ id: '1' })] });
     expect(resolveIsolation('none', [copy], 'worktree')).toBe('none');
     expect(resolveIsolation(undefined, [worktree, copy])).toBe('copy');
     expect(resolveIsolation(undefined, [worktree])).toBe('worktree');
     expect(resolveIsolation(undefined, [spec({ test_cases: [tc({ id: '1' })] })], 'copy')).toBe('copy');
     expect(resolveIsolation(undefined, [spec({ test_cases: [tc({ id: '1' })] })])).toBe('none');
+    expect(resolveIsolation(undefined, [noneSpec], 'worktree')).toBe('worktree');
   });
 });
 
@@ -116,8 +130,21 @@ describe('resolveParallel', () => {
     expect(resolveParallel('10', specs, 1)).toBe(10);
   });
 
+  it('throws on invalid --parallel instead of coercing to 1', () => {
+    const specs = [spec({ test_cases: [tc({ id: '1' })] })];
+    expect(() => resolveParallel('nope', specs, 1)).toThrow(/Invalid --parallel/);
+  });
+
   it('falls back to config then 1', () => {
     expect(resolveParallel(undefined, [spec({ test_cases: [tc({ id: '1' })] })], 4)).toBe(4);
     expect(resolveParallel(undefined, [spec({ test_cases: [tc({ id: '1' })] })])).toBe(1);
+  });
+});
+
+describe('assertExecParallel', () => {
+  it('rejects the legacy server runner with concurrency', () => {
+    expect(() => assertExecParallel('server', 2)).toThrow(/process\.chdir is global/);
+    expect(() => assertExecParallel('cli', 4)).not.toThrow();
+    expect(() => assertExecParallel('server', 1)).not.toThrow();
   });
 });

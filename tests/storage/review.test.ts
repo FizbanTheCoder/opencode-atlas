@@ -52,7 +52,7 @@ describe('computeRunStatus', () => {
   });
   it('is fail otherwise', () => {
     expect(computeRunStatus(['pass', 'fail'])).toBe('fail');
-    expect(computeRunStatus(['timeout', 'pass'])).toBe('fail');
+    expect(computeRunStatus(['timeout', 'pass'])).toBe('error');
   });
 });
 
@@ -119,6 +119,19 @@ describe('manual review overrides', () => {
 
   it('throws for an unknown test case id', () => {
     expect(() => reviewTestCase(db, 'nope', 'pass')).toThrow(/Test case not found/);
+  });
+
+  it('rewrites meta.casesPassed at case granularity after an override', () => {
+    const failing = tc({ caseId: 'only', status: 'fail' });
+    const run = makeRun([failing], 'fail');
+    run.meta = { passThreshold: 1, caseCount: 1, casesPassed: 0 };
+    insertRun(db, run);
+
+    reviewTestCase(db, failing.id, 'pass');
+    const row = db.prepare('SELECT meta FROM runs WHERE run_id = ?').get(run.runId) as { meta: string };
+    const meta = JSON.parse(row.meta) as { casesPassed: number; caseCount: number };
+    expect(meta.casesPassed).toBe(1);
+    expect(meta.caseCount).toBe(1);
   });
 
   it('migrates a legacy test_cases table missing the review columns', () => {

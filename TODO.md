@@ -1,71 +1,41 @@
 # agent-eval — Next Steps
 
-## Priority 1: Runner — Agent Definition Loading
+Completed in the eval-result-credibility work:
 
-Problem: OpenCode API `agent` field w session create nie ładuje automatycznie definicji agenta. Runner musi sam załadować `.opencode/agents/<agent>.md` i dołączyć do promptu.
+- [x] `--project-dir` / `--evals-dir` on `agent-eval run`
+- [x] GitHub Actions: `npm test` + dashboard typecheck/`next build`
+- [x] `llm-judge` / `guideline-check` / `agents-md-check` call a real OpenCode judge (not stubs)
+- [x] Regex `(?i)` prefix (other inline flags are not supported)
+- [x] Trajectory is an ordered subsequence of `expect_tools`
+- [x] Parallel + isolation (`--parallel`, `--isolation worktree|copy`)
+- [x] Dashboard Compare field mapping, review overrides, project allowlist
+- [x] Config knobs actually used: `ci.threshold`, `runner.timeout`, `AGENT_EVAL_DB`
 
-**Status**: Zaimplementowane ale nie przetestowane — agent timeout z pełną definicją (13KB kontekstu).
+## Still open
 
-- [ ] Przetestować z mniejszym agentem (np. test-wizard-gauge-validator zamiast test-wizard)
-- [ ] Dodać opcję `--model` do CLI run żeby wybrać szybszy/tańszy model
-- [ ] Rozważyć truncation kontekstu agenta — ładować tylko kluczowe sekcje zamiast pełnego pliku
-- [ ] Sprawdzić czy OpenCode API ma endpoint do bezpośredniego uruchomienia agenta z jego definicją (nie tylko nazwą)
+### Runner
 
-## Priority 2: CLI — projekt-agnostyczny setup
+- [ ] Exercise agent-definition loading with a smaller agent (timeouts with 13KB test-wizard)
+- [ ] CLI `--model` to pick a cheaper/faster model without editing YAML
+- [ ] Truncate agent markdown to key sections instead of the full file
 
-Problem: `agent-eval run` musi być uruchamiany z katalogu projektu testowanego (weles-js), bo OpenCode tworzy sesje w kontekście cwd.
+### CLI
 
-- [ ] Dodać opcję `--project-dir` / `--cwd` do `agent-eval run` — nadpisuje cwd
-- [ ] Dodać opcję `--evals-dir` do `agent-eval run` — ścieżka do eval spec'ów (domyślnie `./evals`)
-- [ ] Umożliwić `agent-eval.config.yaml` w projekcie testowanym (nie tylko w agent-eval repo)
-- [ ] Dodać do `agent-eval init` opcję `--dir <path>` — inicjalizuj w innym katalogu
+- [ ] Allow `agent-eval.config.yaml` in the project under test (not only the harness repo)
+- [ ] `agent-eval init --dir <path>` to initialize somewhere other than cwd
 
-## Priority 3: Dashboard — wiring danych
+### Dashboard
 
-- [ ] Overview page — podłączyć do `/api/agents` (zrobione, działa)
-- [ ] Runs page — naprawić field names (zrobione)
-- [ ] Run detail page — przetestować z prawdziwymi danymi, sprawdzić trace viewer
-- [ ] Compare page — przetestować z dwoma runami
-- [ ] Trends page — przetestować z danymi wielodniowymi (potrzeba runów z różnych dni)
-- [ ] Map page — dodać `--project-dir` query param z configa zamiast cwd
-- [ ] Dodać invocation heatmap do overview
+- [ ] Trends with multi-day data
+- [ ] Invocation heatmap on overview
 
-## Priority 4: Assertions — tuning
+### Publish
 
-- [ ] `guideline-check` — podłączyć do OpenCode LLM (teraz auto-pass stub)
-- [ ] `agents-md-check` — podłączyć do OpenCode LLM (teraz auto-pass stub)
-- [ ] `llm-judge` — podłączyć do OpenCode LLM (teraz auto-pass stub)
-- [ ] `invocation` — przetestować z prawdziwym trace (tool calls z OpenCode events)
-- [ ] Regex `(?i)` fix — zrobione, sprawdzić inne flagi (`(?m)`, `(?s)`)
+- [ ] `npx agent-eval` as a published CLI
+- [ ] Jenkinsfile example in README
 
-## Priority 5: Generator — AI test cases
+### Known issues
 
-- [ ] Przetestować `agent-eval generate --agent test-wizard --dir <weles-js-path>`
-- [ ] Dodać smart truncation definicji agenta (tylko sekcje z phaases/contracts/stop conditions)
-- [ ] Dodać `--categories` flag (happy-path, edge-case, constraint-enforcement)
-- [ ] Generować eval spec'e z `guideline-check` assertions automatycznie
-
-## Priority 6: Publish & CI
-
-- [ ] Push do GitHub: `https://github.com/FizbanTheCoder/agent-eval`
-- [ ] Dodać GitHub Actions workflow: `npm test` na push
-- [ ] Dodać `npx agent-eval` jako global CLI (npm publish)
-- [ ] Dodać Jenkinsfile example do README
-- [ ] Dodać `.npmrc` / scope config jeśli potrzebne
-
-## Priority 7: Advanced features
-
-- [ ] Invocation tracking z OpenCode events — parsować tool calls z response parts
-- [ ] Cost tracking per subagent — zbierać koszt per delegacja
-- [ ] Session management — reużywać sesje między test case'ami (opcjonalnie, oszczędza czas)
-- [ ] Parallel test execution — `--parallel N` odpalanie wielu test case'ów równolegle
-- [ ] Export — `agent-eval export --format csv/json` do analizy zewnętrznej
-- [ ] Webhooks — notify on regression (Slack, email)
-
-## Znane problemy
-
-1. **cwd switching** — `process.chdir()` w runner może nie działać z fetch() (async context). Alternatywa: spawnować osobny process do tworzenia sesji.
-2. **Agent definition size** — test-wizard.md ma 13KB, powoduje timeout z tańszymi modelami. Potrzebna strategie truncation.
-3. **Stare runy w DB** — 3 runy z broken runner (status: error, 0 tokenów). Dodać `agent-eval prune` do czyszczenia.
-4. **Dashboard DB path** — API routes czytają z `AGENT_EVAL_DB` env var lub domyślnie `agent-eval.db` w cwd dashboardu (nie projektu). Potrzebna lepsza konfiguracja.
-5. **gauge-code-guard skill test** — `skill_approves_good_code` zawsze fail bo LLM mimo braku problemów nadal wspomina słowo "violation" w kontekście "no violations found".
+1. **Agent definition size** — test-wizard.md is ~13KB and times out on cheaper models.
+2. **No prune command** — old broken runs stay in SQLite until deleted by hand.
+3. **gauge-code-guard** — `skill_approves_good_code` can fail because the model still says "violation" in "no violations found".

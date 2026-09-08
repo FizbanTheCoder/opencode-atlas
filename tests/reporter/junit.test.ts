@@ -45,4 +45,63 @@ describe('generateJunit', () => {
     expect(xml).toContain('failure');
     expect(xml).toContain('test-wizard');
   });
+
+  it('emits <error> for runner error/timeout cases with no assertions', () => {
+    const run: RunResult = {
+      runId: 'run-err', evalSpec: 'test.eval.yaml', agent: 'test-wizard',
+      timestamp: new Date(), git: null,
+      totalTokens: { input: 0, output: 0 }, totalCost: 0,
+      totalDuration: 1000, status: 'error',
+      testCases: [
+        {
+          id: '1', caseId: 'tc001', status: 'error', output: 'opencode crashed',
+          duration: 500, tokens: { input: 0, output: 0 }, cost: 0,
+          assertions: [],
+          trace: [],
+        },
+        {
+          id: '2', caseId: 'tc002', status: 'timeout', output: 'timed out after 300ms',
+          duration: 300, tokens: { input: 0, output: 0 }, cost: 0,
+          assertions: [],
+          trace: [],
+        },
+      ],
+    };
+
+    generateJunit([run], outPath);
+    const xml = readFileSync(outPath, 'utf-8');
+    expect(xml).toContain('<error');
+    expect(xml).not.toMatch(/<testcase name="tc001"[^/]*\/>/);
+    expect(xml).toContain('failures="2"');
+    expect(xml).toContain('tc001');
+    expect(xml).toContain('tc002');
+  });
+
+  it('disambiguates repeated case ids in testcase names', () => {
+    const run: RunResult = {
+      runId: 'run-rep', evalSpec: 'test.eval.yaml', agent: 'test-wizard',
+      timestamp: new Date(), git: null,
+      totalTokens: { input: 0, output: 0 }, totalCost: 0,
+      totalDuration: 20, status: 'pass',
+      testCases: [
+        {
+          id: '1', caseId: 'tc001', status: 'pass', output: 'ok',
+          duration: 10, tokens: { input: 0, output: 0 }, cost: 0,
+          assertions: [{ type: 'contains', expected: 'ok', actual: 'ok', passed: true }],
+          trace: [],
+        },
+        {
+          id: '2', caseId: 'tc001', status: 'pass', output: 'ok',
+          duration: 10, tokens: { input: 0, output: 0 }, cost: 0,
+          assertions: [{ type: 'contains', expected: 'ok', actual: 'ok', passed: true }],
+          trace: [],
+        },
+      ],
+    };
+
+    generateJunit([run], outPath);
+    const xml = readFileSync(outPath, 'utf-8');
+    expect(xml).toContain('tc001[1/2]');
+    expect(xml).toContain('tc001[2/2]');
+  });
 });

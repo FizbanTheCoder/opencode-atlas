@@ -213,6 +213,8 @@ export interface RunConfig {
   maxContinues?: number;
   /** Test case ID for session log correlation */
   testCaseId?: string;
+  /** Abort the spawned agent process (SIGINT/SIGTERM on the CLI run). */
+  signal?: AbortSignal;
 }
 
 /** Application configuration (agent-eval.config.yaml). */

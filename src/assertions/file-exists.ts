@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { AssertionResult } from '../types.js';
+import { resolveWorkspacePath, workspaceEscapeResult } from './workspace-path.js';
 
 /**
  * Assert that a file exists on the filesystem.
@@ -14,8 +14,13 @@ export function assertFileExists(
   cwd?: string,
 ): AssertionResult {
   const basePath = cwd ?? process.cwd();
-  const filePath = resolve(basePath, file);
-  
+  let filePath: string;
+  try {
+    filePath = resolveWorkspacePath(file, basePath);
+  } catch (err) {
+    return workspaceEscapeResult('file_exists', file, err);
+  }
+
   let exists = false;
   let isFile = false;
   let errorMsg: string | undefined;

@@ -1,5 +1,6 @@
 import type BetterSqlite3 from 'better-sqlite3';
 import type { RunResult, TestCaseResult, AssertionResult, TokenUsage, TraceEntry, GitInfo } from '../types.js';
+import { computeEffectiveRunStatus, patchMetaCasesPassed, type ReviewCaseRow } from './review-meta.js';
 
 /** Flat run row returned by listRuns (no hydrated children). */
 export interface RunRow {
@@ -244,9 +245,7 @@ export type ManualStatus = 'pass' | 'fail' | null;
  * otherwise fail.
  */
 export function computeRunStatus(statuses: string[]): 'pass' | 'fail' | 'error' {
-  if (statuses.some((s) => s === 'error')) return 'error';
-  if (statuses.every((s) => s === 'pass')) return 'pass';
-  return 'fail';
+  return computeEffectiveRunStatus(statuses);
 }
 
 /**
@@ -289,5 +288,15 @@ export function reviewTestCase(
   );
 
   const runStatus = recomputeRunStatus(db, row.run_id);
+  const caseRows = db
+    .prepare('SELECT case_id, status, manual_status FROM test_cases WHERE run_id = ?')
+    .all(row.run_id) as ReviewCaseRow[];
+  const metaRow = db.prepare('SELECT meta FROM runs WHERE run_id = ?').get(row.run_id) as
+    | { meta: string | null }
+    | undefined;
+  db.prepare('UPDATE runs SET meta = ? WHERE run_id = ?').run(
+    patchMetaCasesPassed(metaRow?.meta, caseRows),
+    row.run_id,
+  );
   return { runId: row.run_id, runStatus };
 }

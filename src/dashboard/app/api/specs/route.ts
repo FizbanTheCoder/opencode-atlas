@@ -1,37 +1,15 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join, basename, relative, isAbsolute } from 'node:path';
 import { validateSpecContent, specFileName, isValidSpecName } from '../../../lib/spec-validate';
-import { getProjectsFile } from '../../../lib/agent-eval-paths';
+import { existingAllowedProject } from '../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
 
 /** Resolve the evals directory for a project (defaults to <project>/evals). */
 function evalsDirFor(project: string): string {
   return join(resolve(project), 'evals');
-}
-
-interface StoredProject {
-  path?: string;
-}
-
-function resolveAllowedProject(rawProject: string): string | null {
-  const requested = resolve(rawProject);
-  const file = getProjectsFile();
-  if (!existsSync(file)) return null;
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf-8'));
-    if (!Array.isArray(parsed)) return null;
-    for (const p of parsed as StoredProject[]) {
-      if (!p?.path) continue;
-      const candidate = resolve(p.path);
-      if (candidate === requested) return candidate;
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 /** GET /api/specs?project=<path>            -> { specs: string[] }
@@ -42,8 +20,8 @@ export function GET(request: NextRequest) {
   if (!project) {
     return NextResponse.json({ error: 'project is required' }, { status: 400 });
   }
-  const projAbs = resolveAllowedProject(project);
-  if (!projAbs || !existsSync(projAbs) || !statSync(projAbs).isDirectory()) {
+  const projAbs = existingAllowedProject(project);
+  if (!projAbs) {
     return NextResponse.json({ error: 'Invalid project directory' }, { status: 400 });
   }
   const dir = evalsDirFor(projAbs);
@@ -90,8 +68,8 @@ export async function POST(request: NextRequest) {
   if (!project) return NextResponse.json({ error: 'project is required' }, { status: 400 });
   if (!rawName) return NextResponse.json({ error: 'name is required' }, { status: 400 });
 
-  const projAbs = resolveAllowedProject(project);
-  if (!projAbs || !existsSync(projAbs) || !statSync(projAbs).isDirectory()) {
+  const projAbs = existingAllowedProject(project);
+  if (!projAbs) {
     return NextResponse.json({ error: 'Invalid project directory' }, { status: 400 });
   }
 

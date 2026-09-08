@@ -250,7 +250,7 @@ Output does not include a substring.
 
 ### `regex`
 
-Output matches `pattern`. Supports PCRE-style inline flags `(?i)`, `(?s)`, `(?m)`.
+Output matches `pattern`. The only supported inline flag is `(?i)` (case-insensitive). `(?s)` / `(?m)` are not implemented.
 
 ```yaml
 - type: regex
@@ -281,7 +281,7 @@ An LLM scores the output against `rubric`. Requires `opencode serve` (OpenCode j
 
 ### `trajectory`
 
-Trace must include every tool in `expect_tools` (order not required).
+Trace must include every tool in `expect_tools` as an **ordered subsequence** (other tools may appear in between).
 
 ```yaml
 - type: trajectory

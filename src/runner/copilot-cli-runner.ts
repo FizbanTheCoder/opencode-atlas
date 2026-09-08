@@ -1,4 +1,3 @@
-import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentRunner } from './interface.js';
@@ -7,6 +6,7 @@ import { resolveCopilotExecutable } from './copilot-bin.js';
 import { stripAnsi } from '../reporter/ansi.js';
 import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 import { ensureFallbackModelCall } from '../instrument/model-usage.js';
+import { runTimedProcess, TimedProcessError } from './process.js';
 
 export interface CopilotCliOptions {
   /** Executable name/path (defaults to `copilot`; injectable for tests). */
@@ -198,51 +198,6 @@ export function formatCopilotFailure(code: number | null, stderr: string, stdout
   return `copilot exited ${String(code)}: ${raw || '(no output)'}`;
 }
 
-interface SpawnResult {
-  stdout: string;
-  stderr: string;
-  code: number | null;
-}
-
-function spawnCopilot(exe: string, args: string[]): ChildProcess {
-  const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
-  if (/\.(mjs|cjs|js)$/i.test(exe)) {
-    return spawn(process.execPath, [exe, ...args], { stdio });
-  }
-  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
-    const comspec = process.env['ComSpec'] || 'cmd.exe';
-    return spawn(comspec, ['/d', '/s', '/c', exe, ...args], { stdio, windowsHide: true });
-  }
-  return spawn(exe, args, { stdio });
-}
-
-function runProcess(exe: string, args: string[], timeoutMs: number): Promise<SpawnResult> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawnCopilot(exe, args);
-    let stdout = '';
-    let stderr = '';
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error(`copilot timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-
-    child.stdout?.on('data', (d: Buffer) => {
-      stdout += d.toString();
-    });
-    child.stderr?.on('data', (d: Buffer) => {
-      stderr += d.toString();
-    });
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolvePromise({ stdout, stderr, code });
-    });
-  });
-}
-
 /**
  * Runner that executes a prompt via GitHub Copilot CLI in non-interactive mode
  * (`copilot -p … --allow-all-tools --output-format json`), with cwd set to the
@@ -265,26 +220,19 @@ export class CopilotCliRunner implements AgentRunner {
     const exe = resolveCopilotExecutable(this.opts.executable);
     const args = buildCopilotCliArgs(prompt, config);
     const timeoutMs = (config.timeout ?? 300) * 1000;
+    let stdout = '';
+    let stderr = '';
+    let lastExitCode: number | null = null;
+    let errorMessage: string | undefined;
 
     try {
-      const result = await runProcess(exe, args, timeoutMs);
+      const result = await runTimedProcess(exe, args, timeoutMs, config.signal);
+      stdout = result.stdout;
+      stderr = result.stderr;
+      lastExitCode = result.code;
       const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
 
       if (result.code !== 0) {
-        // Record session before throwing
-        this.recorder?.record({
-          testCaseId: config.testCaseId ?? 'unknown',
-          runner: 'copilot',
-          command: exe,
-          args,
-          cwd: config.cwd,
-          stdout: result.stdout,
-          stderr: result.stderr,
-          exitCode: result.code ?? undefined,
-          startedAt: new Date(overallStartTime).toISOString(),
-          completedAt: new Date().toISOString(),
-          durationMs: Date.now() - overallStartTime,
-        });
         throw new Error(formatCopilotFailure(result.code, result.stderr, result.stdout));
       }
 
@@ -297,22 +245,6 @@ export class CopilotCliRunner implements AgentRunner {
         agent: config.agent,
       });
 
-      // Record successful session
-      this.recorder?.record({
-        testCaseId: config.testCaseId ?? 'unknown',
-        runner: 'copilot',
-        command: exe,
-        args,
-        cwd: config.cwd,
-        stdout: result.stdout,
-        stderr: result.stderr,
-        events: result.stdout,
-        exitCode: 0,
-        startedAt: new Date(overallStartTime).toISOString(),
-        completedAt: new Date().toISOString(),
-        durationMs: Date.now() - overallStartTime,
-      });
-
       return {
         output: parsed.output || stripAnsi(result.stdout).trim(),
         tokens: parsed.tokens,
@@ -321,22 +253,28 @@ export class CopilotCliRunner implements AgentRunner {
         trace,
       };
     } catch (error) {
-      // Record session on any error (including timeouts)
+      if (error instanceof TimedProcessError) {
+        stdout = stdout || error.stdout;
+        stderr = stderr || error.stderr;
+      }
+      errorMessage = error instanceof Error ? error.message : String(error);
+      throw error;
+    } finally {
       this.recorder?.record({
         testCaseId: config.testCaseId ?? 'unknown',
         runner: 'copilot',
         command: exe,
         args,
         cwd: config.cwd,
-        stdout: '',
-        stderr: error instanceof Error ? error.message : String(error),
-        exitCode: undefined,
+        stdout,
+        stderr: stderr || (errorMessage ?? ''),
+        events: errorMessage ? undefined : stdout,
+        exitCode: lastExitCode ?? undefined,
         startedAt: new Date(overallStartTime).toISOString(),
         completedAt: new Date().toISOString(),
         durationMs: Date.now() - overallStartTime,
-        metadata: { error: error instanceof Error ? error.message : String(error) },
+        metadata: errorMessage ? { error: errorMessage } : undefined,
       });
-      throw error;
     }
   }
 }

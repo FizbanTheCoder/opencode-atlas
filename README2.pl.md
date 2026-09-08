@@ -250,7 +250,7 @@ Output nie zawiera podłańcucha.
 
 ### `regex`
 
-Output pasuje do `pattern`. Wspiera flagi PCRE `(?i)`, `(?s)`, `(?m)`.
+Output pasuje do `pattern`. Jedyna wspierana flaga inline to `(?i)` (bez rozróżniania wielkości liter). `(?s)` / `(?m)` nie są zaimplementowane.
 
 ```yaml
 - type: regex
@@ -281,7 +281,7 @@ LLM ocenia output względem `rubric`. Wymaga `opencode serve` (sędzia OpenCode)
 
 ### `trajectory`
 
-Trace musi zawierać każde narzędzie z `expect_tools` (kolejność nieważna).
+Trace musi zawierać każde narzędzie z `expect_tools` jako **uporządkowany podciąg** (inne narzędzia mogą być pomiędzy).
 
 ```yaml
 - type: trajectory

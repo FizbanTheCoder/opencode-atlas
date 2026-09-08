@@ -1,8 +1,19 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { join, basename } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import type { EvalSpec } from '../types.js';
+
+function requireNonEmpty(
+  ctx: z.RefinementCtx,
+  value: string | undefined,
+  path: string,
+  message: string,
+): void {
+  if (value == null || value.trim() === '') {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
+  }
+}
 
 /** Zod schema for a single assertion definition. */
 const AssertionDefSchema = z.object({
@@ -33,6 +44,52 @@ const AssertionDefSchema = z.object({
   source: z.string().optional(),
   sections: z.array(z.string()).optional(),
   file: z.string().optional(),
+}).superRefine((def, ctx) => {
+  switch (def.type) {
+    case 'contains':
+    case 'not_contains':
+      requireNonEmpty(ctx, def.value, 'value', `${def.type} requires value`);
+      break;
+    case 'regex':
+      requireNonEmpty(ctx, def.pattern, 'pattern', 'regex requires pattern');
+      break;
+    case 'schema':
+      if (def.schema == null || typeof def.schema !== 'object') {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'schema requires schema', path: ['schema'] });
+      }
+      break;
+    case 'llm-judge':
+      requireNonEmpty(ctx, def.rubric, 'rubric', 'llm-judge requires rubric');
+      break;
+    case 'trajectory':
+      if (!def.expect_tools || def.expect_tools.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'trajectory requires expect_tools',
+          path: ['expect_tools'],
+        });
+      }
+      break;
+    case 'guideline-check':
+      requireNonEmpty(ctx, def.source, 'source', 'guideline-check requires source');
+      break;
+    case 'file_exists':
+    case 'custom':
+      requireNonEmpty(ctx, def.file, 'file', `${def.type} requires file`);
+      break;
+    case 'file_contains':
+      requireNonEmpty(ctx, def.file, 'file', 'file_contains requires file');
+      if ((def.value == null || def.value === '') && (def.pattern == null || def.pattern === '')) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'file_contains requires value or pattern',
+          path: ['value'],
+        });
+      }
+      break;
+    default:
+      break;
+  }
 });
 
 /** Zod schema for a test case definition. */
@@ -94,17 +151,29 @@ const EvalSpecSchema = z
     { message: 'parent is only valid when mode is "subagent"' },
   );
 
+function formatSpecLoadError(err: unknown): string {
+  if (err instanceof z.ZodError) {
+    return err.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 /**
  * Load and validate a single eval spec from a YAML file.
  * @param filepath - Path to the `.eval.yaml` file.
  * @returns Parsed and validated EvalSpec.
- * @throws {z.ZodError} if validation fails.
- * @throws {Error} if the file cannot be read or parsed.
+ * @throws {Error} if the file cannot be read, parsed, or validated. Message includes the filename.
  */
 export function loadEvalSpec(filepath: string): EvalSpec {
-  const raw = readFileSync(filepath, 'utf-8');
-  const parsed = parse(raw);
-  return EvalSpecSchema.parse(parsed) as EvalSpec;
+  try {
+    const raw = readFileSync(filepath, 'utf-8');
+    const parsed = parse(raw);
+    return EvalSpecSchema.parse(parsed) as EvalSpec;
+  } catch (err) {
+    const name = basename(filepath);
+    if (err instanceof Error && err.message.startsWith(`failed in ${name}:`)) throw err;
+    throw new Error(`failed in ${name}: ${formatSpecLoadError(err)}`);
+  }
 }
 
 /**
@@ -137,14 +206,20 @@ export function filterByAgent(specs: EvalSpec[], agent: string): EvalSpec[] {
 }
 
 /**
- * Filter specs to those containing at least one test case with the given tag.
+ * Narrow specs to test cases that have the given tag, dropping specs (and
+ * cases) that do not match. Matches `--tag` help text: filter *test cases*.
  * @param specs - Array of EvalSpecs.
  * @param tag - Tag to match.
  */
 export function filterByTag(specs: EvalSpec[], tag: string): EvalSpec[] {
-  return specs.filter((s) =>
-    s.test_cases.some((tc) => tc.tags?.includes(tag)),
-  );
+  const out: EvalSpec[] = [];
+  for (const s of specs) {
+    const cases = s.test_cases.filter((tc) => tc.tags?.includes(tag));
+    if (cases.length > 0) {
+      out.push({ ...s, test_cases: cases });
+    }
+  }
+  return out;
 }
 
 /**
@@ -203,7 +278,12 @@ export function filterByBackend(
   backend: 'opencode' | 'copilot',
 ): EvalSpec[] {
   return specs.filter((s) => {
-    if (!s.runners || s.runners.length === 0) return true;
+    if (!s.runners || s.runners.length === 0) {
+      // Parent/subagent evals require OpenCode `task` delegation unless the
+      // spec explicitly opts into Copilot.
+      if (backend === 'copilot' && s.parent) return false;
+      return true;
+    }
     return s.runners.includes(backend);
   });
 }
