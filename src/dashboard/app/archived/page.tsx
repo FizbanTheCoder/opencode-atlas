@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense } from 'react';
-import { RunsView } from '../runs/page';
+import { RunsView } from '../../components/RunsView';
 
 export default function ArchivedRunsPage() {
   return (
