@@ -7,6 +7,7 @@ import { ACTIVE_RUN_SQL, SUITE_SQL } from '../../../lib/suite';
 export function GET(request: NextRequest) {
   const suite = request.nextUrl.searchParams.get('suite');
   const agent = request.nextUrl.searchParams.get('agent');
+  const model = request.nextUrl.searchParams.get('model');
   const project = request.nextUrl.searchParams.get('project');
   const branch = request.nextUrl.searchParams.get('branch');
 
@@ -36,6 +37,12 @@ export function GET(request: NextRequest) {
     } else if (agent) {
       conditions.push('agent = ?');
       params.push(agent);
+    }
+    if (model) {
+      conditions.push(
+        `EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(TRIM(used_models), ''), '[]')) WHERE json_each.value = ?)`,
+      );
+      params.push(model);
     }
     const scope = buildRunScope(project, branch);
     if (scope.clause) {

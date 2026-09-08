@@ -28,6 +28,7 @@ export interface RunRow {
   used_agents: string | null;
   used_skills: string | null;
   used_commands: string | null;
+  used_models: string | null;
   archived_at: string | null;
 }
 
@@ -68,13 +69,13 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
       total_input_tokens, total_output_tokens,
       total_cost, total_duration, status, meta,
       suite, skill, parent, mode, command,
-      used_agents, used_skills, used_commands)
+      used_agents, used_skills, used_commands, used_models)
     VALUES (@run_id, @eval_spec, @agent, @description, @timestamp,
       @git_branch, @git_commit, @git_dirty, @project, @project_path, @runner,
       @total_input_tokens, @total_output_tokens,
       @total_cost, @total_duration, @status, @meta,
       @suite, @skill, @parent, @mode, @command,
-      @used_agents, @used_skills, @used_commands)
+      @used_agents, @used_skills, @used_commands, @used_models)
   `);
 
   const insertTestCaseStmt = db.prepare(`
@@ -116,6 +117,7 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
       used_agents: run.usedAgents ? JSON.stringify(run.usedAgents) : null,
       used_skills: run.usedSkills ? JSON.stringify(run.usedSkills) : null,
       used_commands: run.usedCommands ? JSON.stringify(run.usedCommands) : null,
+      used_models: run.usedModels ? JSON.stringify(run.usedModels) : null,
     });
 
     for (const tc of run.testCases) {
@@ -214,6 +216,7 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
     usedAgents: parseStringList(row['used_agents']),
     usedSkills: parseStringList(row['used_skills']),
     usedCommands: parseStringList(row['used_commands']),
+    usedModels: parseStringList(row['used_models']),
     description: (row['description'] as string | null) ?? undefined,
     timestamp: new Date(row['timestamp'] as string),
     project: (row['project'] as string | null) ?? undefined,
@@ -280,7 +283,7 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
 
   const sql = `SELECT run_id, eval_spec, agent, description, timestamp, project, project_path, runner, git_branch, status,
     total_input_tokens, total_output_tokens, total_cost, total_duration,
-    suite, skill, parent, mode, command, used_agents, used_skills, used_commands, archived_at
+    suite, skill, parent, mode, command, used_agents, used_skills, used_commands, used_models, archived_at
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 
   return db.prepare(sql).all(params) as RunRow[];

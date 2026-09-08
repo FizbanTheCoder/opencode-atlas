@@ -102,6 +102,23 @@ describe('queries', () => {
       expect(trends[0]!.runCount).toBe(1);
     });
 
+    it('filters trends by used model', () => {
+      insertRun(db, makeRun({
+        runId: 'r1',
+        usedModels: ['opencode/gpt-5.5'],
+        timestamp: new Date('2025-01-10'),
+      }));
+      insertRun(db, makeRun({
+        runId: 'r2',
+        usedModels: ['anthropic/claude-sonnet-4-5'],
+        timestamp: new Date('2025-01-10'),
+      }));
+
+      const trends = getTrends(db, { model: 'opencode/gpt-5.5' });
+      expect(trends).toHaveLength(1);
+      expect(trends[0]!.runCount).toBe(1);
+    });
+
     it('filters trends by suite', () => {
       insertRun(db, makeRun({
         runId: 'r1',

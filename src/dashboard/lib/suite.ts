@@ -1,4 +1,4 @@
-/** Parse a JSON string array column (used_agents / used_skills / used_commands). */
+/** Parse a JSON string array column (used_agents / used_skills / used_commands / used_models). */
 export function parseStringList(raw: unknown): string[] {
   if (raw == null || raw === '') return [];
   if (Array.isArray(raw)) {

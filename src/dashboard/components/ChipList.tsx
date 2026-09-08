@@ -24,6 +24,7 @@ const KIND_COLOR: Record<string, string> = {
   agent: '#38bdf8',
   skill: '#a78bfa',
   command: '#fb923c',
+  model: '#34d399',
 };
 
 export function ChipList({
@@ -32,7 +33,7 @@ export function ChipList({
   empty = '—',
 }: {
   items: string[];
-  kind: 'agent' | 'skill' | 'command';
+  kind: 'agent' | 'skill' | 'command' | 'model';
   empty?: string;
 }) {
   if (!items.length) {

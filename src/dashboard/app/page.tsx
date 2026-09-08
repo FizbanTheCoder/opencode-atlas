@@ -13,6 +13,7 @@ interface SuiteSummary {
   usedAgents: string[];
   usedSkills: string[];
   usedCommands: string[];
+  usedModels: string[];
   totalRuns: number;
   /** Share of test cases that met their pass_threshold. */
   passRate: number;
@@ -157,7 +158,7 @@ export default function OverviewPage() {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
           <thead>
             <tr style={{ borderBottom: '1px solid #334155' }}>
-              {['Suite', 'Target', 'Used agents', 'Skills', 'Commands', 'Runs', 'Pass Rate', 'Avg Cost', 'Last Run', 'Status'].map((h) => (
+              {['Suite', 'Target', 'Used agents', 'Skills', 'Commands', 'Models', 'Runs', 'Pass Rate', 'Avg Cost', 'Last Run', 'Status'].map((h) => (
                 <th key={h} style={{ textAlign: 'left', padding: '0.75rem 1rem', color: '#94a3b8', fontWeight: 500 }}>
                   {h}
                 </th>
@@ -189,6 +190,9 @@ export default function OverviewPage() {
                 </td>
                 <td style={{ padding: '0.75rem 1rem' }}>
                   <ChipList items={a.usedCommands ?? []} kind="command" />
+                </td>
+                <td style={{ padding: '0.75rem 1rem' }}>
+                  <ChipList items={a.usedModels ?? []} kind="model" />
                 </td>
                 <td style={{ padding: '0.75rem 1rem', color: '#e2e8f0' }}>
                   {a.totalRuns.toLocaleString()}

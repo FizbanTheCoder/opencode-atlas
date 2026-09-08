@@ -19,6 +19,22 @@ describe('normalizeRunSummary', () => {
     expect(s.id).toBe('abc');
     expect(s.timestamp).toBe('2026-01-01T00:00:00.000Z');
     expect(s.total_input_tokens).toBe(10);
+    expect(s.usedModels).toEqual([]);
+  });
+
+  it('maps usedModels from list-API camelCase or used_models JSON', () => {
+    expect(
+      normalizeRunSummary({
+        id: 'm1',
+        usedModels: ['opencode/gpt-5.5', 'anthropic/claude-sonnet-4-5'],
+      }).usedModels,
+    ).toEqual(['anthropic/claude-sonnet-4-5', 'opencode/gpt-5.5']);
+    expect(
+      normalizeRunSummary({
+        run_id: 'm2',
+        used_models: '["opencode/gpt-5.5"]',
+      }).usedModels,
+    ).toEqual(['opencode/gpt-5.5']);
   });
 
   it('maps legacy Compare DTO aliases (started_at, total_tokens_in, run_id)', () => {

@@ -23,6 +23,7 @@ export function ensureDashboardSchema(db: Database.Database): void {
     'used_agents',
     'used_skills',
     'used_commands',
+    'used_models',
     'archived_at',
   ];
   for (const col of runAdds) {

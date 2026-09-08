@@ -232,7 +232,7 @@ The editor performs a lightweight validation for fast feedback; the CLI still ap
 
 Every run is attributed to a project (the `.opencode` location it targets) and to the git branch it ran on. Use the **Project** and **Branch** dropdowns in the top nav to scope all statistics — Overview, Runs, Trends, and Compare — to a single project and/or branch (including "the branch you're on now"), or to "All".
 
-Overview, Runs, and Trends are grouped by **eval suite** (the YAML filename stem, e.g. `twu-caveman`), not by agent. Each row lists the declared target (`agent:` / `skill:` / `command:`) and the agents, skills, and commands actually used in the traces. Specs that share one agent (or omit `agent` in skill/command mode) stay as separate suites.
+Overview, Runs, and Trends are grouped by **eval suite** (the YAML filename stem, e.g. `twu-caveman`), not by agent. Each row lists the declared target (`agent:` / `skill:` / `command:`), the agents, skills, and commands actually used in the traces, and the models from `model_call` events plus declared `runner.model`. Specs that share one agent (or omit `agent` in skill/command mode) stay as separate suites. Filter Runs and Trends by model. Compare shows the models used by each run.
 
 The **Runs** page pages through every matching run (default 50 per page) and filters by suite, status, runner, agent, skill, command, or a search box (suite / run id / description / target). Agent, skill, and command filters match the declared target or the used-inventory lists. Filters live in the URL (`?suite=&status=&page=`).
 

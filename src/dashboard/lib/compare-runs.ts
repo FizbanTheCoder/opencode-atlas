@@ -1,3 +1,5 @@
+import { parseStringList } from './suite';
+
 export interface CompareRunSummary {
   id: string;
   agent: string;
@@ -10,6 +12,7 @@ export interface CompareRunSummary {
   total_duration: number;
   git_branch: string;
   git_commit: string;
+  usedModels: string[];
 }
 
 export interface CompareTestCase {
@@ -49,6 +52,7 @@ export function normalizeRunSummary(raw: Record<string, unknown>): CompareRunSum
     total_duration: num(raw['total_duration']),
     git_branch: str(raw['git_branch']),
     git_commit: str(raw['git_commit']),
+    usedModels: parseStringList(raw['usedModels'] ?? raw['used_models']),
   };
 }
 
