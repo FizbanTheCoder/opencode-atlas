@@ -36,7 +36,8 @@ export type EdgeKind =
   | "invokes-command"
   | "mentions";
 
-export type EdgeSource = "static" | "llm";
+/** "runtime" = edge seen only in agent-eval runs (added by `applyOverlay`), never declared in a prompt / permission.task. */
+export type EdgeSource = "static" | "llm" | "runtime";
 
 export interface AtlasEdge {
   from: string;
@@ -51,6 +52,8 @@ export interface AtlasEdge {
   rule?: string;
   /** Every rule that produced this edge (an edge found by both permission.task and an @mention lists D1 and D2). */
   rules?: string[];
+  /** Additive per-edge data, e.g. `runtime: EdgeRuntimeMeta` and `declaredNeverInvoked: true` written by `applyOverlay`. */
+  meta?: Record<string, unknown>;
 }
 
 export type IssueSeverity = "error" | "warning" | "info";
@@ -73,6 +76,8 @@ export interface ProjectMeta {
   defaultAgent?: string;
   subagentDepth?: number;
   instructions: string[];
+  /** Present only after `applyOverlay` (S5b): where the runtime data came from and the eval-coverage totals. */
+  runtime?: RuntimeProjectMeta;
 }
 
 export interface AtlasGraph {
@@ -88,3 +93,153 @@ export interface AtlasGraph {
 export const nodeId = (kind: NodeKind, name: string): string => `${kind}:${name}`;
 
 export const externalId = (expectedKind: NodeKind, name: string): string => `external:${expectedKind}:${name}`;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Runtime overlay (S5b, plan phase 5). Produced by agent-eval (`agent-eval export-atlas`), consumed by `applyOverlay`.
+// Everything below is additive: a graph without an overlay never carries these fields.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** How often a node was invoked in the runtime window. Stored as `node.meta.runtime`. */
+export interface NodeRuntimeMeta {
+  invocations: number;
+  /** ISO timestamp of the most recent run that invoked the node. */
+  lastSeen?: string;
+  runIds?: string[];
+}
+
+/** How often a caller→callee pair was observed in the runtime window. Stored as `edge.meta.runtime`. */
+export interface EdgeRuntimeMeta {
+  invocations: number;
+  lastSeen?: string;
+}
+
+export type EvalRunStatus = "pass" | "fail" | "error";
+
+export interface EvalLastRun {
+  runId?: string;
+  status: EvalRunStatus;
+  /** passed test cases / total test cases, 0..1 */
+  passRate?: number;
+  timestamp?: string;
+}
+
+/** Eval specs that target a node. Stored as `node.meta.evals`. A node without this field has no eval coverage. */
+export interface NodeEvalMeta {
+  /** Spec files relative to the project root, e.g. `evals/test-wizard.eval.yaml`. */
+  specs: string[];
+  /** Total test cases across the specs. */
+  cases?: number;
+  lastRun?: EvalLastRun;
+  /** true when the node is only covered through another spec's `expect_*` assertions, not by a spec of its own. */
+  indirect?: boolean;
+}
+
+export interface RuntimeWindow {
+  from?: string;
+  to?: string;
+  /** Number of runs in the window. 0 means "no runtime data" — never-invoked checks then degrade to info. */
+  runs: number;
+  branch?: string;
+}
+
+export interface RuntimeOverlayNode {
+  runtime?: NodeRuntimeMeta;
+  evals?: NodeEvalMeta;
+}
+
+/** A name agent-eval saw in runs but could not map onto an atlas node id. */
+export interface RuntimeUnmatched {
+  name: string;
+  kind?: string;
+  invocations?: number;
+}
+
+/**
+ * `atlas-runtime.json` — the contract between agent-eval (producer) and atlas (consumer), see docs/tasks/overlay-coverage.md.
+ * Keys of `nodes` are atlas node ids (`agent:test-wizard`); keys of `edges` are `<fromId>-><toId>`.
+ */
+export interface RuntimeOverlay {
+  version: 1;
+  source: string;
+  projectRoot?: string;
+  generatedAt?: string;
+  window: RuntimeWindow;
+  nodes: Record<string, RuntimeOverlayNode>;
+  edges?: Record<string, EdgeRuntimeMeta>;
+  unmatched?: (RuntimeUnmatched | string)[];
+}
+
+export interface CoverageCounts {
+  /** Nodes of the coverage kinds. */
+  total: number;
+  /** Nodes with at least one eval spec. */
+  covered: number;
+}
+
+/** `graph.meta.runtime` after `applyOverlay`. */
+export interface RuntimeProjectMeta {
+  source: string;
+  generatedAt?: string;
+  window: RuntimeWindow;
+  coverage: CoverageCounts & {
+    /** Kinds that count towards coverage (default agent, command, skill). */
+    kinds: NodeKind[];
+    byKind: Record<string, CoverageCounts>;
+  };
+  /** Names from runs that matched no node (also reported as `runtime-unmatched-name` issues). */
+  unmatched: RuntimeUnmatched[];
+}
+
+/** One row of the coverage report (a group, a kind, or the whole project). */
+export interface CoverageRow {
+  key: string;
+  total: number;
+  covered: number;
+  /** covered / total in percent, 0 when total is 0. */
+  percent: number;
+  /** Nodes whose last eval run did not fully pass. */
+  failing: number;
+  /** Declared edges from nodes in this bucket that never fired in the runtime window (`declared-never-invoked` warnings). */
+  neverInvoked: number;
+}
+
+export interface CoverageUncoveredNode {
+  id: string;
+  kind: NodeKind;
+  name: string;
+  path?: string;
+  group?: string;
+  /** Invocations in the window — an uncovered node that runs often is the most urgent gap. */
+  invocations?: number;
+}
+
+export interface CoverageFailingNode extends CoverageUncoveredNode {
+  specs: string[];
+  lastRun?: EvalLastRun;
+}
+
+export interface CoverageEdgeFinding {
+  from: string;
+  to: string;
+  kind: EdgeKind;
+  message: string;
+}
+
+/** Output of `coverageReport(graph)`; rendered by `formatCoverage` as table / markdown / json. */
+export interface CoverageReport {
+  projectRoot: string;
+  generatedAt: string;
+  /** false when the graph carries no overlay — every coverage number is then 0 and the report says so loudly. */
+  hasOverlay: boolean;
+  source?: string;
+  window?: RuntimeWindow;
+  kinds: NodeKind[];
+  totals: CoverageRow;
+  byGroup: CoverageRow[];
+  byKind: CoverageRow[];
+  uncovered: CoverageUncoveredNode[];
+  failing: CoverageFailingNode[];
+  neverInvoked: CoverageEdgeFinding[];
+  undeclaredCalls: CoverageEdgeFinding[];
+  unmatched: RuntimeUnmatched[];
+}

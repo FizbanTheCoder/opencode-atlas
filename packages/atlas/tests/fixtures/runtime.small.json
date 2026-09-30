@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "source": "agent-eval",
+  "projectRoot": "<fixtures>/small",
+  "generatedAt": "2026-02-01T12:00:00.000Z",
+  "window": { "from": "2026-01-01T00:00:00.000Z", "to": "2026-02-01T00:00:00.000Z", "runs": 42, "branch": "main" },
+  "nodes": {
+    "agent:test-wizard": {
+      "runtime": { "invocations": 42, "lastSeen": "2026-01-31T18:20:00.000Z", "runIds": ["run-0041", "run-0042"] },
+      "evals": {
+        "specs": ["evals/test-wizard.eval.yaml"],
+        "cases": 7,
+        "lastRun": { "runId": "run-0042", "status": "pass", "passRate": 1, "timestamp": "2026-01-31T18:20:00.000Z" }
+      }
+    },
+    "agent:test-wizard/test-wizard-composer": {
+      "runtime": { "invocations": 40, "lastSeen": "2026-01-31T18:21:00.000Z" },
+      "evals": {
+        "specs": ["evals/test-wizard-composer.eval.yaml"],
+        "cases": 5,
+        "lastRun": { "runId": "run-0042", "status": "fail", "passRate": 0.8, "timestamp": "2026-01-31T18:21:00.000Z" }
+      }
+    },
+    "skill:gauge-spec-guard": {
+      "runtime": { "invocations": 17, "lastSeen": "2026-01-30T09:00:00.000Z" }
+    }
+  },
+  "edges": {
+    "agent:test-wizard->agent:test-wizard/test-wizard-composer": { "invocations": 40, "lastSeen": "2026-01-31T18:21:00.000Z" },
+    "agent:test-wizard/test-wizard-composer->skill:gauge-spec-guard": { "invocations": 17, "lastSeen": "2026-01-30T09:00:00.000Z" },
+    "agent:test-wizard->skill:gauge-spec-guard": { "invocations": 12, "lastSeen": "2026-01-29T14:05:00.000Z" }
+  },
+  "unmatched": [{ "name": "spec-validator", "kind": "agent", "invocations": 3 }]
+}
