@@ -1,0 +1,76 @@
+skill: api-testing-patterns
+version: 2.0.0
+description: >
+  Evaluation suite for repository-native API testing guidance.
+  Validates dual-runner parity expectations, shared asset references,
+  contract-first design quality, and command hints used in this project.
+
+context:
+  repository: acme-tests
+  runners:
+    - gauge
+    - playwright
+  shared_assets_root: tests/shared
+  required_commands:
+    - npm run build:gauge
+    - npm run test:gauge
+    - npm run test:playwright
+
+test_cases:
+  - id: tc001_dual_runner_parity
+    description: Mentions both runners and parity in recommendations
+    input:
+      prompt: |
+        Design API tests for endpoint GET /config/service/version.
+        I need reliable coverage for our project.
+    expected_output:
+      must_contain:
+        - Gauge
+        - Playwright
+        - parity
+      must_not_contain:
+        - FleetManager
+        - qe-api-contract-validator
+
+  - id: tc002_shared_assets_reference
+    description: Uses tests/shared as source of truth
+    input:
+      prompt: |
+        Where should endpoint definitions and shared payloads live
+        for API test design in this repository?
+    expected_output:
+      must_contain:
+        - tests/shared
+      must_match_regex:
+        - "(?i)(source of truth|shared assets)"
+
+  - id: tc003_contract_first_with_zod
+    description: Emphasizes schema and contract-first checks
+    input:
+      prompt: |
+        Propose contract testing strategy for API responses.
+    expected_output:
+      must_contain:
+        - contract
+        - schema
+        - Zod
+
+  - id: tc004_runtime_constraints
+    description: Includes Gauge compiled-step and network constraints
+    input:
+      prompt: |
+        Give me a verification checklist before running API scenarios.
+    expected_output:
+      must_contain:
+        - npm run build:gauge
+        - build/gauge-js/gauge-ts/gauge
+        - network
+
+success_criteria:
+  pass_rate: 1.0
+  critical_pass_rate: 1.0
+
+metadata:
+  owner: local
+  created: "2026-07-16"
+  last_updated: "2026-07-16"

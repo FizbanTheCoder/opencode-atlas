@@ -1,0 +1,24 @@
+{
+  "name": "acme-tests",
+  "private": true,
+  "scripts": {
+    "build:gauge": "rimraf --glob build/gauge-js/gauge-ts/gauge && tsc -p tsconfig.tests.json",
+    "test": "npm run test:gauge",
+    "test:all": "npm run test:gauge && npm run test:playwright",
+    "test:gauge": "rimraf --glob .configurations/* && npm run build:gauge && gauge run gauge/specs",
+    "test:playwright": "rimraf --glob .configurations/* && npx playwright test tests/playwright",
+    "lint": "standard **.js",
+    "lint:fix": "npm run lint -- --fix",
+    "build": "npm pack",
+    "rebuild:coverage-map": "node .opencode/skills/building-test-coverage-map/scripts/map-lookup.js rebuild",
+    "coverage-map:find": "node .opencode/skills/building-test-coverage-map/scripts/map-lookup.js find",
+    "coverage-map:search": "node .opencode/skills/building-test-coverage-map/scripts/map-lookup.js search",
+    "coverage-map:validate": "node .opencode/skills/building-test-coverage-map/scripts/map-lookup.js validate",
+    "coverage-map:deep-analyze": "node .opencode/skills/building-test-coverage-map/scripts/map-lookup.js deep",
+    "tags:propose": "node .opencode/skills/building-test-coverage-map/scripts/tag-propose.js propose",
+    "tags:check": "node .opencode/skills/building-test-coverage-map/scripts/tag-propose.js check",
+    "coverage-dashboard": "node scripts/generate-coverage-dashboard.js",
+    "cyclonedx": "cyclonedx-npm --output-file bom.xml --output-format xml",
+    "mcp:lsp:typescript": "npx typescript-language-server --stdio"
+  }
+}

@@ -1,0 +1,435 @@
+{
+  "version": 1,
+  "casing": "Tag literals are exact and case-sensitive. Duplicate detection uses key = split camelCase, lowercase, split on non-alphanumerics, sort tokens, join with space.",
+  "categories": {
+    "contractFamilies": { "label": "Contract Families", "description": "Contract or sales situation" },
+    "userGroup": { "label": "User Group", "description": "Customer segment" },
+    "customerType": { "label": "Customer Type", "description": "Customer lifecycle state" },
+    "useCases": { "label": "Use Cases", "description": "Main business use case" },
+    "happyPathDeviations": { "label": "Happy-Path Deviations", "description": "Exceptional or non-standard flow" },
+    "planTypes": { "label": "Plan Types", "description": "Selected plan type" },
+    "contractDuration": { "label": "Contract Duration", "description": "Contract duration or residual period" },
+    "deviceTypes": { "label": "Device Types", "description": "Hardware type" },
+    "planModel": { "label": "Plan Model", "description": "Contract term model" },
+    "flows": { "label": "Flows", "description": "Shop-flow structure" },
+    "existingConventions": { "label": "Existing Conventions", "description": "Existing scenario and channel conventions" }
+  },
+  "exclusiveGroups": [
+    ["business", "private"],
+    ["existingCustomer", "newCustomer"],
+    ["upSellExistingCustomer", "crossSellNewCustomer", "newCustomerTelesales"],
+    ["hardware", "noHardware"],
+    ["mHW", "oHW"],
+    ["24M", "36M", "noDuration"],
+    ["noTerm", "24M", "36M"],
+    ["sku_alpha", "sku_beta"]
+  ],
+  "tags": {
+    "upSellExistingCustomer": {
+      "categories": ["contractFamilies"],
+      "description": "Up-sell to an existing customer",
+      "source": "catalog",
+      "detect": ["\\bup-?sell\\b"],
+      "implies": ["existingCustomer"]
+    },
+    "crossSellNewCustomer": {
+      "categories": ["contractFamilies"],
+      "description": "Cross-sell to a new customer",
+      "source": "catalog",
+      "detect": ["\\bcross-?sell\\b"],
+      "implies": ["newCustomer"]
+    },
+    "newCustomerTelesales": {
+      "categories": ["contractFamilies"],
+      "description": "New customer acquired via telesales channel",
+      "source": "catalog",
+      "detect": [],
+      "implies": ["newCustomer", "telesales"]
+    },
+    "business": {
+      "categories": ["userGroup"],
+      "description": "Business customer segment",
+      "source": "catalog",
+      "detect": ["\\bbusiness\\b", "\\bb2b\\b"],
+      "implies": []
+    },
+    "private": {
+      "categories": ["userGroup"],
+      "description": "Private customer segment",
+      "source": "catalog",
+      "detect": ["\\bprivate\\b", "\\bb2c\\b"],
+      "implies": []
+    },
+    "existingCustomer": {
+      "categories": ["customerType"],
+      "description": "Existing customer (Bestandskunde)",
+      "source": "catalog",
+      "detect": ["\\bexisting customer\\b", "\\bbestandskunde\\b"],
+      "implies": []
+    },
+    "newCustomer": {
+      "categories": ["customerType"],
+      "description": "New customer (Neukunde)",
+      "source": "catalog",
+      "detect": ["\\bnew customer\\b", "\\bneukunde\\b"],
+      "implies": []
+    },
+    "retention": {
+      "categories": ["useCases"],
+      "description": "Customer retention flow",
+      "source": "catalog",
+      "detect": ["\\bretention\\b"],
+      "implies": []
+    },
+    "prevention": {
+      "categories": ["useCases"],
+      "description": "Prevention use case",
+      "source": "catalog",
+      "detect": ["\\bprevention\\b"],
+      "implies": []
+    },
+    "reversal": {
+      "categories": ["useCases"],
+      "description": "Reversal use case",
+      "source": "catalog",
+      "detect": ["\\breversal\\b"],
+      "implies": []
+    },
+    "hardwareChange": {
+      "categories": ["useCases"],
+      "description": "Hardware change use case",
+      "source": "catalog",
+      "detect": ["\\bhardware ?change\\b"],
+      "implies": ["hardware"]
+    },
+    "dataPurchase": {
+      "categories": ["useCases"],
+      "description": "Data volume purchase",
+      "source": "catalog",
+      "detect": ["\\bdata ?purchase\\b"],
+      "implies": []
+    },
+    "optionsPurchase": {
+      "categories": ["useCases"],
+      "description": "Options purchase",
+      "source": "catalog",
+      "detect": ["\\boptions? ?purchase\\b"],
+      "implies": []
+    },
+    "accessory": {
+      "categories": ["useCases", "deviceTypes"],
+      "description": "Accessory item",
+      "source": "catalog",
+      "detect": ["\\baccessor(y|ies)\\b"],
+      "implies": []
+    },
+    "waivingVAG": {
+      "categories": ["happyPathDeviations"],
+      "description": "VAG waiver deviation",
+      "source": "catalog",
+      "detect": ["\\bVAG\\b"],
+      "implies": []
+    },
+    "MVV": {
+      "categories": ["happyPathDeviations"],
+      "description": "MVV deviation",
+      "source": "catalog",
+      "detect": ["\\bMVV\\b"],
+      "implies": []
+    },
+    "installmentPlan": {
+      "categories": ["happyPathDeviations"],
+      "description": "Installment plan payment",
+      "source": "catalog",
+      "detect": ["\\binstallment\\b"],
+      "implies": []
+    },
+    "discountSwap": {
+      "categories": ["happyPathDeviations"],
+      "description": "Discount swap deviation",
+      "source": "catalog",
+      "detect": ["\\bdiscount ?swap\\b"],
+      "implies": []
+    },
+    "relocation": {
+      "categories": ["happyPathDeviations"],
+      "description": "Customer relocation",
+      "source": "catalog",
+      "detect": ["\\brelocation\\b"],
+      "implies": []
+    },
+    "orders": {
+      "categories": ["happyPathDeviations"],
+      "description": "Orders deviation (existing convention)",
+      "source": "catalog",
+      "detect": [],
+      "implies": []
+    },
+    "dsl": {
+      "categories": ["planTypes"],
+      "description": "DSL plan type",
+      "source": "catalog",
+      "detect": ["\\bDSL\\b"],
+      "implies": []
+    },
+    "allNetFlat": {
+      "categories": ["planTypes"],
+      "description": "All-net-flat plan",
+      "source": "catalog",
+      "detect": ["\\ball-?net-?flat\\b"],
+      "implies": []
+    },
+    "unlimited": {
+      "categories": ["planTypes"],
+      "description": "Unlimited plan",
+      "source": "catalog",
+      "detect": ["\\bunlimited\\b"],
+      "implies": []
+    },
+    "kids": {
+      "categories": ["planTypes"],
+      "description": "Kids plan",
+      "source": "catalog",
+      "detect": ["\\bkids?\\b"],
+      "implies": []
+    },
+    "young": {
+      "categories": ["planTypes"],
+      "description": "Young plan",
+      "source": "catalog",
+      "detect": ["\\byoung\\b"],
+      "implies": []
+    },
+    "family": {
+      "categories": ["planTypes"],
+      "description": "Family plan",
+      "source": "catalog",
+      "detect": ["\\bfamily\\b"],
+      "implies": []
+    },
+    "prepaid": {
+      "categories": ["planTypes"],
+      "description": "Prepaid plan",
+      "source": "catalog",
+      "detect": ["\\bprepaid\\b"],
+      "implies": []
+    },
+    "dataFlat": {
+      "categories": ["planTypes"],
+      "description": "Data-flat plan",
+      "source": "catalog",
+      "detect": ["\\bdata-?flat\\b"],
+      "implies": []
+    },
+    "portal": {
+      "categories": ["planTypes"],
+      "description": "Portal plan",
+      "source": "catalog",
+      "detect": ["\\bportal\\b"],
+      "implies": []
+    },
+    "fiber": {
+      "categories": ["planTypes"],
+      "description": "Fiber (Glasfaser) plan",
+      "source": "catalog",
+      "detect": ["\\bfiber\\b", "\\bglasfaser\\b"],
+      "implies": []
+    },
+    "iptv": {
+      "categories": ["planTypes"],
+      "description": "IPTV plan",
+      "source": "catalog",
+      "detect": ["\\biptv\\b"],
+      "implies": []
+    },
+    "24M": {
+      "categories": ["contractDuration", "planModel"],
+      "description": "24-month contract duration",
+      "source": "catalog",
+      "detect": ["\\b24M\\b", "duration-24\\b"],
+      "implies": []
+    },
+    "36M": {
+      "categories": ["contractDuration", "planModel"],
+      "description": "36-month contract duration",
+      "source": "catalog",
+      "detect": ["\\b36M\\b", "duration-36\\b"],
+      "implies": []
+    },
+    "remainder24M": {
+      "categories": ["contractDuration"],
+      "description": "Remainder of a 24-month contract",
+      "source": "catalog",
+      "detect": ["\\bremainder\\b"],
+      "implies": []
+    },
+    "noDuration": {
+      "categories": ["contractDuration"],
+      "description": "No contract duration",
+      "source": "catalog",
+      "detect": ["\\bno ?duration\\b"],
+      "implies": []
+    },
+    "noTerm": {
+      "categories": ["planModel"],
+      "description": "No contract term",
+      "source": "catalog",
+      "detect": ["\\bno ?term\\b"],
+      "implies": []
+    },
+    "smartphone": {
+      "categories": ["deviceTypes"],
+      "description": "Smartphone hardware",
+      "source": "catalog",
+      "detect": ["\\bsmartphone\\b", "\\bhw-samsung\\b", "\\bhw-apple\\b"],
+      "implies": ["hardware"]
+    },
+    "tablet": {
+      "categories": ["deviceTypes"],
+      "description": "Tablet hardware",
+      "source": "catalog",
+      "detect": ["\\btablet\\b"],
+      "implies": ["hardware"]
+    },
+    "laptop": {
+      "categories": ["deviceTypes"],
+      "description": "Laptop hardware",
+      "source": "catalog",
+      "detect": ["\\blaptop\\b"],
+      "implies": ["hardware"]
+    },
+    "refurbished": {
+      "categories": ["deviceTypes"],
+      "description": "Refurbished hardware",
+      "source": "catalog",
+      "detect": ["\\brefurbished\\b"],
+      "implies": []
+    },
+    "hardware": {
+      "categories": ["flows"],
+      "description": "Flow with hardware",
+      "source": "catalog",
+      "detect": ["\\bwith hardware\\b"],
+      "implies": []
+    },
+    "noHardware": {
+      "categories": ["flows"],
+      "description": "Flow without hardware",
+      "source": "catalog",
+      "detect": ["\\bwithout hardware\\b", "\\bno hardware\\b"],
+      "implies": []
+    },
+    "contractExtension": {
+      "categories": ["flows"],
+      "description": "Contract extension (Verlängerung)",
+      "source": "catalog",
+      "detect": ["\\bcontract ?extension\\b", "\\bverlängerung\\b"],
+      "implies": []
+    },
+    "sku_alpha": {
+      "categories": ["existingConventions"],
+      "description": "SKU_ALPHA product variant (new customer mobile flow)",
+      "source": "spec",
+      "detect": ["\\bSKU_ALPHA\\b"],
+      "implies": ["newCustomer", "mobile"]
+    },
+    "sku_beta": {
+      "categories": ["existingConventions"],
+      "description": "SKU_BETA product variant (existing customer mobile flow)",
+      "source": "spec",
+      "detect": ["\\bSKU_BETA\\b"],
+      "implies": ["existingCustomer", "mobile"]
+    },
+    "telesales": {
+      "categories": ["existingConventions"],
+      "description": "Telesales channel",
+      "source": "catalog",
+      "detect": ["\\btelesales\\b"],
+      "implies": []
+    },
+    "checkout": {
+      "categories": ["existingConventions"],
+      "description": "Checkout flow",
+      "source": "catalog",
+      "detect": ["\\bcheckout\\b"],
+      "implies": []
+    },
+    "order": {
+      "categories": ["existingConventions"],
+      "description": "Place-order flow",
+      "source": "catalog",
+      "detect": ["\\bplace order\\b", "\\bplaces? an order\\b"],
+      "implies": []
+    },
+    "mobile": {
+      "categories": ["existingConventions"],
+      "description": "Mobile line of business (existing convention)",
+      "source": "spec",
+      "detect": [],
+      "implies": []
+    },
+    "mocked": {
+      "categories": ["existingConventions"],
+      "description": "Mocked downstream (MSW) flow",
+      "source": "spec",
+      "detect": ["\\bmock(ed)?\\b", "\\bMSW\\b"],
+      "implies": []
+    },
+    "orderservice": {
+      "categories": ["existingConventions"],
+      "description": "Order-service API context",
+      "source": "spec",
+      "detect": ["\"order\" API context", "\\border-?service\\b"],
+      "implies": []
+    },
+    "backendorder": {
+      "categories": ["existingConventions"],
+      "description": "Backend order assertion",
+      "source": "spec",
+      "detect": ["\\bbackend order\\b"],
+      "implies": []
+    },
+    "planFamilies": {
+      "categories": ["existingConventions"],
+      "description": "Plan family table",
+      "source": "spec",
+      "detect": ["\\btarif+ ?famil"],
+      "implies": []
+    },
+    "mvl": {
+      "categories": ["existingConventions"],
+      "description": "MVL plan article",
+      "source": "spec",
+      "detect": ["\\bMVL\\b"],
+      "implies": []
+    },
+    "ovl": {
+      "categories": ["existingConventions"],
+      "description": "OVL plan article",
+      "source": "spec",
+      "detect": ["\\bOVL\\b"],
+      "implies": []
+    },
+    "mHW": {
+      "categories": ["existingConventions"],
+      "description": "With hardware (mHW) marker",
+      "source": "spec",
+      "detect": ["\\bmHW\\b", "\\bwith hardware\\b"],
+      "implies": ["hardware"]
+    },
+    "oHW": {
+      "categories": ["existingConventions"],
+      "description": "Without hardware (oHW) marker",
+      "source": "spec",
+      "detect": ["\\boHW\\b", "\\bwithout hardware\\b", "-ohw\\b"],
+      "implies": ["noHardware"]
+    },
+    "Example": {
+      "categories": ["existingConventions"],
+      "description": "Default placeholder tag",
+      "source": "spec",
+      "detect": [],
+      "implies": []
+    }
+  }
+}

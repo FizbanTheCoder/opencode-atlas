@@ -1,0 +1,71 @@
+{
+  "skillName": "api-testing-patterns",
+  "skillVersion": "2.0.0",
+  "requiredTools": [
+    "jq"
+  ],
+  "optionalTools": [
+    "node",
+    "ajv",
+    "python3"
+  ],
+  "schemaPath": "schemas/output.json",
+  "requiredFields": [
+    "skillName",
+    "status",
+    "output",
+    "output.testingLevel",
+    "output.scenarioMatrix",
+    "output.runnerParity",
+    "output.sharedAssets",
+    "output.verificationCommands"
+  ],
+  "requiredNonEmptyFields": [
+    "output.summary",
+    "output.testingLevel"
+  ],
+  "mustContainTerms": [
+    "api",
+    "test",
+    "gauge",
+    "playwright",
+    "tests/shared"
+  ],
+  "mustNotContainTerms": [
+    "TODO",
+    "FIXME",
+    "placeholder",
+    "example.com",
+    "lorem ipsum",
+    "agentic-qe",
+    "FleetManager",
+    "qe-api-contract-validator"
+  ],
+  "enumValidations": {
+    ".status": [
+      "success",
+      "partial",
+      "failed",
+      "skipped"
+    ],
+    ".output.testingLevel": [
+      "contract",
+      "component",
+      "integration",
+      "e2e",
+      "mixed"
+    ],
+    ".output.apiType": [
+      "rest",
+      "graphql",
+      "grpc",
+      "mixed"
+    ]
+  },
+  "requiredCommandHints": [
+    "npm run build:gauge",
+    "npm run test:gauge",
+    "npm run test:playwright"
+  ],
+  "requiredSharedAssetPrefix": "tests/shared/"
+}

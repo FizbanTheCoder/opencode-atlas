@@ -1,0 +1,6 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [".opencode/checkpoint-protocol.md", ".opencode/spec-formatting-rules.md"],
+  "lsp": true,
+  "subagent_depth": 3
+}

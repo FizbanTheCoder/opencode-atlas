@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.skills/api-testing-patterns/config-schema.json",
+  "title": "API Testing Patterns Config",
+  "type": "object",
+  "required": ["options"],
+  "properties": {
+    "description": { "type": "string" },
+    "apiType": {
+      "type": ["string", "null"],
+      "enum": ["rest", "graphql", "grpc", null]
+    },
+    "authType": {
+      "type": ["string", "null"],
+      "enum": ["bearer", "oauth2", "api-key", "basic", "none", null]
+    },
+    "baseUrl": {
+      "type": ["string", "null"],
+      "format": "uri"
+    },
+    "projectContext": {
+      "type": "object",
+      "properties": {
+        "sharedAssetsRoot": { "type": "string" },
+        "gaugeCompiledSteps": { "type": "string" },
+        "enforceRunnerParity": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "options": {
+      "type": "object",
+      "required": ["validateSchema", "requireScenarioMatrix", "requireRunnerParityMap"],
+      "properties": {
+        "validateSchema": { "type": "boolean" },
+        "requireScenarioMatrix": { "type": "boolean" },
+        "requireRunnerParityMap": { "type": "boolean" },
+        "retryOn429": { "type": "boolean" },
+        "retryDelayMs": { "type": "integer", "minimum": 0 },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "setupPrompt": { "type": "string" }
+  },
+  "additionalProperties": false
+}

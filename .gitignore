@@ -1,0 +1,7 @@
+node_modules/
+dist/
+coverage/
+.opencode-atlas/
+*.log
+graph.json
+!fixtures/**/graph.json

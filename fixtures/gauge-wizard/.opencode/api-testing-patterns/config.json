@@ -1,0 +1,21 @@
+{
+  "$schema": "./config-schema.json",
+  "description": "Repository-specific defaults for api-testing-patterns skill output.",
+  "apiType": null,
+  "authType": null,
+  "baseUrl": null,
+  "projectContext": {
+    "sharedAssetsRoot": "tests/shared",
+    "gaugeCompiledSteps": "build/gauge-js/gauge-ts/gauge/**/",
+    "enforceRunnerParity": true
+  },
+  "options": {
+    "validateSchema": true,
+    "requireScenarioMatrix": true,
+    "requireRunnerParityMap": true,
+    "retryOn429": true,
+    "retryDelayMs": 1000,
+    "timeoutMs": 30000
+  },
+  "setupPrompt": "If apiType is null, ask: 'What type of API are you testing? (rest/graphql/grpc)'. If authType is null, ask: 'What authentication does the API use? (bearer/oauth2/api-key/basic/none)'. If baseUrl is null, ask: 'What is the base URL for the API under test?'."
+}
