@@ -7,3 +7,5 @@ export { DEFAULT_CONFIG, loadConfig, mergeConfig, type AtlasConfig, type AtlasCo
 export { extractReferences, extractWriteSections, extractCommandPlaceholders, parsePromptInclude, type RawRef, type Registry } from "./core/parsers/references.js";
 export { evaluateTaskPermission, explicitTaskRules } from "./core/parsers/permission.js";
 export { parseMarkdown } from "./core/parsers/frontmatter.js";
+export { getRenderer, listRenderers, registerRenderer, renderToDisk, type RenderOptions, type RenderResult, type RenderedFile, type Renderer } from "./render/index.js";
+export { filterGraph } from "./render/json.js";

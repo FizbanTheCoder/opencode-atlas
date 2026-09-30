@@ -1,0 +1,191 @@
+# Plan pracy równoległej — opencode-atlas × agent-eval
+
+Stan na 2026-09-30. Ten dokument jest **źródłem prawdy o podziale pracy**: kto (który agent/worktree) robi co, w jakich
+plikach, na jakim kontrakcie i w jakiej kolejności to mergujemy. Jest napisany tak, żeby dowolny agent (Claude Code, Codex,
+OpenCode, człowiek) na dowolnej maszynie mógł podjąć strumień, czytając tylko ten plik i `docs/tasks/<strumień>.md`.
+
+Plan produktu (fazy 0–5) pozostaje w `PLAN-opencode-atlas.md`. Tutaj jest tylko organizacja realizacji faz 2–3 oraz
+integracji z agent-eval.
+
+---
+
+## 0. Decyzje do podjęcia (blokują część strumieni)
+
+| # | Decyzja | Rekomendacja | Blokuje |
+|---|---|---|---|
+| D-1 | **Potwierdzenie grafu weles-js** jako zgodnego z rzeczywistością (kryterium „gotowe" fazy 1). | Graf przejrzany 2026-09-30: delegacje, skille, skrypty i importy zgodne; jedyne wątpliwości to D-2. Uznać za potwierdzony. | formalne zamknięcie fazy 1 |
+| D-2 | **`@wzmianka` w treści bez `permission.task`.** Dziś każda `@agent` w ciele promptu = `delegates-to`. W weles-js daje to 2 błędne krawędzie (tagger → orkiestratory „on behalf of", qualify → validator „metadata extracted by"). Propozycja: gdy agent źródłowy **nie ma w ogóle** `permission.task`, wzmianka daje `mentions`; `delegates-to` tylko gdy `permission.task` dopuszcza cel (D1) lub jawnie zabrania (wtedy `delegation-not-permitted` jak dotąd). | Przyjąć. Zmienia decyzję #4 z `docs/conventions.md` §9 tylko dla agentów bez `permission.task`. | S4 lint-refinements |
+| D-3 | **`meta.unresolvedPaths` → ostrzeżenie lintu** `referenced-path-missing` (np. `weles-js-code-convention` wskazuje nieistniejące `cart-service.steps.ts`). | Przyjąć jako `warning`. | S4 |
+| D-4 | **`orphan-skill`: warning czy info?** OpenCode ładuje skille na żądanie przez narzędzie `skill`, więc skill bez statycznej referencji nadal działa. | `info` domyślnie, `warning` przez `atlas.config.ts` (`lint.orphanSkill: "warning"`). | S4 |
+| D-5 | Kierunek `reads`/`writes` dla plików stanu (pyt. A z §9). | Opcja (b): statycznie tylko `mentions`, LLM (S3) zamienia na `reads`/`writes` z cytatem. | S3 (kontrakt merge) |
+| D-6 | Grupa dla skilli bez prefiksu (pyt. B z §9). | Brak grupy; lista w `atlas.config.ts → groups`; LLM proponuje `group` z `confidence`. | S3 |
+| D-7 | **Kształt ekosystemu atlas × agent-eval.** Opcje: (a) atlas = biblioteka, agent-eval zastępuje nią swój skaner; (b) agent-eval eksportuje dane runtime, atlas je nakłada na graf (faza 5); (c) oba. | **(c)**: atlas jest prawdą statyczną, agent-eval prawdą runtime; kontrakt = `graph.json` + `runtime-overlay.json` (§4). Dwa repozytoria, atlas jako zależność npm/git. | S5 |
+| D-8 | **Jeden dashboard czy dwa.** Plan fazy 4 zakłada `web/` w atlasie (Next.js + React Flow). agent-eval ma już dashboard Next.js z tekstową stroną „Map". | **Jeden dashboard w agent-eval.** Atlas dostarcza `atlas serve` (graph.json + SSE z watchera) bez własnego UI; strona „Map" w agent-eval renderuje graf (React Flow/Cytoscape) i nakłada coverage z runów. Faza 4 z planu atlasu zmienia się w „API + adapter", UI powstaje w agent-eval. | faza 4, S5 |
+| D-9 | **Remote dla atlasu.** Repo nie ma `origin`. Bez tego nie da się kontynuować pracy z innej maszyny ani zależeć od atlasu z agent-eval. | Utworzyć `github.com/FizbanTheCoder/opencode-atlas`, `git push -u origin main` + branche `feat/*`. | praca z innej maszyny, S5 |
+| D-10 | **openevals** (`langchain-ai/openevals`) — agent-eval go **nie używa** (sprawdzone 2026-09-30: brak w deps, kodzie, docs; asercje `llm-judge`/`trajectory` są własne). Czy chcemy go wprowadzić jako silnik asercji `llm-judge` i `trajectory`? | Osobna decyzja poza tym planem; nie blokuje S1–S5. Jeśli tak, to zadanie w agent-eval po S5. | — |
+| D-11 | Rodzaj agenta w Herdr dla workerów (`claude` / `codex` / `opencode`). | `claude` (skill Herdr, briefy pisane pod Claude Code; działa też z innymi). | start S1–S3 |
+
+Po podjęciu decyzji: wpisać wynik do tabeli (kolumna „Decyzja"), a dla D-2..D-6 także do `docs/conventions.md` §9.
+
+---
+
+## 1. Strumienie pracy
+
+Każdy strumień = osobny branch + osobny git worktree + osobny agent. Strumień jest **własnością** plików z listy; nie
+dotyka niczego poza nią (wyjątek: własna sekcja w README i własny plik w `docs/tasks/`). Dzięki temu merge jest
+bezkonfliktowy.
+
+| ID | Strumień | Branch | Worktree (Windows) | Brief | Zależy od | Status |
+|---|---|---|---|---|---|---|
+| S1 | Renderery D2 / Mermaid / Obsidian + `atlas render` | `feat/render` | `C:/Users/lzie2/src/atlas-wt/render` | `docs/tasks/render.md` | prep (zrobione) | worktree utworzony, agent nie wystartowany |
+| S2 | `diff.ts` + `atlas diff`, watcher chokidar + `atlas watch` | `feat/watch-diff` | `C:/Users/lzie2/src/atlas-wt/watch-diff` | `docs/tasks/watch-diff.md` | prep (zrobione); `watch` używa rejestru rendererów, do testów wystarczy `json` | worktree utworzony, agent nie wystartowany |
+| S3 | Warstwa LLM: `enrich/llm.ts`, `cache.ts`, `merge.ts`, `atlas enrich` | `feat/enrich` | `C:/Users/lzie2/src/atlas-wt/enrich` | `docs/tasks/enrich.md` | prep; D-5, D-6 (można zacząć z rekomendacją) | worktree utworzony, agent nie wystartowany |
+| S4 | Doszlifowanie lintu po decyzjach D-2..D-4 | `feat/lint-refinements` | `C:/Users/lzie2/src/atlas-wt/lint-refinements` | `docs/tasks/lint-refinements.md` | **D-2, D-3, D-4** | czeka na decyzje |
+| S5 | Integracja z agent-eval (skaner → atlas, overlay runtime, Map page) | `feat/atlas-integration` **w repo agent-eval** | `C:/Users/lzie2/src/agent-eval/agent-eval-wt/atlas-integration` | `docs/tasks/agent-eval-integration.md` | **D-7, D-8, D-9**; merge S1 (mermaid) | czeka na decyzje |
+| S6 | Faza 4: `atlas serve` (HTTP graph.json + SSE) i strona grafu w dashboardzie agent-eval | po S2 i S5 | — | do napisania po D-8 | S2, S5 | nie zaczęty |
+
+### Co już jest na `main` (commit „prep")
+
+- CLI ładuje komendy automatycznie z `src/cli/commands/*.ts` — każdy strumień **dodaje własny plik**, nikt nie edytuje
+  `src/cli/index.ts`. Wspólne helpery (`summarize`, `formatIssue`) w `src/cli/shared.ts`.
+- Interfejs rendererów `src/render/types.ts` (`Renderer`, `RenderOptions`, `RenderResult`), rejestr `src/render/index.ts`
+  (`getRenderer`, `listRenderers`, `renderToDisk`) i renderer `json` z `filterGraph` (wspólne filtry `--groups`,
+  `--kinds`, `--only-issues`, `--no-llm`). S1 dodaje kolejne renderery do tablicy w `index.ts` (jedyny wspólny punkt —
+  trzy linie, konflikt trywialny).
+- Zależności `chokidar` i `@anthropic-ai/sdk` już w `package.json`/`pnpm-lock.yaml` — strumienie nie dodają zależności.
+  Jeśli strumień naprawdę potrzebuje nowej paczki, dodaje ją osobnym commitem „deps: …" i zgłasza to w Statusie.
+
+---
+
+## 2. Kontrakty między strumieniami
+
+### 2.1 Wejście rendererów i watchera: `AtlasGraph`
+Model w `src/core/model.ts` jest **zamrożony** na czas S1–S3. Zmiany modelu tylko przez S4 i tylko addytywne
+(nowe pola `meta`, nowe reguły lintu). Renderery czytają wyłącznie `AtlasGraph`, nigdy pliki projektu (plan §1).
+
+### 2.2 `atlas render <dir|graph.json>`
+Argument może być katalogiem projektu (wtedy scan) **albo** ścieżką do `*.json` (wtedy graf z pliku — tak render
+dostaje graf wzbogacony przez S3 bez zależności od S3). Opcje: `--format d2|mermaid|obsidian|json`, `--out <path>`,
+`--groups a,b`, `--kinds agent,skill`, `--only-issues`, `--no-llm`. Krawędzie `source: "llm"` rysowane linią przerywaną.
+
+### 2.3 Watcher (S2) → renderery (S1) i dashboard (S6)
+```ts
+// src/watch/watcher.ts
+export interface WatchOptions { debounceMs?: number; config?: AtlasConfig }
+export interface AtlasWatcher {
+  on(event: "graph", cb: (graph: AtlasGraph, changedPaths: string[]) => void): this;
+  on(event: "error", cb: (err: Error) => void): this;
+  close(): Promise<void>;
+}
+export function watchProject(root: string, options?: WatchOptions): Promise<AtlasWatcher>;
+```
+CLI `atlas watch <dir> --format … --out …` = `watchProject` + `renderToDisk` na każde zdarzenie `graph`. S6 użyje tego
+samego emitera do SSE.
+
+### 2.4 Diff (S2)
+```ts
+// src/core/diff.ts
+export interface GraphDiff { addedNodes: AtlasNode[]; removedNodes: AtlasNode[]; changedNodes: {before: AtlasNode; after: AtlasNode; fields: string[]}[];
+                             addedEdges: AtlasEdge[]; removedEdges: AtlasEdge[]; addedIssues: LintIssue[]; resolvedIssues: LintIssue[] }
+export function diffGraphs(a: AtlasGraph, b: AtlasGraph): GraphDiff;
+export function formatDiff(d: GraphDiff): string; // czytelny raport tekstowy
+```
+Tożsamość węzła = `id`, krawędzi = `from|to|kind`, issue = `rule|nodeId|path`.
+
+### 2.5 Enrich (S3)
+```ts
+// src/enrich/llm.ts — LLM za interfejsem, w testach mock
+export interface EnrichInput { nodeId: string; kind: NodeKind; path: string; content: string }
+export interface EnrichFinding { target: string; kind: EdgeKind; evidence: string; confidence: number }
+export interface EnrichResult { summary?: string; group?: string; groupConfidence?: number; findings: EnrichFinding[]; checkpoints: string[]; risks: string[] }
+export interface Enricher { analyze(input: EnrichInput): Promise<EnrichResult>; readonly promptVersion: string }
+// src/enrich/cache.ts — klucz sha256(content + promptVersion + model), katalog .opencode-atlas/cache/ lub --cache-dir
+// src/enrich/merge.ts — mergeEnrichment(graph, results): AtlasGraph
+```
+Zasady merge: statyczna krawędź wygrywa (LLM nie duplikuje); nowa krawędź wchodzi z `source: "llm"`, `confidence < 1`,
+`evidence` obowiązkowe; cel nieistniejący → issue `llm-unresolved-reference` (bez węzła `external`); `summary` z LLM
+tylko gdy węzeł nie ma `summary` z frontmatteru (inaczej `meta.llmSummary`); `group` z LLM tylko gdy węzeł nie ma
+grupy. `mentions` → `reads`/`writes` na plikach stanu wg D-5(b).
+
+### 2.6 Overlay runtime (S5, plan faza 5)
+Plik produkowany przez agent-eval, konsumowany przez atlas:
+```jsonc
+// runtime-overlay.json
+{ "version": 1, "projectRoot": "C:/…/weles-js", "generatedAt": "…", "source": "agent-eval",
+  "window": { "from": "…", "to": "…", "runs": 42 },
+  "nodes": { "agent:test-wizard": { "invocations": 42, "lastSeen": "…", "runIds": ["…"] },
+             "skill:gauge-spec-guard": { "invocations": 17, "lastSeen": "…" } },
+  "edges": { "agent:test-wizard->agent:test-wizard/test-wizard-composer": { "invocations": 40, "lastSeen": "…" } },
+  "unmatched": ["some-name-agent-eval-could-not-map"] }
+```
+Atlas: `atlas overlay <graph.json> <runtime-overlay.json> --out graph.json` dopisuje `meta.runtime` do węzłów i krawędzi
+oraz issues `runtime-undeclared-call` (wywołanie bez statycznej krawędzi) i `declared-never-invoked` (info).
+Mapowanie nazw: agent-eval używa krótkich nazw (`test-wizard-composer`) — atlas rozwiązuje aliasem jak D2.
+
+---
+
+## 3. Definition of Done każdego strumienia
+
+1. `pnpm test`, `pnpm typecheck`, `pnpm build` zielone **w worktree**; nowe testy dla nowego kodu (renderery: snapshot
+   z małego, ręcznie napisanego grafu `tests/fixtures/graph.small.json`, NIE ze skanu fixtures — żeby zmiany lintu z S4
+   nie psuły snapshotów S1).
+2. Ręczny test na prawdziwym projekcie: `pnpm atlas <cmd> C:/Users/lzie2/src/1und1/weles-js …` — wynik opisany w Statusie.
+3. Działa na Windows (ścieżki `node:path`, brak `sh`/`grep`, spawn z `shell: false`).
+4. README: sekcja dla nowej komendy; `docs/conventions.md` tylko jeśli zmieniają się konwencje (S4).
+5. Commity na branchu strumienia, wiadomości `feat(<strumień>): …`; bez rebase na main w trakcie (merguje integrator).
+6. Na końcu: sekcja **Status** w `docs/tasks/<strumień>.md` (co zrobione, co pominięte i dlaczego, otwarte pytania,
+   ostatni commit). To jest jedyny kanał raportu — integrator czyta tylko to.
+
+---
+
+## 4. Kolejność merge i test integracyjny
+
+1. **S4 lint-refinements** (zmienia semantykę grafu; małe) → `main`, zaktualizować snapshoty.
+2. **S1 render** → `main`.
+3. **S2 watch-diff** → `main`; sprawdzić `atlas watch weles-js --format d2` na żywo (edycja promptu → nowy `.d2` < 2 s).
+4. **S3 enrich** → `main`; test: `atlas enrich weles-js --dry-run` pokazuje N plików, drugie uruchomienie bez zmian = 0
+   wywołań API, zmiana jednego pliku = 1 wywołanie.
+5. Tag `v0.2.0`, push (po D-9).
+6. **S5 agent-eval-integration** → `main` agent-eval; test: `agent-eval map --graph` daje ten sam Mermaid co
+   `atlas render --format mermaid`; `agent-eval export-runtime` + `atlas overlay` na weles-js.
+7. **S6 serve + dashboard** — brief po D-8.
+
+Merge robi integrator (sesja w głównym workspace): `git merge --no-ff feat/<x>`, `pnpm install`, `pnpm test`,
+`pnpm atlas lint weles-js`. Konflikty spodziewane tylko w `src/render/index.ts` (tablica rendererów) i README.
+
+---
+
+## 5. Odtworzenie środowiska (Herdr, worktree, agenci)
+
+Worktree były tworzone przez Herdr z workspace atlasu (`wP` w sesji z 2026-09-30; ID są per serwer — odczytać z
+`herdr workspace list`). Odtworzenie na innej maszynie (po D-9, po `git clone`):
+
+```bash
+# w katalogu klona atlasu
+herdr worktree create --cwd "$PWD" --branch feat/render           --path ../atlas-wt/render           --label atlas:render           --no-focus
+herdr worktree create --cwd "$PWD" --branch feat/watch-diff       --path ../atlas-wt/watch-diff       --label atlas:watch-diff       --no-focus
+herdr worktree create --cwd "$PWD" --branch feat/enrich           --path ../atlas-wt/enrich           --label atlas:enrich           --no-focus
+herdr worktree create --cwd "$PWD" --branch feat/lint-refinements --path ../atlas-wt/lint-refinements --label atlas:lint-refinements --no-focus
+# bez Herdr: git worktree add -b feat/render ../atlas-wt/render main   (itd.)
+```
+
+Start agenta w worktree (root pane workspace'u z odpowiedzi `worktree create` → `.result.root_pane` lub `herdr pane list`):
+
+```bash
+herdr agent start atlas-render --kind claude --pane <pane-id>
+herdr agent prompt atlas-render "Jesteś w worktree feat/render. Przeczytaj docs/PLAN-parallel.md i docs/tasks/render.md, wykonaj zadanie zgodnie z DoD, commituj na tym branchu, na końcu uzupełnij sekcję Status w docs/tasks/render.md. Nie dotykaj plików spoza listy własności." --wait --timeout 600000
+```
+
+Bez Herdr: otworzyć terminal w worktree i uruchomić `claude` (lub `codex`, `opencode`) z tym samym promptem. Z innej
+maszyny: `git fetch && git checkout feat/render` i ten sam prompt.
+
+Monitorowanie: `herdr agent list`, `herdr agent read atlas-render --source recent-unwrapped --lines 80`. Po zakończeniu
+agent zostawia raport w `docs/tasks/<strumień>.md` → integrator merguje wg §4.
+
+---
+
+## 6. Dziennik
+
+- 2026-09-30: faza 1 zweryfikowana na weles-js (76 węzłów, 119 krawędzi); fix D14 (importy w template literals);
+  prep commit (rejestr komend CLI, interfejs rendererów, deps); rozpoznanie agent-eval (skaner-dubel, dashboard Next.js,
+  `runs.used_*` jako źródło overlay runtime); worktree S1–S3 utworzone przez Herdr; decyzje D-1..D-11 otwarte.
