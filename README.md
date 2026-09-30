@@ -54,6 +54,55 @@ prefiks `kind` + suffix numeryczny przy kolizji); nazwy plików vaultu nie zawie
 
 Nowy renderer = jeden plik w `src/render/` eksportujący `Renderer` (`src/render/types.ts`) + wpis w tablicy `renderers`
 w `src/render/index.ts`; wspólne filtry daje `filterGraph` z `src/render/json.ts`.
+## Diff
+
+`atlas diff` porównuje dwa snapshoty grafu (`atlas scan --out …`). To raport, nie bramka: kod wyjścia jest zawsze 0.
+
+```bash
+pnpm atlas scan C:/sciezka/do/projektu --out a.json
+# … edycja promptów / opencode.json …
+pnpm atlas scan C:/sciezka/do/projektu --out b.json
+pnpm atlas diff a.json b.json          # raport tekstowy
+pnpm atlas diff a.json b.json --json   # GraphDiff jako JSON
+```
+
+Tożsamość: węzeł = `id`, krawędź = `from|to|kind`, issue = `rule|nodeId|path`. Zmiany `evidence`/`rules` krawędzi nie są
+raportowane. Węzeł jest „zmieniony", gdy różni się `kind`, `name`, `path`, `summary`, `group` albo dowolny klucz `meta`
+(porównanie płytkie po kluczach, wartości przez stabilny JSON) — raport wypisuje listę pól, np. `meta.unresolvedPaths`.
+Sekcje `+ nodes`, `- nodes`, `~ nodes`, `+ edges`, `- edges`, `+ issues`, `✓ resolved issues` (puste są pomijane), na końcu
+jedna linia podsumowania; brak różnic = `no changes`. Listy posortowane po tożsamości, więc wynik jest deterministyczny.
+
+API: `diffGraphs(a, b): GraphDiff`, `formatDiff(d)`, `summarizeDiff(d)`, `isEmptyDiff(d)` w `src/core/diff.ts`.
+
+## Watch
+
+`atlas watch` obserwuje pliki OpenCode w projekcie i po każdej zmianie skanuje go ponownie i renderuje wynik na dysk.
+
+```bash
+pnpm atlas watch C:/sciezka/do/projektu --format json --out out/live.json
+pnpm atlas watch C:/sciezka/do/projektu --format d2 --out out/live.d2 --groups test-wizard --no-llm --debounce 500
+```
+
+Opcje: `--format <f>` i `--out <path>` (wymagane; formaty jak w `atlas render`), filtry `--groups a,b`, `--kinds a,b`,
+`--only-issues`, `--no-llm`, `--debounce <ms>` (domyślnie 300), `--polling` (odpytywanie zamiast zdarzeń systemowych —
+dyski sieciowe, niektóre CI), `--config`. Pierwszy render następuje od razu po starcie; potem każda zmiana daje jedną linię
+`HH:MM:SS  rerendered <format> → <out>  (+N/-M nodes, +K/-L edges vs previous)`. Błąd skanu jest logowany, watcher
+działa dalej. `Ctrl+C` zamyka watcher (czeka na trwający skan) i kończy z kodem 0.
+
+Obserwowane są tylko: `.opencode/**`, `opencode.json(c)`, `package.json`, `AGENTS.md` i ścieżki/globy z
+`opencode.json → instructions` (lista jest odczytywana ponownie po każdym skanie, więc dopisanie nowego globu do
+`opencode.json` zaczyna obserwować także jego katalog). `node_modules`, `.git` i reszta repozytorium nie dostają
+watcherów systemowych. Zmiany są zlewane w oknie `--debounce`; zapis pliku jest czekany do ustabilizowania (150 ms).
+
+API (`src/watch/watcher.ts`, kontrakt `docs/PLAN-parallel.md` §2.3):
+
+```ts
+const w = await watchProject(root, { debounceMs: 300, config, usePolling: false });
+w.on("graph", (graph, changedPaths) => { /* pierwsze zdarzenie: stan początkowy, changedPaths = [] */ });
+w.on("error", (err) => { /* błąd skanu; watcher żyje dalej */ });
+w.graph;          // ostatni poprawny graf
+await w.close();  // zamyka chokidar i czeka na trwający skan
+```
 
 ## Co jest wykrywane deterministycznie
 
@@ -111,6 +160,8 @@ src/
   core/graph.ts          budowa grafu: węzły, krawędzie, rozwiązywanie ścieżek, issues parserów
   core/groups.ts         heurystyka rodzin (config → folder/prefiks → parent → dzieci)
   core/lint.ts           lint strukturalny (sieroty, duplikaty, nieużyte uprawnienia)
+  core/diff.ts           diff dwóch snapshotów grafu (atlas diff, log watchera)
+  watch/watcher.ts       chokidar + debounce + rescan → zdarzenia graph/error (atlas watch, przyszłe SSE)
   cli/index.ts           commander: scan, lint
 fixtures/                próbki .opencode/ do testów (patrz fixtures/README.md)
 docs/conventions.md      wynik fazy 0: konwencje, statystyki, wzorce, decyzje
