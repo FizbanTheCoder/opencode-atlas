@@ -1,5 +1,7 @@
 # Plan pracy równoległej — opencode-atlas × agent-eval
 
+> **2026-09-30 19:00 — S8 wykonane.** Repo jest monorepo `github.com/FizbanTheCoder/opencode-atlas` (prywatne): `packages/atlas` (dawny korzeń; `pnpm --filter opencode-atlas atlas …`), `packages/agent-eval` (subtree z historią; stare repo nietknięte), `packages/agent-eval/src/dashboard`. Root: `pnpm install && pnpm build && pnpm test`. Tag `v0.3.0-monorepo`. Ścieżki `src/…` w briefach S1–S4 czytaj jako `packages/atlas/src/…`. Worktree S1–S3 zmergowane (tag `v0.2.0-rc1`).
+
 Stan na 2026-09-30. Ten dokument jest **źródłem prawdy o podziale pracy**: kto (który agent/worktree) robi co, w jakich
 plikach, na jakim kontrakcie i w jakiej kolejności to mergujemy. Jest napisany tak, żeby dowolny agent (Claude Code, Codex,
 OpenCode, człowiek) na dowolnej maszynie mógł podjąć strumień, czytając tylko ten plik i `docs/tasks/<strumień>.md`.
@@ -42,10 +44,11 @@ bezkonfliktowy.
 | S2 | `diff.ts` + `atlas diff`, watcher chokidar + `atlas watch` | `feat/watch-diff` | `C:/Users/lzie2/src/atlas-wt/watch-diff` | `docs/tasks/watch-diff.md` | prep (zrobione); `watch` używa rejestru rendererów, do testów wystarczy `json` | worktree utworzony (Herdr `wR`, pane `wR:p1`), `pnpm install` zrobione, agent nie wystartowany |
 | S3 | Warstwa LLM: `enrich/llm.ts`, `cache.ts`, `merge.ts`, `atlas enrich` | `feat/enrich` | `C:/Users/lzie2/src/atlas-wt/enrich` | `docs/tasks/enrich.md` | prep; D-5, D-6 (można zacząć z rekomendacją) | worktree utworzony (Herdr `wS`, pane `wS:p1`), `pnpm install` zrobione, agent nie wystartowany |
 | S4 | Doszlifowanie lintu po decyzjach D-2..D-4, D-6 (`skill-shared-across-groups`, `group-mismatch`) | `feat/lint-refinements` | `C:/Users/lzie2/src/atlas-wt/lint-refinements` | `docs/tasks/lint-refinements.md` | D-2..D-4, D-6 (podjęte) | worktree + worker startowany 2026-09-30 wieczorem |
-| S5 | Integracja agent-eval × atlas **wewnątrz monorepo** (skaner → atlas, overlay runtime, walidacja speców) | `feat/atlas-integration` w **nowym monorepo** | worktree monorepo (po S8) | `docs/tasks/agent-eval-integration.md` | **S8** (monorepo), merge S1 | czeka na S8 |
-| S6 | Faza 4: `atlas serve` (HTTP graph.json + SSE) i strona grafu w `packages/dashboard` | po S2 i S5 | — | do napisania | S2, S5 | nie zaczęty |
+| S5a | agent-eval: adapter na atlas (jeden skaner), `export-atlas` (runtime + pokrycie evalami), walidacja speców | `feat/atlas-integration` | `C:/Users/lzie2/src/atlas-wt/atlas-integration` | `docs/tasks/agent-eval-integration.md` | S8 (zrobione) | worker startowany 19:00 |
+| S5b | atlas: `atlas overlay`, `atlas coverage`, reguły `no-eval-coverage`/`eval-failing`/`declared-never-invoked`/`runtime-undeclared-call`, kolory w renderach | `feat/overlay-coverage` | `C:/Users/lzie2/src/atlas-wt/overlay-coverage` | `docs/tasks/overlay-coverage.md` | S8 (zrobione) | worker startowany 19:00 |
+| S6 | Dashboard: interaktywna mapa (cytoscape) z pokryciem evalami, runtime, issues, SSE | `feat/dashboard-map` | `C:/Users/lzie2/src/atlas-wt/dashboard-map` | `docs/tasks/dashboard-map.md` | S8 (zrobione); kontrakty S5a/S5b | worker startowany 19:00 |
 | S7 | agent-eval: rozwinięcie typów asercji (własne, m.in. `trajectory-judge` na własnym sędzim, prompty wg wzorca openevals) + **runner Claude Code** | `feat/assertions-claude-runner` w monorepo | — | do napisania (`docs/research/openevals.md` jako wzorzec) | S8 | nie zaczęty |
-| S8 | **Migracja do monorepo** `FizbanTheCoder/opencode-atlas` (prywatne): `packages/atlas` ← to repo, `packages/agent-eval` ← `git subtree add` z historią, `packages/dashboard`; pnpm workspaces, jeden CI; stare repo agent-eval nietknięte | `main` nowego repo | nowy klon | do napisania — robi integrator | merge S1–S4 | nie zaczęty |
+| S8 | ✅ 2026-09-30 19:00 — **Migracja do monorepo** `FizbanTheCoder/opencode-atlas` (prywatne): `packages/atlas` ← to repo, `packages/agent-eval` ← `git subtree add` z historią, `packages/dashboard`; pnpm workspaces, jeden CI; stare repo agent-eval nietknięte | `main` nowego repo | nowy klon | do napisania — robi integrator | merge S1–S4 | nie zaczęty |
 | S9 | Spike Louvain w TS (`graphology-communities-louvain`, deterministyczny rng) → `meta.suggestedGroup` + `group-mismatch`; renderer `graphify` (D-12) | `feat/louvain-graphify` | — | do napisania | S1, S4 | nie zaczęty |
 
 ### Co już jest na `main` (commit „prep")
