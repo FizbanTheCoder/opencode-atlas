@@ -1,0 +1,82 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`d2 renderer > matches the snapshot 1`] = `
+"# opencode-atlas — <fixtures>/small (2026-01-01T00:00:00.000Z)
+# nodes: 12, edges: 10, issues: 2
+direction: right
+
+classes: {
+  agent: { shape: hexagon; style.fill: "#DBEAFE"; style.stroke: "#1D4ED8" }
+  skill: { shape: package; style.fill: "#DCFCE7"; style.stroke: "#15803D" }
+  command: { shape: oval; style.fill: "#FEF3C7"; style.stroke: "#B45309" }
+  script: { shape: page; style.fill: "#F3E8FF"; style.stroke: "#7E22CE" }
+  plugin: { shape: step; style.fill: "#FCE7F3"; style.stroke: "#BE185D" }
+  state_file: { shape: cylinder; style.fill: "#FFEDD5"; style.stroke: "#C2410C" }
+  file: { shape: document; style.fill: "#F1F5F9"; style.stroke: "#475569" }
+  mcp_server: { shape: cloud; style.fill: "#CFFAFE"; style.stroke: "#0E7490" }
+  instruction_file: { shape: parallelogram; style.fill: "#ECFCCB"; style.stroke: "#4D7C0F" }
+  external: { shape: rectangle; style.fill: "#FFFFFF"; style.stroke: "#9CA3AF"; style.stroke-dash: 5 }
+  llm: { style.stroke-dash: 3 }
+  error: { style.stroke: "#DC2626"; style.stroke-width: 3 }
+}
+
+grp_test_summoner: "test-summoner" {
+  agent_test_summoner: "test-summoner" {
+    class: [agent; error]
+    tooltip: "Turns a natural-language request into a manual Gauge test c…"
+  }
+  command_summon: "summon" {
+    class: command
+    tooltip: "Slash command that starts the summoner."
+  }
+  file__opencode_skills_gauge_spec_guard_reference_tag_catalog_json: ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json" {
+    class: file
+  }
+}
+
+grp_test_wizard: "test-wizard" {
+  agent_test_wizard: "test-wizard" {
+    class: agent
+    tooltip: "Orchestrates Gauge test generation: qualifies the request,…"
+  }
+  agent_test_wizard_test_wizard_composer: "test-wizard/test-wizard-composer" {
+    class: agent
+    tooltip: "Composes Gauge specs from the step plan."
+  }
+  skill_gauge_spec_guard: "gauge-spec-guard" {
+    class: skill
+    tooltip: "Rules for well-formed Gauge specs."
+  }
+  script__opencode_skills_gauge_spec_guard_scripts_check_spec_js: ".opencode/skills/gauge-spec-guard/scripts/check-spec.js" {
+    class: script
+  }
+  state_file__opencode_test_wizard_state_json: ".opencode/test-wizard-state.json" {
+    class: state_file
+  }
+}
+
+plugin_notify: "notify" {
+  class: plugin
+}
+mcp_server_context7: "context7" {
+  class: mcp_server
+}
+instruction_file_agents_md: "AGENTS.md" {
+  class: instruction_file
+}
+external_code_review: "code-review" {
+  class: external
+}
+
+grp_test_wizard.agent_test_wizard -> grp_test_wizard.agent_test_wizard_test_wizard_composer: delegates-to
+grp_test_wizard.agent_test_wizard_test_wizard_composer -> grp_test_wizard.skill_gauge_spec_guard: uses-skill
+grp_test_wizard.skill_gauge_spec_guard -> grp_test_wizard.script__opencode_skills_gauge_spec_guard_scripts_check_spec_js: runs-script
+grp_test_wizard.agent_test_wizard -> grp_test_wizard.state_file__opencode_test_wizard_state_json: mentions
+grp_test_wizard.agent_test_wizard -> grp_test_wizard.state_file__opencode_test_wizard_state_json: writes { class: llm }
+grp_test_wizard.agent_test_wizard_test_wizard_composer -> grp_test_summoner.file__opencode_skills_gauge_spec_guard_reference_tag_catalog_json: reads
+grp_test_summoner.agent_test_summoner -> grp_test_wizard.agent_test_wizard: delegates-to
+grp_test_summoner.command_summon -> grp_test_summoner.agent_test_summoner: invokes-command
+instruction_file_agents_md -> grp_test_wizard.skill_gauge_spec_guard: mentions
+grp_test_summoner.agent_test_summoner -> external_code_review: uses-skill
+"
+`;
