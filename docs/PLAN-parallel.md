@@ -24,6 +24,7 @@ integracji z agent-eval.
 | D-9 | **Remote dla atlasu.** Repo nie ma `origin`. Bez tego nie da się kontynuować pracy z innej maszyny ani zależeć od atlasu z agent-eval. | Utworzyć `github.com/FizbanTheCoder/opencode-atlas`, `git push -u origin main` + branche `feat/*`. | praca z innej maszyny, S5 |
 | D-10 | **openevals** (`langchain-ai/openevals`) — agent-eval go **nie używa** (sprawdzone 2026-09-30). Rozpoznanie: `docs/research/openevals.md`. Czy wprowadzić? | **Częściowo, jako opcjonalny plugin**: nowy typ asercji `trajectory-judge` (`createTrajectoryLLMAsJudge`) + adapter `traceToMessages` i `OpenCodeModelClient`; reszta asercji zostaje własna. Alternatywa bez LangChain: skopiować same prompty (MIT). Zadanie S7 w agent-eval po S5. | S7 |
 | D-11 | Rodzaj agenta w Herdr dla workerów (`claude` / `codex` / `opencode`). | `claude` (skill Herdr, briefy pisane pod Claude Code; działa też z innymi). | start S1–S3 |
+| D-12 | **graphify** (`Graphify-Labs/graphify`, Python) — rozpoznanie w `docs/research/graphify.md`. | **Nie** zastępować fazy 3 (generyczne relacje, bez cytatu, niedeterminizm). **Tak**, opcjonalnie: renderer `atlas render --format graphify` (JSON w schemacie graphify, bez Pythona po stronie atlasu) → viewer/report/MCP graphify jako zewnętrzny konsument; Louvain w TS jako trzecia heurystyka `group` (tylko `meta.suggestedGroup`) — spike po D-6. Zadanie w backlogu S1 po merge. | — |
 
 Po podjęciu decyzji: wpisać wynik do tabeli (kolumna „Decyzja"), a dla D-2..D-6 także do `docs/conventions.md` §9.
 
@@ -187,6 +188,7 @@ agent zostawia raport w `docs/tasks/<strumień>.md` → integrator merguje wg §
 
 ## 6. Dziennik
 
+- 2026-09-30 (wieczór): rozpoznanie openevals (D-10) i graphify (D-12) w `docs/research/`; start workerów S1–S3 przez Herdr.
 - 2026-09-30: faza 1 zweryfikowana na weles-js (76 węzłów, 119 krawędzi); fix D14 (importy w template literals);
   prep commit (rejestr komend CLI, interfejs rendererów, deps); rozpoznanie agent-eval (skaner-dubel, dashboard Next.js,
   `runs.used_*` jako źródło overlay runtime); worktree S1–S3 utworzone przez Herdr; decyzje D-1..D-11 otwarte.
