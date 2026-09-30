@@ -9,3 +9,5 @@ export { evaluateTaskPermission, explicitTaskRules } from "./core/parsers/permis
 export { parseMarkdown } from "./core/parsers/frontmatter.js";
 export { getRenderer, listRenderers, registerRenderer, renderToDisk, type RenderOptions, type RenderResult, type RenderedFile, type Renderer } from "./render/index.js";
 export { filterGraph } from "./render/json.js";
+export { watchProject, type AtlasWatcher, type WatchOptions } from "./watch/watcher.js";
+export { diffGraphs, formatDiff, type GraphDiff } from "./core/diff.js";
