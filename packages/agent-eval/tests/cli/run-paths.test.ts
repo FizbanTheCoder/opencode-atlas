@@ -23,11 +23,11 @@ describe('run-paths', () => {
 
   describe('toAbsoluteDir', () => {
     it('returns absolute paths unchanged', () => {
-      expect(toAbsoluteDir('/a/b/c')).toBe('/a/b/c');
+      expect(toAbsoluteDir('/a/b/c')).toBe(resolve('/a/b/c'));
     });
 
     it('resolves relative paths against the base', () => {
-      expect(toAbsoluteDir('evals', '/root')).toBe('/root/evals');
+      expect(toAbsoluteDir('evals', '/root')).toBe(resolve('/root/evals'));
     });
 
     it('always returns an absolute path', () => {
@@ -58,27 +58,27 @@ describe('run-paths', () => {
   describe('resolveEvalsDir', () => {
     it('prefers the explicit flag over config', () => {
       const result = resolveEvalsDir('./config-evals', 'flag-evals', '/base');
-      expect(result).toBe('/base/flag-evals');
+      expect(result).toBe(resolve('/base/flag-evals'));
     });
 
     it('falls back to config when no flag is given', () => {
       const result = resolveEvalsDir('./config-evals', undefined, '/base');
-      expect(result).toBe('/base/config-evals');
+      expect(result).toBe(resolve('/base/config-evals'));
     });
 
     it('keeps absolute inputs absolute', () => {
-      expect(resolveEvalsDir('/abs/config', undefined, '/base')).toBe('/abs/config');
-      expect(resolveEvalsDir('/ignored', '/abs/flag', '/base')).toBe('/abs/flag');
+      expect(resolveEvalsDir('/abs/config', undefined, '/base')).toBe(resolve('/abs/config'));
+      expect(resolveEvalsDir('/ignored', '/abs/flag', '/base')).toBe(resolve('/abs/flag'));
     });
   });
 
   describe('resolveProjectDir', () => {
     it('prefers the flag over the spec cwd', () => {
-      expect(resolveProjectDir('flag-proj', 'spec-proj', '/base')).toBe('/base/flag-proj');
+      expect(resolveProjectDir('flag-proj', 'spec-proj', '/base')).toBe(resolve('/base/flag-proj'));
     });
 
     it('falls back to the spec cwd', () => {
-      expect(resolveProjectDir(undefined, 'spec-proj', '/base')).toBe('/base/spec-proj');
+      expect(resolveProjectDir(undefined, 'spec-proj', '/base')).toBe(resolve('/base/spec-proj'));
     });
 
     it('returns undefined when neither is provided', () => {
