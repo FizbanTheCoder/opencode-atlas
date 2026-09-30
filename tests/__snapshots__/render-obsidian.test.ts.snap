@@ -1,0 +1,521 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`obsidian renderer > matches the snapshot 1`] = `
+{
+  "_atlas.md": "---
+kind: atlas-root
+project: "<fixtures>/small"
+generated: "2026-01-01T00:00:00.000Z"
+tags: [atlas, index]
+nodes: 12
+edges: 10
+issues: 2
+---
+
+# Atlas — <fixtures>/small
+
+Generated 2026-01-01T00:00:00.000Z by opencode-atlas. 12 nodes, 10 edges, 2 issues.
+
+## Groups
+
+- [[test-summoner/_index|test-summoner]] — 3 nodes, 1 error(s)
+- [[test-wizard/_index|test-wizard]] — 5 nodes
+- [[_ungrouped/_index|(ungrouped)]] — 4 nodes
+
+## Kinds
+
+- #agent — 3
+- #command — 1
+- #skill — 1
+- #script — 1
+- #plugin — 1
+- #mcp-server — 1
+- #state-file — 1
+- #file — 1
+- #instruction-file — 1
+- #external — 1
+
+## Issues (2)
+
+- **error** \`skill-unresolved-reference\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
+- **warning** \`declared-file-missing\` [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]] — state-file .opencode/test-wizard-state.json is referenced from prompts but does not exist on disk
+
+## External tools
+
+\`gauge\`, \`git\`
+",
+  "_ungrouped/_index.md": "---
+kind: atlas-group
+group: "_ungrouped"
+tags: [atlas, index]
+nodes: 4
+issues: 0
+---
+
+# (ungrouped)
+
+[[_atlas|← atlas]]
+
+## plugin
+
+- [[_ungrouped/plugin/notify|notify]]
+
+## mcp-server
+
+- [[_ungrouped/mcp-server/context7|context7]]
+
+## instruction-file
+
+- [[_ungrouped/instruction-file/AGENTS.md|AGENTS.md]]
+
+## external
+
+- [[_ungrouped/external/code-review|code-review]]
+",
+  "_ungrouped/external/code-review.md": "---
+id: "external:skill:code-review"
+kind: external
+name: code-review
+tags: [atlas, external]
+issues: 0
+outgoing: 0
+incoming: 1
+meta_expectedKind: skill
+---
+
+# code-review
+
+- kind: \`external\`
+- group: _none_
+- id: \`external:skill:code-review\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-summoner/agent/test-summoner|test-summoner]] → \`uses-skill\`
+  > .opencode/agents/test-summoner.md:22: Run the code-review skill on the result.
+",
+  "_ungrouped/instruction-file/AGENTS.md.md": "---
+id: "instruction-file:AGENTS.md"
+kind: instruction-file
+name: AGENTS.md
+path: AGENTS.md
+tags: [atlas, instruction-file]
+issues: 0
+outgoing: 1
+incoming: 0
+---
+
+# AGENTS.md
+
+- kind: \`instruction-file\`
+- group: _none_
+- path: \`AGENTS.md\`
+- id: \`instruction-file:AGENTS.md\`
+
+## Outgoing
+
+- \`mentions\` → [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]]
+  > AGENTS.md:7: Always follow the gauge-spec-guard skill.
+
+## Incoming
+
+_none_
+",
+  "_ungrouped/mcp-server/context7.md": "---
+id: "mcp-server:context7"
+kind: mcp-server
+name: context7
+tags: [atlas, mcp-server]
+issues: 0
+outgoing: 0
+incoming: 0
+meta_type: remote
+meta_enabled: true
+---
+
+# context7
+
+- kind: \`mcp-server\`
+- group: _none_
+- id: \`mcp-server:context7\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+_none_
+",
+  "_ungrouped/plugin/notify.md": "---
+id: "plugin:.opencode/plugins/notify.js"
+kind: plugin
+name: notify
+path: ".opencode/plugins/notify.js"
+tags: [atlas, plugin]
+issues: 0
+outgoing: 0
+incoming: 0
+meta_hooks: [session.idle]
+---
+
+# notify
+
+- kind: \`plugin\`
+- group: _none_
+- path: \`.opencode/plugins/notify.js\`
+- id: \`plugin:.opencode/plugins/notify.js\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+_none_
+",
+  "test-summoner/_index.md": "---
+kind: atlas-group
+group: test-summoner
+tags: [atlas, index, test-summoner]
+nodes: 3
+issues: 1
+---
+
+# test-summoner
+
+[[_atlas|← atlas]]
+
+## agent
+
+- [[test-summoner/agent/test-summoner|test-summoner]] — Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard.
+
+## command
+
+- [[test-summoner/command/summon|summon]] — Slash command that starts the summoner.
+
+## file
+
+- [[test-summoner/file/opencode__skills__gauge-spec-guard__reference__tag-catalog.json|.opencode/skills/gauge-spec-guard/reference/tag-catalog.json]]
+
+## Issues
+
+- **error** \`skill-unresolved-reference\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
+",
+  "test-summoner/agent/test-summoner.md": "---
+id: "agent:test-summoner"
+kind: agent
+name: test-summoner
+group: test-summoner
+path: ".opencode/agents/test-summoner.md"
+summary: "Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard."
+tags: [atlas, agent, test-summoner]
+issues: 1
+severity: error
+outgoing: 2
+incoming: 1
+meta_mode: all
+meta_hidden: false
+---
+
+# test-summoner
+
+Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard.
+
+- kind: \`agent\`
+- group: [[test-summoner/_index|test-summoner]]
+- path: \`.opencode/agents/test-summoner.md\`
+- id: \`agent:test-summoner\`
+
+## Issues
+
+- **error** \`skill-unresolved-reference\` — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
+
+## Outgoing
+
+- \`delegates-to\` → [[test-wizard/agent/test-wizard|test-wizard]]
+  > .opencode/agents/test-summoner.md: permission.task."test-wizard": allow
+- \`uses-skill\` → [[_ungrouped/external/code-review|code-review]]
+  > .opencode/agents/test-summoner.md:22: Run the code-review skill on the result.
+
+## Incoming
+
+- [[test-summoner/command/summon|summon]] → \`invokes-command\`
+  > .opencode/commands/summon.md:1: agent: test-summoner
+",
+  "test-summoner/command/summon.md": "---
+id: "command:summon"
+kind: command
+name: summon
+group: test-summoner
+path: ".opencode/commands/summon.md"
+summary: "Slash command that starts the summoner."
+tags: [atlas, command, test-summoner]
+issues: 0
+outgoing: 1
+incoming: 0
+---
+
+# summon
+
+Slash command that starts the summoner.
+
+- kind: \`command\`
+- group: [[test-summoner/_index|test-summoner]]
+- path: \`.opencode/commands/summon.md\`
+- id: \`command:summon\`
+
+## Outgoing
+
+- \`invokes-command\` → [[test-summoner/agent/test-summoner|test-summoner]]
+  > .opencode/commands/summon.md:1: agent: test-summoner
+
+## Incoming
+
+_none_
+",
+  "test-summoner/file/opencode__skills__gauge-spec-guard__reference__tag-catalog.json.md": "---
+id: "file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json"
+kind: file
+name: ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json"
+group: test-summoner
+path: ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json"
+tags: [atlas, file, test-summoner]
+issues: 0
+outgoing: 0
+incoming: 1
+meta_exists: true
+---
+
+# .opencode/skills/gauge-spec-guard/reference/tag-catalog.json
+
+- kind: \`file\`
+- group: [[test-summoner/_index|test-summoner]]
+- path: \`.opencode/skills/gauge-spec-guard/reference/tag-catalog.json\`
+- id: \`file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] → \`reads\`
+  > .opencode/agents/test-wizard/test-wizard-composer.md:20: Read \`reference/tag-catalog.json\` for allowed tags.
+",
+  "test-wizard/_index.md": "---
+kind: atlas-group
+group: test-wizard
+tags: [atlas, index, test-wizard]
+nodes: 5
+issues: 1
+---
+
+# test-wizard
+
+[[_atlas|← atlas]]
+
+## agent
+
+- [[test-wizard/agent/test-wizard|test-wizard]] — Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff.
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — Composes Gauge specs from the step plan.
+
+## skill
+
+- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — Rules for well-formed Gauge specs.
+
+## script
+
+- [[test-wizard/script/opencode__skills__gauge-spec-guard__scripts__check-spec.js|.opencode/skills/gauge-spec-guard/scripts/check-spec.js]]
+
+## state-file
+
+- [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]]
+
+## Issues
+
+- **warning** \`declared-file-missing\` [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]] — state-file .opencode/test-wizard-state.json is referenced from prompts but does not exist on disk
+",
+  "test-wizard/agent/test-wizard.md": "---
+id: "agent:test-wizard"
+kind: agent
+name: test-wizard
+group: test-wizard
+path: ".opencode/agents/test-wizard.md"
+summary: "Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff."
+tags: [atlas, agent, test-wizard]
+issues: 0
+outgoing: 3
+incoming: 1
+meta_mode: all
+meta_hidden: false
+meta_temperature: 0.1
+---
+
+# test-wizard
+
+Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff.
+
+- kind: \`agent\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/agents/test-wizard.md\`
+- id: \`agent:test-wizard\`
+
+## Outgoing
+
+- \`delegates-to\` → [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]]
+  > .opencode/agents/test-wizard.md: permission.task."test-wizard/test-wizard-composer": allow
+- \`mentions\` → [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]]
+  > .opencode/agents/test-wizard.md:41: Persist progress in \`.opencode/test-wizard-state.json\`.
+- \`writes\` → [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]] _(llm, confidence 0.8)_
+  > "After each checkpoint, update the state file with the completed step"
+
+## Incoming
+
+- [[test-summoner/agent/test-summoner|test-summoner]] → \`delegates-to\`
+  > .opencode/agents/test-summoner.md: permission.task."test-wizard": allow
+",
+  "test-wizard/agent/test-wizard__test-wizard-composer.md": "---
+id: "agent:test-wizard/test-wizard-composer"
+kind: agent
+name: test-wizard/test-wizard-composer
+group: test-wizard
+path: ".opencode/agents/test-wizard/test-wizard-composer.md"
+summary: "Composes Gauge specs from the step plan."
+tags: [atlas, agent, test-wizard]
+issues: 0
+outgoing: 2
+incoming: 1
+meta_mode: subagent
+meta_hidden: true
+meta_shortName: test-wizard-composer
+---
+
+# test-wizard/test-wizard-composer
+
+Composes Gauge specs from the step plan.
+
+- kind: \`agent\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/agents/test-wizard/test-wizard-composer.md\`
+- id: \`agent:test-wizard/test-wizard-composer\`
+
+## Outgoing
+
+- \`uses-skill\` → [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]]
+  > .opencode/agents/test-wizard/test-wizard-composer.md:12: Load \`.opencode/skills/gauge-spec-guard/SKILL.md\` before writing.
+- \`reads\` → [[test-summoner/file/opencode__skills__gauge-spec-guard__reference__tag-catalog.json|.opencode/skills/gauge-spec-guard/reference/tag-catalog.json]]
+  > .opencode/agents/test-wizard/test-wizard-composer.md:20: Read \`reference/tag-catalog.json\` for allowed tags.
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard|test-wizard]] → \`delegates-to\`
+  > .opencode/agents/test-wizard.md: permission.task."test-wizard/test-wizard-composer": allow
+",
+  "test-wizard/script/opencode__skills__gauge-spec-guard__scripts__check-spec.js.md": "---
+id: "script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js"
+kind: script
+name: ".opencode/skills/gauge-spec-guard/scripts/check-spec.js"
+group: test-wizard
+path: ".opencode/skills/gauge-spec-guard/scripts/check-spec.js"
+tags: [atlas, script, test-wizard]
+issues: 0
+outgoing: 0
+incoming: 1
+meta_language: js
+---
+
+# .opencode/skills/gauge-spec-guard/scripts/check-spec.js
+
+- kind: \`script\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/skills/gauge-spec-guard/scripts/check-spec.js\`
+- id: \`script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] → \`runs-script\`
+  > .opencode/skills/gauge-spec-guard/SKILL.md:30: node scripts/check-spec.js <spec>
+",
+  "test-wizard/skill/gauge-spec-guard.md": "---
+id: "skill:gauge-spec-guard"
+kind: skill
+name: gauge-spec-guard
+group: test-wizard
+path: ".opencode/skills/gauge-spec-guard/SKILL.md"
+summary: "Rules for well-formed Gauge specs."
+tags: [atlas, skill, test-wizard]
+issues: 0
+outgoing: 1
+incoming: 2
+meta_nonStandardFields: [license]
+---
+
+# gauge-spec-guard
+
+Rules for well-formed Gauge specs.
+
+- kind: \`skill\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/skills/gauge-spec-guard/SKILL.md\`
+- id: \`skill:gauge-spec-guard\`
+
+## Outgoing
+
+- \`runs-script\` → [[test-wizard/script/opencode__skills__gauge-spec-guard__scripts__check-spec.js|.opencode/skills/gauge-spec-guard/scripts/check-spec.js]]
+  > .opencode/skills/gauge-spec-guard/SKILL.md:30: node scripts/check-spec.js <spec>
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] → \`uses-skill\`
+  > .opencode/agents/test-wizard/test-wizard-composer.md:12: Load \`.opencode/skills/gauge-spec-guard/SKILL.md\` before writing.
+- [[_ungrouped/instruction-file/AGENTS.md|AGENTS.md]] → \`mentions\`
+  > AGENTS.md:7: Always follow the gauge-spec-guard skill.
+",
+  "test-wizard/state-file/opencode__test-wizard-state.json.md": "---
+id: "state-file:.opencode/test-wizard-state.json"
+kind: state-file
+name: ".opencode/test-wizard-state.json"
+group: test-wizard
+path: ".opencode/test-wizard-state.json"
+tags: [atlas, state-file, test-wizard]
+issues: 1
+severity: warning
+outgoing: 0
+incoming: 2
+meta_exists: false
+meta_declared: true
+---
+
+# .opencode/test-wizard-state.json
+
+- kind: \`state-file\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/test-wizard-state.json\`
+- id: \`state-file:.opencode/test-wizard-state.json\`
+
+## Issues
+
+- **warning** \`declared-file-missing\` — state-file .opencode/test-wizard-state.json is referenced from prompts but does not exist on disk
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard|test-wizard]] → \`mentions\`
+  > .opencode/agents/test-wizard.md:41: Persist progress in \`.opencode/test-wizard-state.json\`.
+- [[test-wizard/agent/test-wizard|test-wizard]] → \`writes\` _(llm, confidence 0.8)_
+  > "After each checkpoint, update the state file with the completed step"
+",
+}
+`;

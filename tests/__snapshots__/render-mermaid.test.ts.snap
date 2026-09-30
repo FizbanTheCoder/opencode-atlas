@@ -1,0 +1,57 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`mermaid renderer > matches the snapshot 1`] = `
+"%% opencode-atlas — <fixtures>/small (2026-01-01T00:00:00.000Z)
+%% nodes: 12, edges: 10, issues: 2
+flowchart LR
+  subgraph g_test_summoner["test-summoner"]
+    agent_test_summoner{{"test-summoner"}}
+    command_summon(["summon"])
+    file__opencode_skills_gauge_spec_guard_reference_tag_catalog_json[/".opencode/skills/gauge-spec-guard/reference/tag-catalog.json"/]
+  end
+  subgraph g_test_wizard["test-wizard"]
+    agent_test_wizard{{"test-wizard"}}
+    agent_test_wizard_test_wizard_composer{{"test-wizard/test-wizard-composer"}}
+    skill_gauge_spec_guard["gauge-spec-guard"]
+    script__opencode_skills_gauge_spec_guard_scripts_check_spec_js[[".opencode/skills/gauge-spec-guard/scripts/check-spec.js"]]
+    state_file__opencode_test_wizard_state_json[(".opencode/test-wizard-state.json")]
+  end
+  plugin_notify>"notify"]
+  mcp_server_context7(("context7"))
+  instruction_file_AGENTS_md[/"AGENTS.md"\\]
+  external_code_review["code-review"]
+
+  agent_test_wizard -->|delegates-to| agent_test_wizard_test_wizard_composer
+  agent_test_wizard_test_wizard_composer -->|uses-skill| skill_gauge_spec_guard
+  skill_gauge_spec_guard -->|runs-script| script__opencode_skills_gauge_spec_guard_scripts_check_spec_js
+  agent_test_wizard -->|mentions| state_file__opencode_test_wizard_state_json
+  agent_test_wizard -.->|writes| state_file__opencode_test_wizard_state_json
+  agent_test_wizard_test_wizard_composer -->|reads| file__opencode_skills_gauge_spec_guard_reference_tag_catalog_json
+  agent_test_summoner -->|delegates-to| agent_test_wizard
+  command_summon -->|invokes-command| agent_test_summoner
+  instruction_file_AGENTS_md -->|mentions| skill_gauge_spec_guard
+  agent_test_summoner -->|uses-skill| external_code_review
+
+  classDef agent fill:#DBEAFE,stroke:#1D4ED8,color:#111827
+  class agent_test_wizard,agent_test_wizard_test_wizard_composer,agent_test_summoner agent
+  classDef skill fill:#DCFCE7,stroke:#15803D,color:#111827
+  class skill_gauge_spec_guard skill
+  classDef command fill:#FEF3C7,stroke:#B45309,color:#111827
+  class command_summon command
+  classDef script fill:#F3E8FF,stroke:#7E22CE,color:#111827
+  class script__opencode_skills_gauge_spec_guard_scripts_check_spec_js script
+  classDef plugin fill:#FCE7F3,stroke:#BE185D,color:#111827
+  class plugin_notify plugin
+  classDef state_file fill:#FFEDD5,stroke:#C2410C,color:#111827
+  class state_file__opencode_test_wizard_state_json state_file
+  classDef file fill:#F1F5F9,stroke:#475569,color:#111827
+  class file__opencode_skills_gauge_spec_guard_reference_tag_catalog_json file
+  classDef mcp_server fill:#CFFAFE,stroke:#0E7490,color:#111827
+  class mcp_server_context7 mcp_server
+  classDef instruction_file fill:#ECFCCB,stroke:#4D7C0F,color:#111827
+  class instruction_file_AGENTS_md instruction_file
+  classDef external fill:#FFFFFF,stroke:#9CA3AF,color:#111827,stroke-dasharray:5 5
+  class external_code_review external
+  style agent_test_summoner stroke:#DC2626,stroke-width:3px
+"
+`;

@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "projectRoot": "<fixtures>/small",
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "nodes": [
+    {
+      "id": "agent:test-wizard",
+      "kind": "agent",
+      "name": "test-wizard",
+      "path": ".opencode/agents/test-wizard.md",
+      "summary": "Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff.",
+      "meta": { "mode": "all", "hidden": false, "temperature": 0.1 },
+      "group": "test-wizard"
+    },
+    {
+      "id": "agent:test-wizard/test-wizard-composer",
+      "kind": "agent",
+      "name": "test-wizard/test-wizard-composer",
+      "path": ".opencode/agents/test-wizard/test-wizard-composer.md",
+      "summary": "Composes Gauge specs from the step plan.",
+      "meta": { "mode": "subagent", "hidden": true, "shortName": "test-wizard-composer" },
+      "group": "test-wizard"
+    },
+    {
+      "id": "skill:gauge-spec-guard",
+      "kind": "skill",
+      "name": "gauge-spec-guard",
+      "path": ".opencode/skills/gauge-spec-guard/SKILL.md",
+      "summary": "Rules for well-formed Gauge specs.",
+      "meta": { "nonStandardFields": ["license"] },
+      "group": "test-wizard"
+    },
+    {
+      "id": "script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+      "kind": "script",
+      "name": ".opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+      "path": ".opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+      "meta": { "language": "js" },
+      "group": "test-wizard"
+    },
+    {
+      "id": "state-file:.opencode/test-wizard-state.json",
+      "kind": "state-file",
+      "name": ".opencode/test-wizard-state.json",
+      "path": ".opencode/test-wizard-state.json",
+      "meta": { "exists": false, "declared": true },
+      "group": "test-wizard"
+    },
+    {
+      "id": "agent:test-summoner",
+      "kind": "agent",
+      "name": "test-summoner",
+      "path": ".opencode/agents/test-summoner.md",
+      "summary": "Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard.",
+      "meta": { "mode": "all", "hidden": false },
+      "group": "test-summoner"
+    },
+    {
+      "id": "command:summon",
+      "kind": "command",
+      "name": "summon",
+      "path": ".opencode/commands/summon.md",
+      "summary": "Slash command that starts the summoner.",
+      "meta": {},
+      "group": "test-summoner"
+    },
+    {
+      "id": "file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+      "kind": "file",
+      "name": ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+      "path": ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+      "meta": { "exists": true },
+      "group": "test-summoner"
+    },
+    {
+      "id": "plugin:.opencode/plugins/notify.js",
+      "kind": "plugin",
+      "name": "notify",
+      "path": ".opencode/plugins/notify.js",
+      "meta": { "hooks": ["session.idle"] }
+    },
+    {
+      "id": "mcp-server:context7",
+      "kind": "mcp-server",
+      "name": "context7",
+      "meta": { "type": "remote", "enabled": true }
+    },
+    {
+      "id": "instruction-file:AGENTS.md",
+      "kind": "instruction-file",
+      "name": "AGENTS.md",
+      "path": "AGENTS.md",
+      "meta": {}
+    },
+    {
+      "id": "external:skill:code-review",
+      "kind": "external",
+      "name": "code-review",
+      "meta": { "expectedKind": "skill" }
+    }
+  ],
+  "edges": [
+    {
+      "from": "agent:test-wizard",
+      "to": "agent:test-wizard/test-wizard-composer",
+      "kind": "delegates-to",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard.md: permission.task.\"test-wizard/test-wizard-composer\": allow",
+      "rule": "D1",
+      "rules": ["D1", "D2"]
+    },
+    {
+      "from": "agent:test-wizard/test-wizard-composer",
+      "to": "skill:gauge-spec-guard",
+      "kind": "uses-skill",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-composer.md:12: Load `.opencode/skills/gauge-spec-guard/SKILL.md` before writing.",
+      "rule": "D4",
+      "rules": ["D4"]
+    },
+    {
+      "from": "skill:gauge-spec-guard",
+      "to": "script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+      "kind": "runs-script",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/skills/gauge-spec-guard/SKILL.md:30: node scripts/check-spec.js <spec>",
+      "rule": "D7",
+      "rules": ["D7"]
+    },
+    {
+      "from": "agent:test-wizard",
+      "to": "state-file:.opencode/test-wizard-state.json",
+      "kind": "mentions",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard.md:41: Persist progress in `.opencode/test-wizard-state.json`.",
+      "rule": "D9",
+      "rules": ["D9"]
+    },
+    {
+      "from": "agent:test-wizard",
+      "to": "state-file:.opencode/test-wizard-state.json",
+      "kind": "writes",
+      "source": "llm",
+      "confidence": 0.8,
+      "evidence": "\"After each checkpoint, update the state file with the completed step\""
+    },
+    {
+      "from": "agent:test-wizard/test-wizard-composer",
+      "to": "file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+      "kind": "reads",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-composer.md:20: Read `reference/tag-catalog.json` for allowed tags.",
+      "rule": "D15",
+      "rules": ["D15"]
+    },
+    {
+      "from": "agent:test-summoner",
+      "to": "agent:test-wizard",
+      "kind": "delegates-to",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-summoner.md: permission.task.\"test-wizard\": allow",
+      "rule": "D1",
+      "rules": ["D1", "D2"]
+    },
+    {
+      "from": "command:summon",
+      "to": "agent:test-summoner",
+      "kind": "invokes-command",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/commands/summon.md:1: agent: test-summoner",
+      "rule": "D10",
+      "rules": ["D10"]
+    },
+    {
+      "from": "instruction-file:AGENTS.md",
+      "to": "skill:gauge-spec-guard",
+      "kind": "mentions",
+      "source": "static",
+      "confidence": 1,
+      "evidence": "AGENTS.md:7: Always follow the gauge-spec-guard skill.",
+      "rule": "D5",
+      "rules": ["D5"]
+    },
+    {
+      "from": "agent:test-summoner",
+      "to": "external:skill:code-review",
+      "kind": "uses-skill",
+      "source": "static",
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-summoner.md:22: Run the code-review skill on the result.",
+      "rule": "D5",
+      "rules": ["D5"]
+    }
+  ],
+  "issues": [
+    {
+      "rule": "declared-file-missing",
+      "severity": "warning",
+      "message": "state-file .opencode/test-wizard-state.json is referenced from prompts but does not exist on disk",
+      "nodeId": "state-file:.opencode/test-wizard-state.json"
+    },
+    {
+      "rule": "skill-unresolved-reference",
+      "severity": "error",
+      "message": "agent \"test-summoner\" references skill \"code-review\" which does not exist in the project",
+      "nodeId": "agent:test-summoner",
+      "path": ".opencode/agents/test-summoner.md",
+      "line": 22
+    }
+  ],
+  "meta": {
+    "configPath": "opencode.json",
+    "externalPlugins": [],
+    "externalTools": ["gauge", "git"],
+    "defaultAgent": "test-wizard",
+    "instructions": ["AGENTS.md"]
+  }
+}

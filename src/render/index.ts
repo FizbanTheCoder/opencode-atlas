@@ -3,6 +3,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import type { AtlasGraph } from "../core/model.js";
 import type { RenderOptions, Renderer } from "./types.js";
 import { jsonRenderer } from "./json.js";
+import { d2Renderer } from "./d2.js";
+import { mermaidRenderer } from "./mermaid.js";
+import { obsidianRenderer } from "./obsidian.js";
 
 export type { RenderOptions, RenderResult, RenderedFile, Renderer } from "./types.js";
 
@@ -10,7 +13,7 @@ export type { RenderOptions, RenderResult, RenderedFile, Renderer } from "./type
  * Renderer registry. Each renderer module (d2.ts, mermaid.ts, obsidian.ts …) exports a `Renderer` and is listed here.
  * Adding a renderer = one import + one entry in this array; nothing else in the codebase changes.
  */
-const renderers: Renderer[] = [jsonRenderer];
+const renderers: Renderer[] = [jsonRenderer, d2Renderer, mermaidRenderer, obsidianRenderer];
 
 export function registerRenderer(renderer: Renderer): void {
   const i = renderers.findIndex((r) => r.format === renderer.format);
