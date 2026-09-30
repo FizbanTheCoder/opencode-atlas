@@ -1,0 +1,13 @@
+evals_dir: ./evals
+storage: ./agent-eval.db
+runner:
+  type: opencode
+  server: http://127.0.0.1:4096
+  timeout: 1200
+dashboard:
+  port: 3003
+  host: localhost
+ci:
+  junit: true
+  threshold: 80
+  budget_tokens: 100000

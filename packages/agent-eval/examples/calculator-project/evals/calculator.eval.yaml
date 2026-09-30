@@ -1,0 +1,28 @@
+agent: calculator
+description: "Calculator agent returns correct numeric answers"
+level: e2e
+mode: standalone
+
+runner:
+  timeout: 60
+
+test_cases:
+  - id: tc001_add
+    description: "Adds two numbers"
+    prompt: "What is 17 + 25?"
+    assert:
+      - type: contains
+        value: "42"
+    tags: [smoke, math]
+
+  - id: tc002_multiply
+    description: "Multiplies two numbers"
+    prompt: "What is 6 times 7?"
+    assert:
+      - type: contains
+        value: "42"
+    tags: [smoke, math]
+
+metrics:
+  token_budget: 20000
+  time_budget: 30

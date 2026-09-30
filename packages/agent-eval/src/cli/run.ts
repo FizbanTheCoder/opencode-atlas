@@ -1,0 +1,754 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Command } from 'commander';
+import { loadConfig } from '../config.js';
+import {
+  loadEvalSpecs,
+  filterByAgent,
+  filterByTag,
+  filterByLevel,
+  filterByBackend,
+  filterBySpec,
+  filterByCase,
+} from '../eval/spec-loader.js';
+import { OpenCodeRunner } from '../runner/opencode-runner.js';
+import { OpenCodeCliRunner } from '../runner/opencode-cli-runner.js';
+import { CopilotCliRunner } from '../runner/copilot-cli-runner.js';
+import { CliRunner } from '../runner/cli-runner.js';
+import type { AgentRunner } from '../runner/interface.js';
+import { resolveBackends, type EvalBackend } from '../runner/backends.js';
+import { prepareWorkspace } from '../runner/isolation.js';
+import { runAssertions } from '../assertions/engine.js';
+import { OpenCodeJudge } from '../assertions/judge.js';
+import type { Judge } from '../assertions/judge.js';
+import { aggregateMetrics } from '../instrument/metrics.js';
+import { getGitInfo } from '../instrument/git-info.js';
+import { initDatabase } from '../storage/database.js';
+import { insertRun } from '../storage/runs.js';
+import { printRunResult } from '../reporter/terminal.js';
+import { generateJunit } from '../reporter/junit.js';
+import { mapWithConcurrency, RunCancelledError } from './parallel.js';
+import { emitProgress, type ProgressEvent } from '../eval/progress.js';
+import { checkBudgets, resolveTokenBudget, type Budgets } from '../instrument/budgets.js';
+import { resolveEvalsDir, resolveProjectDir, resolveProjectName, assertDirExists } from './run-paths.js';
+import { filterSpecsForProject } from '../eval/spec-filter.js';
+import { parseCommandFrontmatter } from '../eval/command-prompt.js';
+import { declaredTargetName, specLabel, suiteNameFromSpec } from '../eval/suite.js';
+import { collectUsedInventory } from '../instrument/used-inventory.js';
+import {
+  assertExecParallel,
+  expandExecutions,
+  parseCliThresholdPct,
+  passThresholdFor,
+  repeatCountFor,
+  resolveIsolation,
+  resolveParallel,
+} from '../eval/run-plan.js';
+import { resolveCliThresholdPct, resolveDbPath, resolveRunTimeout } from './db-path.js';
+import { stripAnsi } from '../reporter/ansi.js';
+import type {
+  EvalSpec,
+  TestCaseDef,
+  TestCaseResult,
+  RunResult,
+  RunConfig,
+  RunBackend,
+  MetricStats,
+  RepeatResult,
+  Config,
+} from '../types.js';
+import type BetterSqlite3 from 'better-sqlite3';
+import { SessionLogRecorder } from '../storage/session-log-recorder.js';
+
+/** Compute descriptive statistics for an array of numbers. */
+function computeStats(values: number[]): MetricStats {
+  if (values.length === 0) {
+    return { mean: 0, median: 0, stdDev: 0, min: 0, max: 0 };
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const n = sorted.length;
+  const sum = sorted.reduce((a, b) => a + b, 0);
+  const mean = sum / n;
+  const median =
+    n % 2 === 1
+      ? sorted[Math.floor(n / 2)]!
+      : (sorted[n / 2 - 1]! + sorted[n / 2]!) / 2;
+  const variance =
+    sorted.reduce((acc, v) => acc + (v - mean) ** 2, 0) / n;
+  const stdDev = Math.sqrt(variance);
+  return { mean, median, stdDev, min: sorted[0]!, max: sorted[n - 1]! };
+}
+
+/** The shared threshold when every case uses the same one, else null. */
+function uniformThreshold(thresholds: number[]): number | null {
+  if (thresholds.length === 0) return null;
+  const first = thresholds[0]!;
+  return thresholds.every((t) => t === first) ? first : null;
+}
+
+/** Build a RepeatResult from multiple runs of the same test case. */
+function buildRepeatResult(
+  caseId: string,
+  runs: TestCaseResult[],
+  threshold: number,
+): RepeatResult {
+  const passCount = runs.filter((r) => r.status === 'pass').length;
+  const failCount = runs.length - passCount;
+  const passRate = runs.length > 0 ? passCount / runs.length : 0;
+
+  const tokenTotals = runs.map((r) => r.tokens.input + r.tokens.output);
+  const costs = runs.map((r) => r.cost);
+  const durations = runs.map((r) => r.duration);
+
+  // Failure breakdown: count by assertion failure type
+  const failureBreakdown: Record<string, number> = {};
+  for (const r of runs) {
+    if (r.status !== 'pass') {
+      for (const a of r.assertions) {
+        if (!a.passed) {
+          failureBreakdown[a.type] = (failureBreakdown[a.type] ?? 0) + 1;
+        }
+      }
+    }
+  }
+
+  let status: 'pass' | 'fail' | 'unstable';
+  if (passRate >= threshold) {
+    status = 'pass';
+  } else if (passRate > 0) {
+    status = 'unstable';
+  } else {
+    status = 'fail';
+  }
+
+  return {
+    caseId,
+    repeats: runs.length,
+    passCount,
+    failCount,
+    passRate,
+    passThreshold: threshold,
+    status,
+    tokenStats: computeStats(tokenTotals),
+    costStats: computeStats(costs),
+    durationStats: computeStats(durations),
+    failureBreakdown,
+    runs,
+  };
+}
+
+function commandPathFor(spec: EvalSpec, cwd?: string): string | undefined {
+  if (spec.mode !== 'command' || !spec.command) return undefined;
+  return resolve(cwd ?? process.cwd(), '.opencode', 'commands', `${spec.command}.md`);
+}
+
+function agentForRun(spec: EvalSpec, cwd?: string): string | undefined {
+  if (spec.agent) return spec.agent;
+  const path = commandPathFor(spec, cwd);
+  if (path && existsSync(path)) {
+    return parseCommandFrontmatter(readFileSync(path, 'utf-8')).agent;
+  }
+  return undefined;
+}
+
+/**
+ * Run a single test case once against the runner, in the given working
+ * directory (`cwd`, an isolated workspace when isolation is enabled).
+ */
+async function runTestCase(
+  runner: AgentRunner,
+  spec: EvalSpec,
+  tc: TestCaseDef,
+  runIndex: number,
+  cwd?: string,
+  judge?: Judge,
+  budgets?: Budgets,
+  defaultModel?: string,
+  extras?: { configTimeout?: number; signal?: AbortSignal },
+): Promise<TestCaseResult> {
+  void runIndex;
+  // UUID is the test_cases.id PK. Session logs must use the same value so
+  // getSessionLogsForRun (JOIN session_logs.test_case_id = test_cases.id) and
+  // dashboard download URLs can find the row. YAML `tc.id` is stored as case_id.
+  const id = randomUUID();
+  const runConfig: RunConfig = {
+    model: spec.runner?.model ?? defaultModel,
+    cwd,
+    timeout: resolveRunTimeout(spec.runner?.timeout, extras?.configTimeout),
+    agent: agentForRun(spec, cwd),
+    parentAgent: spec.parent,
+    mode: spec.mode,
+    skillPath: spec.mode === 'skill' && spec.skill
+      ? resolve(cwd ?? process.cwd(), '.opencode', 'skills', spec.skill, 'SKILL.md')
+      : undefined,
+    commandPath: commandPathFor(spec, cwd),
+    continueOnCheckpoint: spec.runner?.continue_on_checkpoint,
+    maxContinues: spec.runner?.max_continues,
+    testCaseId: id,
+    signal: extras?.signal,
+  };
+  const started = Date.now();
+
+  try {
+    const output = await runner.invoke(tc.prompt, runConfig);
+    const assertions = await runAssertions(output.output, output.trace, tc.assert, {
+      judge,
+      cwd,
+    });
+    // Enforce token/time budgets as additional (failing) assertions.
+    const budgetResults = checkBudgets(
+      output.tokens.input + output.tokens.output,
+      output.duration,
+      budgets ?? {},
+    );
+    const allAssertions = [...assertions, ...budgetResults];
+    const allPassed = allAssertions.every((a) => a.passed);
+
+    return {
+      id,
+      caseId: tc.id,
+      status: allPassed ? 'pass' : 'fail',
+      description: tc.description,
+      prompt: tc.prompt,
+      output: output.output,
+      duration: output.duration,
+      tokens: output.tokens,
+      cost: output.cost,
+      assertions: allAssertions,
+      trace: output.trace,
+    };
+  } catch (err) {
+    const message = stripAnsi(err instanceof Error ? err.message : String(err));
+    const timedOut = /timed out after/i.test(message);
+    return {
+      id,
+      caseId: tc.id,
+      status: timedOut ? 'timeout' : 'error',
+      description: tc.description,
+      prompt: tc.prompt,
+      output: message,
+      duration: Date.now() - started,
+      tokens: { input: 0, output: 0 },
+      cost: 0,
+      assertions: [],
+      trace: [],
+    };
+  }
+}
+
+function createAgentRunner(
+  backend: EvalBackend | 'cli',
+  config: Config,
+  recorder?: SessionLogRecorder,
+): { runner: AgentRunner; judge?: Judge; label: RunBackend } {
+  if (backend === 'cli') {
+    return { runner: new CliRunner(recorder), label: 'cli' };
+  }
+  if (backend === 'copilot') {
+    return {
+      runner: new CopilotCliRunner({
+        executable: process.env['AGENT_EVAL_COPILOT_BIN'],
+        recorder,
+      }),
+      judge: config.runner.server ? new OpenCodeJudge(config.runner.server) : undefined,
+      label: 'copilot',
+    };
+  }
+  // opencode
+  if (config.runner.exec === 'server') {
+    return {
+      runner: new OpenCodeRunner(config.runner.server),
+      judge: new OpenCodeJudge(config.runner.server),
+      label: 'opencode',
+    };
+  }
+  return {
+    runner: new OpenCodeCliRunner({
+      server: config.runner.server,
+      executable: process.env['AGENT_EVAL_OPENCODE_BIN'],
+      recorder,
+    }),
+    judge: new OpenCodeJudge(config.runner.server),
+    label: 'opencode',
+  };
+}
+
+interface BackendRunContext {
+  specs: EvalSpec[];
+  runner: AgentRunner;
+  judge?: Judge;
+  label: RunBackend;
+  projectDirOverride?: string;
+  runProjectName?: string;
+  runProjectPath?: string;
+  isolation: 'none' | 'worktree' | 'copy';
+  parallel: number;
+  repeats?: string;
+  threshold?: string;
+  budgetTokens?: string;
+  ciBudgetTokens?: number;
+  json?: boolean;
+  defaultModel?: string;
+  configTimeout?: number;
+  db: BetterSqlite3.Database;
+  git: Awaited<ReturnType<typeof getGitInfo>>;
+  onProgress?: (event: ProgressEvent) => void;
+  signal?: AbortSignal;
+}
+
+function reportProgress(ctx: BackendRunContext, event: ProgressEvent): void {
+  if (ctx.onProgress) ctx.onProgress(event);
+  else emitProgress(event);
+}
+
+export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<RunResult[]> {
+  const {
+    specs,
+    runner,
+    judge,
+    label,
+    projectDirOverride,
+    runProjectName,
+    runProjectPath,
+    isolation,
+    parallel,
+    repeats,
+    threshold,
+    budgetTokens,
+    ciBudgetTokens,
+    json,
+    db,
+    git,
+  } = ctx;
+
+  const specProjectCwd = specs.map((s) => resolveProjectDir(projectDirOverride, s.runner?.cwd));
+  const executions = expandExecutions(specs, repeats);
+  const total = executions.length;
+  reportProgress(ctx, {
+    type: 'plan',
+    total,
+    specs: specs.map((s) => ({
+      name: specLabel(s),
+      cases: s.test_cases.reduce((n, tc) => n + repeatCountFor(s, tc, repeats), 0),
+    })),
+  });
+
+  let completed = 0;
+  let setupError: string | null = null;
+  const flat = await mapWithConcurrency(executions, parallel, async (ex, index) => {
+    const spec = specs[ex.specIndex]!;
+    const tc = spec.test_cases[ex.tcIndex]!;
+    const specName = specLabel(spec);
+    const projectCwd = specProjectCwd[ex.specIndex];
+    let dir: string | undefined = projectCwd;
+    let cleanup: () => void = () => {};
+    if (isolation !== 'none') {
+      if (!projectCwd) {
+        throw new Error('Isolation requires a project directory (set --project-dir or runner.cwd).');
+      }
+      const ws = prepareWorkspace(projectCwd, isolation);
+      dir = ws.dir;
+      cleanup = ws.cleanup;
+    }
+    const budgets: Budgets = {
+      tokens: resolveTokenBudget(budgetTokens, spec.metrics?.token_budget, ciBudgetTokens),
+      timeSec: spec.metrics?.time_budget,
+    };
+    reportProgress(ctx, {
+      type: 'case-start',
+      index,
+      total,
+      spec: specName,
+      caseId: tc.id,
+      repeat: ex.repeatIndex,
+    });
+    try {
+      const result = await runTestCase(
+        runner,
+        spec,
+        tc,
+        ex.repeatIndex,
+        dir,
+        judge,
+        budgets,
+        ctx.defaultModel,
+        { configTimeout: ctx.configTimeout, signal: ctx.signal },
+      );
+      completed += 1;
+      reportProgress(ctx, {
+        type: 'case-done',
+        index,
+        total,
+        spec: specName,
+        caseId: tc.id,
+        repeat: ex.repeatIndex,
+        status: result.status,
+        durationMs: result.duration,
+        completed,
+      });
+      return result;
+    } finally {
+      cleanup();
+    }
+  }, ctx.signal).catch((err: unknown) => {
+    if (err instanceof RunCancelledError) throw err;
+    setupError = err instanceof Error ? err.message : String(err);
+    return [] as TestCaseResult[];
+  });
+
+  if (setupError) {
+    throw new Error(setupError);
+  }
+
+  const allResults: RunResult[] = [];
+  let cursor = 0;
+  for (const spec of specs) {
+    const allTestCaseResults: TestCaseResult[] = [];
+    const repeatResults: RepeatResult[] = [];
+
+    // Per-case aggregate, built for every case (not just repeated ones) so the
+    // run status is decided by pass rate vs `pass_threshold`. Only cases that
+    // actually repeated are reported/persisted as repeatResults.
+    const caseAggregates: Array<{ runs: TestCaseResult[]; agg: RepeatResult }> = [];
+
+    for (const tc of spec.test_cases) {
+      const rc = repeatCountFor(spec, tc, repeats);
+      const runs = flat.slice(cursor, cursor + rc);
+      cursor += rc;
+      const agg = buildRepeatResult(tc.id, runs, passThresholdFor(spec, tc, threshold));
+      caseAggregates.push({ runs, agg });
+      if (rc > 1) {
+        repeatResults.push(agg);
+      }
+      allTestCaseResults.push(...runs);
+    }
+
+    const metrics = aggregateMetrics(allTestCaseResults);
+    // A case counts as failing only when its pass rate misses the threshold —
+    // otherwise a threshold below 1.0 could never change the outcome, since a
+    // single flaky repetition would sink the whole run.
+    const failedCases = caseAggregates.filter((c) => c.agg.status !== 'pass');
+    const allPassed = failedCases.length === 0;
+    // Infrastructure failures must not be hidden by pass_threshold: a single
+    // error/timeout repeat poisons the run even when the case still "passes".
+    const anyError = caseAggregates.some((c) =>
+      c.runs.some((t) => t.status === 'error' || t.status === 'timeout'),
+    );
+
+    const used = collectUsedInventory(
+      spec,
+      allTestCaseResults.flatMap((tc) => tc.trace),
+      { models: ctx.defaultModel ? [ctx.defaultModel] : [] },
+    );
+    const suite = suiteNameFromSpec(spec);
+    const runResult: RunResult = {
+      runId: randomUUID(),
+      evalSpec: suite,
+      agent: declaredTargetName(spec),
+      suite,
+      skill: spec.skill,
+      parent: spec.parent,
+      mode: spec.mode,
+      command: spec.command,
+      usedAgents: used.agents,
+      usedSkills: used.skills,
+      usedCommands: used.commands,
+      usedModels: used.models,
+      description: spec.description,
+      timestamp: new Date(),
+      project: runProjectName,
+      projectPath: runProjectPath,
+      runner: label,
+      git,
+      totalTokens: metrics.totalTokens,
+      totalCost: metrics.totalCost,
+      totalDuration: metrics.totalDuration,
+      status: anyError ? 'error' : allPassed ? 'pass' : 'fail',
+      testCases: allTestCaseResults,
+      // Threshold summary counted in cases, not repetitions — the dashboard
+      // reads these via json_extract for the list and trend views.
+      // `passThreshold` is null when cases disagree on the threshold.
+      meta: {
+        passThreshold: uniformThreshold(caseAggregates.map((c) => c.agg.passThreshold)),
+        caseCount: caseAggregates.length,
+        casesPassed: caseAggregates.length - failedCases.length,
+        ...(repeatResults.length > 0 ? { repeatResults } : {}),
+      },
+    };
+
+    try {
+      insertRun(db, runResult);
+    } catch (storageErr) {
+      console.error(`  ⚠ Storage error: ${storageErr instanceof Error ? storageErr.message : String(storageErr)}`);
+    }
+
+    reportProgress(ctx, {
+      type: 'run-done',
+      spec: runResult.evalSpec,
+      runId: runResult.runId,
+      status: runResult.status,
+      completed,
+      total,
+    });
+
+    allResults.push(runResult);
+
+    if (json) {
+      console.log(JSON.stringify(runResult, null, 2));
+    } else {
+      printRunResult(runResult);
+      for (const rr of repeatResults) {
+        console.log(
+          `  ↻ ${rr.caseId}: ${rr.passCount}/${rr.repeats} passed ` +
+          `(${(rr.passRate * 100).toFixed(0)}% vs ${(rr.passThreshold * 100).toFixed(0)}% threshold) ` +
+          `→ ${rr.status}`,
+        );
+      }
+    }
+  }
+
+  return allResults;
+}
+
+interface RunOptions {
+  agent?: string;
+  tag?: string;
+  level?: string;
+  spec?: string;
+  case?: string;
+  parallel?: string;
+  isolation?: string;
+  ci?: boolean;
+  junit?: string;
+  threshold?: string;
+  budgetTokens?: string;
+  repeats?: string;
+  json?: boolean;
+  projectDir?: string;
+  cwd?: string;
+  evalsDir?: string;
+  projectName?: string;
+  runner?: string;
+  backend?: string;
+}
+
+export const runCommand = new Command('run')
+  .description('Run eval specs against agents')
+  .option('--agent <name>', 'Filter specs by agent name')
+  .option('--tag <tag>', 'Filter test cases by tag')
+  .option('--level <level>', 'Filter specs by level (e2e, unit)')
+  .option('--spec <name>', 'Run only one spec (file name, with or without .eval.yaml, or agent/skill name)')
+  .option('--case <id>', 'Run only the test case with this id')
+  .option('--runner <backend>', 'Runner backend: opencode | copilot | all | cli (overrides config runner.type)')
+  .option('--backend <backend>', 'Alias for --runner')
+  .option('--parallel <n>', 'Run up to N test-case executions concurrently (requires isolation)')
+  .option('--isolation <mode>', 'Per-run filesystem isolation: none | worktree | copy')
+  .option('--ci', 'Enable CI mode (non-zero exit on failure)')
+  .option('--junit <path>', 'Write JUnit XML report to path')
+  .option('--threshold <pct>', 'Pass threshold percentage (0-100)')
+  .option('--budget-tokens <n>', 'Token budget cap')
+  .option('--repeats <n>', 'Override repeat count for all test cases')
+  .option('--json', 'Output JSON to stdout instead of terminal report')
+  .option('--project-dir <path>', 'Project directory containing .opencode/ to test against (overrides runner.cwd)')
+  .option('--cwd <path>', 'Alias for --project-dir')
+  .option('--project-name <name>', 'Human-readable project name to attribute runs to (defaults to the project dir name)')
+  .option('--evals-dir <path>', 'Directory containing *.eval.yaml specs (overrides config evals_dir)')
+  .action(async (opts: RunOptions) => {
+    const config = loadConfig();
+
+    // Resolve project + evals directories (flags override config/spec; always absolute)
+    const projectDirOverride = opts.projectDir ?? opts.cwd;
+    // Attribution uses only the explicit project dir: a run without --project-dir
+    // is "unassigned" rather than tagged with an unrelated config runner.cwd.
+    const runProjectPath = resolveProjectDir(projectDirOverride);
+    const runProjectName = resolveProjectName(opts.projectName, runProjectPath);
+    let evalsDir: string;
+    try {
+      evalsDir = resolveEvalsDir(config.evals_dir, opts.evalsDir);
+      assertDirExists(evalsDir, 'evals directory');
+      if (projectDirOverride) {
+        assertDirExists(
+          resolveProjectDir(projectDirOverride)!,
+          'project directory',
+        );
+      }
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
+
+    // Load and filter specs
+    let specs;
+    try {
+      specs = loadEvalSpecs(evalsDir);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
+    if (opts.agent) specs = filterByAgent(specs, opts.agent);
+    if (opts.tag) specs = filterByTag(specs, opts.tag);
+    if (opts.level) specs = filterByLevel(specs, opts.level);
+    if (opts.spec) specs = filterBySpec(specs, opts.spec);
+    if (opts.case) specs = filterByCase(specs, opts.case);
+
+    const filtered = filterSpecsForProject(specs, resolveProjectDir(projectDirOverride));
+    for (const skip of filtered.skipped) {
+      console.warn(`  skipping ${skip.name}: ${skip.reason}`);
+    }
+    specs = filtered.specs;
+
+    if (specs.length === 0) {
+      console.error('No eval specs matched the given filters.');
+      if (filtered.skipped.length > 0) {
+        console.error(
+          `  (${String(filtered.skipped.length)} spec(s) skipped because the agent/skill is not in the project)`,
+        );
+      }
+      process.exitCode = 1;
+      return;
+    }
+
+    // Isolation + parallelism (CLI flag > spec runner.* > config).
+    const isolation = resolveIsolation(opts.isolation, specs, config.runner.isolation);
+    if (!['none', 'worktree', 'copy'].includes(isolation)) {
+      console.error(`Invalid --isolation "${isolation}" (expected none|worktree|copy)`);
+      process.exitCode = 1;
+      return;
+    }
+    let parallel: number;
+    try {
+      parallel = resolveParallel(opts.parallel, specs, config.runner.parallel);
+      assertExecParallel(config.runner.exec, parallel);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
+    if (!Number.isFinite(parallel) || parallel < 1) {
+      console.error(`Invalid --parallel "${String(opts.parallel)}" (expected a positive integer)`);
+      process.exitCode = 1;
+      return;
+    }
+    if (parallel > 1 && isolation === 'none') {
+      console.error(
+        'Parallel runs require isolation: pass --isolation worktree (or copy). ' +
+        'Concurrent runs sharing one directory would contaminate each other.',
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    const threshold = resolveCliThresholdPct(opts, config.ci.threshold);
+    try {
+      if (threshold !== undefined) parseCliThresholdPct(threshold);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
+
+    let backends: EvalBackend[] | 'cli';
+    try {
+      backends = resolveBackends(opts.runner ?? opts.backend ?? config.runner.type ?? 'opencode');
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+      return;
+    }
+
+    const git = await getGitInfo(runProjectPath ?? process.cwd());
+    const db = initDatabase(resolveDbPath({ configStorage: config.storage }));
+    const recorder = new SessionLogRecorder(db);
+    const abort = new AbortController();
+    const onAbort = () => abort.abort();
+    process.once('SIGINT', onAbort);
+    process.once('SIGTERM', onAbort);
+
+    const allResults: RunResult[] = [];
+    const backendList: Array<EvalBackend | 'cli'> =
+      backends === 'cli' ? ['cli'] : backends;
+
+    let anyBackendRan = false;
+    for (const backend of backendList) {
+      const backendSpecs =
+        backend === 'cli' ? specs : filterByBackend(specs, backend);
+      if (backendSpecs.length === 0) {
+        console.warn(`  no specs target runner "${backend}" — skipping`);
+        continue;
+      }
+      anyBackendRan = true;
+      if (!opts.json) {
+        console.log(`\n▶ runner: ${backend} (${String(backendSpecs.length)} spec(s))\n`);
+      }
+
+      const { runner, judge, label } = createAgentRunner(backend, config, recorder);
+      try {
+        const results = await executeSpecsForBackend({
+          specs: backendSpecs,
+          runner,
+          judge,
+          label,
+          projectDirOverride,
+          runProjectName,
+          runProjectPath,
+          isolation,
+          parallel,
+          repeats: opts.repeats,
+          threshold,
+          budgetTokens: opts.budgetTokens,
+          ciBudgetTokens: config.ci.budget_tokens,
+          json: opts.json,
+          defaultModel: config.runner.model,
+          configTimeout: config.runner.timeout,
+          db,
+          git,
+          signal: abort.signal,
+        });
+        allResults.push(...results);
+      } catch (err) {
+        process.removeListener('SIGINT', onAbort);
+        process.removeListener('SIGTERM', onAbort);
+        if (err instanceof RunCancelledError) {
+          console.error('Run cancelled.');
+          process.exitCode = 130;
+        } else {
+          console.error(err instanceof Error ? err.message : String(err));
+          process.exitCode = 1;
+        }
+        db.close();
+        return;
+      }
+    }
+
+    process.removeListener('SIGINT', onAbort);
+    process.removeListener('SIGTERM', onAbort);
+
+    if (!anyBackendRan) {
+      console.error('No eval specs matched the selected runner backend(s).');
+      process.exitCode = 1;
+      db.close();
+      return;
+    }
+
+    // JUnit output
+    const junitPath = opts.junit ?? (opts.ci && config.ci.junit ? 'reports/junit.xml' : undefined);
+    if (junitPath) {
+      generateJunit(allResults, junitPath);
+      if (!opts.json) {
+        console.log(`  JUnit report: ${junitPath}`);
+      }
+    }
+
+    // CI exit code
+    if (opts.ci) {
+      const anyFailure = allResults.some((r) => r.status !== 'pass');
+      if (anyFailure) {
+        process.exitCode = 1;
+      }
+    }
+
+    db.close();
+  });

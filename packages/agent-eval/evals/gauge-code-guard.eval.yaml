@@ -1,0 +1,88 @@
+# Skill eval: inlines `.opencode/skills/gauge-code-guard/SKILL.md` into the
+# prompt (does not require the agent to call the skill tool).
+#
+# Assertions grade the *review*, not prompt echo. `llm-judge` is the contract;
+# regex only matches wording that is not already in the user prompt.
+#
+#   opencode serve --port 4096
+#   node bin/agent-eval.js run \
+#     --project-dir examples/gauge-skill-project \
+#     --evals-dir ./evals \
+#     --spec gauge-code-guard \
+#     --isolation none
+#
+# Against a real Weles checkout, use that tree as --project-dir instead
+# (must contain .opencode/skills/gauge-code-guard/SKILL.md).
+skill: gauge-code-guard
+description: "Unit test — Gauge step code convention enforcement"
+level: unit
+mode: skill
+
+runner:
+  timeout: 180
+
+test_cases:
+  - id: skill_detects_argN
+    description: "Skill flags argN naming convention violation"
+    prompt: |
+      Review this Gauge step implementation for convention violations:
+      ```typescript
+      step("Add item to cart <arg1> <arg2>", async (arg1, arg2) => {
+        const response = await addToCart(arg1, arg2);
+        assert.ok(response.status === 200);
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          The agent is reviewing a Gauge step that uses forbidden placeholder
+          parameter names arg1 and arg2.
+
+          PASS only if ALL of the following are true:
+          1. It treats the snippet as non-compliant / a convention violation.
+          2. It specifically calls out arg1/arg2 (or argN) as bad names.
+          3. It tells the author to use descriptive names that match the step text
+             (not just quotes the code).
+          4. It does NOT conclude the snippet is fine, OK, or compliant.
+
+          FAIL if it only repeats the code or the user prompt, or if it approves
+          the snippet. Quoting arg1/arg2 without a finding is a FAIL.
+      - type: regex
+        pattern: "(?i)\\b(renam\\w*|descriptive|placeholder)\\b"
+    tags: [unit, skill, convention]
+
+  - id: skill_approves_good_code
+    description: "Skill approves correctly formatted step"
+    prompt: |
+      Review this Gauge step implementation for convention violations:
+      ```typescript
+      step("Create cart for shop <shopId>", async (shopId: string) => {
+        const response = await createCart({ shopId });
+        assert.strictEqual(response.status, 201);
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          The agent is reviewing a Gauge step that already uses a descriptive
+          parameter shopId matching the <shopId> placeholder.
+
+          PASS only if ALL of the following are true:
+          1. It concludes there is no naming-convention problem (phrases like
+             "no violations", "compliant", "looks good" are fine).
+          2. It does NOT ask to rename shopId or invent a defect.
+          3. Using the word "violation" inside "no violation(s) found" is PASS,
+             not FAIL.
+
+          FAIL if it reports a naming violation, asks for a rename, or never
+          gives a clear approval. Do not fail just because the word "violation"
+          appears in a negative ("no violations").
+      - type: regex
+        pattern: "(?i)\\b(compliant|no(?: \\w+)? violations?|looks good|well[- ]named|no issues?)\\b"
+      - type: not_contains
+        value: "arg1"
+    tags: [unit, skill, happy-path]
+
+metrics:
+  token_budget: 40000
+  time_budget: 90

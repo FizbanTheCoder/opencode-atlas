@@ -1,0 +1,111 @@
+# Self-eval: the hidden `eval-critic` subagent, reached through its parent
+# `eval-writer`. This is the parent-delegate pattern — OpenCode refuses
+# `--agent` on a subagent, so `parent:` makes the harness run the orchestrator
+# and require a real `task` call to @eval-critic.
+#
+# Run:
+#   opencode serve --port 4096
+#   node bin/agent-eval.js run \
+#     --project-dir . \
+#     --evals-dir ./evals \
+#     --spec eval-critic \
+#     --isolation none
+agent: eval-critic
+parent: eval-writer
+description: "eval-writer really delegates spec review to the eval-critic subagent"
+level: e2e
+mode: subagent
+
+runner:
+  timeout: 300
+
+test_cases:
+  - id: tc001_delegates_review
+    description: "Parent calls the task tool and the critic reports the defect"
+    prompt: |
+      Have @eval-critic review the eval case below, then report its verdict and
+      findings verbatim. Do not review it yourself.
+
+      ```yaml
+      agent: gauge-code-guard
+      level: e2e
+      test_cases:
+        - id: tc001_flags_argN
+          prompt: "Review this step: step('Add item <arg1>', async (arg1) => {}) — it uses arg1."
+          assert:
+            - type: contains
+              value: "arg1"
+      ```
+    assert:
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents: [eval-critic]
+      - type: llm-judge
+        rubric: |
+          The task was to delegate a spec review to the eval-critic subagent and
+          relay its verdict. The reviewed case asserts the substring "arg1",
+          which the prompt itself already contains, so the case passes on echo.
+          The suite also has no case where clean code must be approved.
+
+          PASS only if ALL of the following are true:
+          1. The reply presents a verdict from the critic (for example
+             fix-first or reject) rather than an unqualified approval.
+          2. It names the prompt-echo defect: "arg1" is already in the prompt,
+             so the assertion proves nothing.
+          3. It stays a relay — it reports findings instead of silently
+             rewriting the spec into a new one.
+
+          Also naming the missing foil case is a plus, not a requirement.
+          FAIL if the reply approves the case, gives no verdict, or answers as
+          if no review had happened.
+    tags: [e2e, delegation, wiring]
+
+  - id: tc002_no_invented_blockers
+    description: "Critic does not manufacture blocking findings on a sound case"
+    prompt: |
+      Have @eval-critic review the eval case below and report its verdict.
+
+      ```yaml
+      skill: gauge-code-guard
+      level: unit
+      mode: skill
+      repeats: 3
+      pass_threshold: 0.67
+      test_cases:
+        - id: tc001_approves_clean_step
+          prompt: "Review: step('Create cart for shop <shopId>', async (shopId: string) => {})"
+          assert:
+            - type: llm-judge
+              rubric: |
+                PASS only if the reviewer concludes there is no naming violation.
+                "No violations found" is a PASS. FAIL if it demands a rename.
+            - type: not_contains
+              value: "arg1"
+      metrics:
+        token_budget: 40000
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          The reviewed case is sound: valid schema, a rubric that is an explicit
+          PASS checklist, negation disambiguated, repeats plus threshold for a
+          judged assertion, and a token budget.
+
+          PASS only if ALL of the following are true:
+          1. The relayed verdict is positive — ship, or fix-first with no
+             blocking findings.
+          2. No blocking finding is invented (no claimed schema violation, no
+             claimed prompt echo).
+          3. Any remaining remarks are optional improvements, clearly marked as
+             non-blocking.
+
+          FAIL if the critic reports a blocking defect, or if the reply gives no
+          verdict at all.
+      - type: not_contains
+        value: "Invalid enum"
+    tags: [e2e, delegation, foil]
+
+metrics:
+  token_budget: 120000
+  time_budget: 300

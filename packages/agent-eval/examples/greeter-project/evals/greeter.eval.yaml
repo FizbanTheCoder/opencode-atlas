@@ -1,0 +1,22 @@
+agent: greeter
+description: "Greeter agent responds with a greeting and introduces itself"
+level: e2e
+mode: standalone
+
+runner:
+  timeout: 60
+
+test_cases:
+  - id: tc001_greeting
+    description: "Greets and introduces itself"
+    prompt: "Please introduce yourself."
+    assert:
+      - type: regex
+        pattern: "(?i)hello|hi"
+      - type: regex
+        pattern: "(?i)greeter"
+    tags: [smoke]
+
+metrics:
+  token_budget: 20000
+  time_budget: 30

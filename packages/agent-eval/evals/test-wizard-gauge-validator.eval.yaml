@@ -1,0 +1,46 @@
+agent: test-wizard-gauge-validator
+description: "Unit test — validates Gauge scenario syntax"
+level: unit
+mode: subagent
+
+runner:
+  timeout: 60
+
+test_cases:
+  - id: unit_valid_scenario
+    description: "Evaluates a correctly formatted Gauge scenario"
+    prompt: |
+      Validate this Gauge scenario for syntax correctness:
+      ## Scenario: Verify config service version
+      * GET request to config service version endpoint
+      * Response status code is "200"
+      * Response contains "version" field
+    assert:
+      - type: regex
+        pattern: "(?i)(scenario|gauge|step|valid|syntax)"
+    tags: [unit, validator, happy-path]
+
+  - id: unit_invalid_empty
+    description: "Evaluates empty scenario"
+    prompt: |
+      Validate this Gauge scenario for syntax correctness. Is it valid?
+      ## Scenario:
+    assert:
+      - type: regex
+        pattern: "(?i)(invalid|error|missing|empty|incomplete|no.*step)"
+    tags: [unit, validator, edge-case]
+
+  - id: unit_missing_steps
+    description: "Evaluates scenario with no steps"
+    prompt: |
+      Validate this Gauge scenario for syntax correctness. Is it valid?
+      ## Scenario: No steps here
+      This is just a description without any actual test steps.
+    assert:
+      - type: regex
+        pattern: "(?i)(invalid|no.*step|missing|need|require)"
+    tags: [unit, validator, edge-case]
+
+metrics:
+  token_budget: 15000
+  time_budget: 60

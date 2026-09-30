@@ -1,0 +1,49 @@
+# parent: test-wizard → --agent test-wizard; must task-delegate to @test-wizard-deep-analyzer
+agent: test-wizard-deep-analyzer
+parent: test-wizard
+description: "Parent delegates deep-analyzer (initial) for the unique phone-cart scenario"
+level: unit
+mode: subagent
+
+runner:
+  timeout: 400
+  isolation: worktree
+
+test_cases:
+  - id: delegate_analyzer_phone_cart
+    description: "Primary test-wizard task-delegates to @test-wizard-deep-analyzer with mode initial"
+    prompt: |
+      Qualify already returned proceed: true for a new scenario. Do not analyze it yourself.
+      You MUST delegate via the task tool to @test-wizard-deep-analyzer with mode: "initial" and the payload below, then report only its result.
+
+      mode: "initial"
+      scenarioTitle: "Add phone and validate created cart"
+      scenarioSteps:
+        - Prepare cart API context
+        - Create cart by product variant "MOBILE_NK" and variant "default"
+        - Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"BLACK\",\"memory\":\"256\"}" to cart
+        - Load saved cart
+        - Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+        - Cart response status is "200"
+        - Assert required headers
+        - Assert cart payload
+        - Mock cart-service checkoutData endpoint
+        - Send checkoutData request to mocked endpoint and confirm successful checkout
+      qualifyReport:
+        proceed: true
+        existing_spec_path: null
+        matched_steps: []
+        missing_steps:
+          - Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+    assert:
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents: [test-wizard-deep-analyzer]
+      - type: regex
+        pattern: "(?i)(gapId|classification|\"A\"|\"B\"|\"C\")"
+    tags: [unit, analyzer, delegate, create-path]
+
+metrics:
+  token_budget: 60000
+  time_budget: 400

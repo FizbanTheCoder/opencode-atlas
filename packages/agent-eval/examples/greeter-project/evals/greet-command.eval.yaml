@@ -1,0 +1,31 @@
+# OpenCode slash-command eval: inlines `.opencode/commands/greet.md`,
+# substitutes $ARGUMENTS with the case prompt, and runs `--agent greeter`
+# from the command frontmatter.
+#
+#   node bin/agent-eval.js run \
+#     --project-dir examples/greeter-project \
+#     --evals-dir examples/greeter-project/evals \
+#     --spec greet-command \
+#     --isolation none
+command: greet
+mode: command
+description: "OpenCode /greet slash-command"
+level: unit
+
+runner:
+  timeout: 60
+
+test_cases:
+  - id: greet_alice
+    description: "Command greets the named person"
+    prompt: Alice
+    assert:
+      - type: regex
+        pattern: "(?i)hello|hi"
+      - type: contains
+        value: "Alice"
+    tags: [unit, command]
+
+metrics:
+  token_budget: 20000
+  time_budget: 30

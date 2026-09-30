@@ -1,0 +1,74 @@
+# Unique create-path e2e (NOT the cart-bundle duplicate).
+# 10 isolated threads: each repeat calls prepareWorkspace() (git worktree at HEAD).
+# Cleanup removes the worktree, so the added scenario never remains in the real Weles checkout.
+# Concurrency: runner.parallel: 3 — dashboard does not pass --parallel. Override with
+# `--parallel 3` (safer for one OpenCode server) or `--parallel 10`. `--parallel > 1`
+# already requires isolation != none. Isolation none would let repeats share a dirty tree.
+# Smoke: --tag create-cart --repeats 1
+# Gauge-spec-guard rejects unquoted `200` (smoke 481a4e1e stopped at that checkpoint).
+# The e2e uses quoted "200" plus an unattended-accept instruction so Phase 1 can continue.
+# Smoke 5dd38e88 invoked validator+qualify+analyzer; orchestrator printed "C gaps: 2" (not a Combined Report).
+agent: test-wizard
+description: "E2E — test-wizard proceeds on a new cart-phone scenario and builds it (not a duplicate stop)"
+level: e2e
+mode: standalone
+repeats: 10
+pass_threshold: 0.4
+runner:
+  timeout: 900
+  isolation: worktree
+  parallel: 3
+  # test-wizard stops at human checkpoints (syntax / B / C). Continue the same
+  # OpenCode session with unattended replies until a terminal stop or budget.
+  continue_on_checkpoint: true
+  max_continues: 8
+
+test_cases:
+  - id: e2e_create_phone_cart
+    description: "Wizard validates, qualifies as new, analyzes, and continues toward add/build — must not stop as duplicate"
+    prompt: |
+      Automate this Gauge test case. This run is unattended: if the validator
+      proposes a syntax-only fix (for example quoting a numeric parameter),
+      accept it and continue. Do not wait for a human at syntax or B-correction
+      checkpoints.
+      
+      Phase 1: Delegate to @test-wizard-gauge-validator first. If syntax is fixed,
+      delegate to @test-wizard-qualify to check for duplicates. When qualified as new,
+      delegate to @test-wizard-deep-analyzer for coverage analysis. Persist the
+      scenario if every step is classified A.
+
+      # Cart Service Contract
+
+      tags: example
+
+      ## Add phone and validate created cart
+
+      * Prepare cart API context
+      * Create cart by product variant "MOBILE_NK" and variant "default"
+      * Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"BLACK\",\"memory\":\"256\"}" to cart
+      * Load saved cart
+      * Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (Black)"
+      * Cart response status is "200"
+      * Assert required headers
+      * Assert cart payload
+      * Mock cart-service checkoutData endpoint
+      * Send checkoutData request to mocked endpoint and confirm successful checkout
+    assert:
+      - type: not_contains
+        value: "missing `tags:`"
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents:
+          - test-wizard-gauge-validator
+          - test-wizard-qualify
+          - test-wizard-deep-analyzer
+      - type: not_contains
+        value: "Duplicate scenario. Stop."
+      - type: regex
+        pattern: "(?i)C gaps:\\s*\\d+"
+    tags: [e2e, create-cart, create-path]
+
+metrics:
+  token_budget: 250000
+  time_budget: 900

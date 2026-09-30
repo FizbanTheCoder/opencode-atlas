@@ -1,0 +1,44 @@
+{
+  "name": "agent-eval",
+  "version": "0.1.0",
+  "description": "Evaluation framework for OpenCode agents and skills",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "agent-eval": "bin/agent-eval.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FizbanTheCoder/agent-eval.git"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@opencode-ai/sdk": "1.18.19",
+    "better-sqlite3": "^11.0.0",
+    "commander": "^13.0.0",
+    "simple-git": "^3.27.0",
+    "yaml": "^2.8.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  },
+  "allowScripts": {
+    "better-sqlite3": true,
+    "esbuild": true
+  }
+}

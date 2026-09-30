@@ -1,0 +1,56 @@
+agent: test-wizard
+description: "E2E test — test-wizard detects duplicate scenario and stops after Phase 1"
+level: e2e
+mode: standalone
+repeats: 5
+pass_threshold: 0.6
+runner:
+  timeout: 600
+  isolation: worktree
+  parallel: 3
+
+test_cases:
+  - id: e2e_duplicate_detection
+    description: "Wizard validates Gauge syntax, then qualify identifies this cart-bundle scenario as a duplicate and stops"
+    prompt: |
+      Automate this Gauge test case:
+
+      # Cart Bundle Verification
+
+      tags: example
+
+      ## Add bundle to a new cart and place order
+
+      * Prepare cart API context
+      * Create cart by product variant "MOBILE_NK" and variant "default" with body from file "artifacts/request_body/cart_create_body.json"
+      * Put all cart properties to "{\"debug\":\"true\",\"mediumCode\":\"094DF11\"}"
+      * Add bundle "bundle-anf-default-ohw" with parameters "{\"mno\":\"mno-e3\",\"tariffArticle\":\"tariff-anf-m-mvl\"}" to cart
+      * Add article "delivery-option-standardDelivery" with parameters "{\"shipmentMode\":\"DEFAULT\",\"deliveryDate\":\"\"}" to cart
+      * Add article "hw-samsung-galaxy-s26-ultra" with parameters "{\"colour\":\"WHITE\",\"memory\":\"256\"}" to cart
+      * Add article "hw-offer-duration-24" with parameters "{}" to cart
+      * Load saved cart
+      * Assert cart cost overview "cart" group contains "5" items
+      * Assert cart cost overview "cart" group contains item with title "Samsung Galaxy S26 Ultra 256 GB (White)"
+      * Set checkout data for cart from file "artifacts/request_body/checkout_body.json"
+      * Place order for cart
+      * Prepare order API context
+      * Get order by ticketId and wait for status: "COMPLETE"
+      * Order response field "shop" equals "MOBILE_NK"
+    assert:
+      - type: not_contains
+        value: "missing `tags:`"
+      - type: trajectory
+        expect_tools: [task]
+      - type: invocation
+        expect_subagents:
+          - test-wizard-gauge-validator
+          - test-wizard-qualify
+      - type: regex
+        pattern: "(?i)(duplicate|already.*exist|existing.*scenario|exact.*match|same.*scenario|proceed.*false)"
+      - type: not_contains
+        value: "builder"
+    tags: [e2e, duplicate, stop-condition]
+
+metrics:
+  token_budget: 150000
+  time_budget: 600

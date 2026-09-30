@@ -1,0 +1,110 @@
+# Example eval spec demonstrating file_exists and file_contains assertions.
+# `level` must be `e2e` or `unit` (Zod rejects `integration`).
+# agent: example-agent is a stub — this spec is skipped unless --project-dir
+# contains `.opencode/agents/example-agent.md`. For a runnable file-assertion
+# smoke test see examples/writer-project/evals/writer.eval.yaml.
+# Cookbook: README2.md.
+agent: example-agent
+description: "Example showing how to verify agent creates files with specific content"
+level: e2e
+
+test_cases:
+  - id: agent_creates_login_feature
+    description: "Agent creates Gherkin feature file with login scenarios"
+    prompt: |
+      Stwórz plik login.feature w formacie Gherkin/BDD dla funkcjonalności logowania.
+      
+      Wymagania:
+      - Feature: Login z user story (As a.../I want.../So that...)
+      - Scenario #1: Successful login (Given/When/Then)
+      - Scenario #2: Unsuccessful login (Given/When/Then)
+      - Użyj parametrów <email> i <password>
+      
+      Zapisz plik i na końcu przeczytaj go i pokaż całą zawartość w swojej odpowiedzi.
+    
+    assert:
+      # Sprawdź czy agent użył narzędzia do zapisu
+      - type: trajectory
+        expect_tools: [write]
+      
+      # NOWE: Sprawdź czy plik faktycznie istnieje na dysku
+      - type: file_exists
+        file: "login.feature"
+      
+      # NOWE: Sprawdź strukturę Gherkin w pliku
+      - type: file_contains
+        file: "login.feature"
+        pattern: "Feature:\\s*Login"
+      
+      - type: file_contains
+        file: "login.feature"
+        value: "As a"
+      
+      - type: file_contains
+        file: "login.feature"
+        value: "I want to"
+      
+      - type: file_contains
+        file: "login.feature"
+        value: "So that"
+      
+      # NOWE: Sprawdź oba scenariusze (regex)
+      - type: file_contains
+        file: "login.feature"
+        pattern: "Scenario #1:.*Success"
+      
+      - type: file_contains
+        file: "login.feature"
+        pattern: "Scenario #2:.*Unsuccess"
+      
+      # NOWE: Sprawdź kroki Gherkin
+      - type: file_contains
+        file: "login.feature"
+        value: "Given"
+      
+      - type: file_contains
+        file: "login.feature"
+        value: "When"
+      
+      - type: file_contains
+        file: "login.feature"
+        value: "Then"
+      
+      # NOWE: Sprawdź parametry (multiline regex z (?s))
+      - type: file_contains
+        file: "login.feature"
+        pattern: "(?s)<email>.*<password>"
+      
+      # Opcjonalnie: Sprawdź też w outputcie agenta (legacy)
+      - type: contains
+        value: "login.feature"
+
+  - id: agent_creates_plan_with_steps
+    description: "Agent creates implementation plan with specific steps"
+    prompt: |
+      Stwórz plan implementacji przycisku "Kup kawę" w aplikacji.
+      Zapisz jako plan.md w formacie listy kroków.
+      Na końcu przeczytaj plik i wyświetl jego zawartość.
+    
+    assert:
+      # NOWE: Sprawdź czy plik istnieje
+      - type: file_exists
+        file: "plan.md"
+      
+      # NOWE: Sprawdź konkretny krok w pliku
+      - type: file_contains
+        file: "plan.md"
+        pattern: "(?i)(dodaj|implement|create).*przycisk.*kup.*kaw"
+      
+      # NOWE: Sprawdź że to markdown lista
+      - type: file_contains
+        file: "plan.md"
+        pattern: "^\\s*[-*]\\s+"
+      
+      # Sprawdź trajectory
+      - type: trajectory
+        expect_tools: [write]
+
+metrics:
+  token_budget: 50000
+  time_budget: 300

@@ -1,0 +1,286 @@
+# agent-eval
+
+Evaluation framework for OpenCode agents and skills.
+
+**Agents using this tool:** start with [AGENT.md](AGENT.md) (how to run evals, OpenCode, dashboard, pitfalls). **Writing tests:** field-by-field YAML cookbook is in [README2.md](README2.md) ([Polski](README2.pl.md)). This README is the CLI / dashboard reference.
+
+## Quick Start
+
+```bash
+npm install
+npm run build
+npm link                       # optional: puts the `agent-eval` command on your PATH
+agent-eval init                # scaffold evals/ directory and config
+agent-eval run                 # execute all eval specs
+agent-eval dashboard           # launch results dashboard
+```
+
+> **Invoking the CLI.** `npm run build` compiles the CLI to `dist/`, but the bare `agent-eval` command is only on your `PATH` after a global install. Either run `npm link` once (creates the `agent-eval` / `agent-eval.cmd` shim), prefix the examples with `npx` (`npx agent-eval run`), or call it directly with `node bin/agent-eval.js …`. All three work on Windows, macOS, and Linux.
+
+## Requirements
+
+- **Node.js ≥ 20** and **git** available on your `PATH`.
+- `npm install` compiles the native `better-sqlite3` module. Prebuilt binaries cover common platforms/Node versions; if none matches your setup you also need C/C++ build tools (on Windows: Visual Studio "Desktop development with C++" or `npm i -g windows-build-tools`, plus Python).
+- To run agents against a real model you also need the **OpenCode** and/or **GitHub Copilot** CLI — see [Runner backends](#runner-backends-opencode-vs-copilot).
+
+### Windows
+
+agent-eval is cross-platform (portable filesystem copies, `git`/`git worktree` via `execFile`, and dashboard spawning through `cmd /c`). A few Windows-specific notes:
+
+- Invoke the CLI with `node bin\agent-eval.js …`, `npx agent-eval …`, or after `npm link`. Forward slashes in `--project-dir` paths are fine (e.g. `C:/Users/you/project`).
+- `agent-eval dashboard` auto-installs the dashboard's dependencies and launches `next` through `cmd /c`, so it works from PowerShell or `cmd`.
+- `opencode` / `copilot` are resolved via their `.cmd` shims; override the binary with `AGENT_EVAL_OPENCODE_BIN` / `AGENT_EVAL_COPILOT_BIN` if they are not on `PATH`.
+
+## Commands
+
+| Command | Description | Key Flags |
+|---------|-------------|-----------|
+| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--spec <name>`, `--case <id>`, `--runner` / `--backend` (`opencode`, `copilot`, `all`, `cli`), `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `history` | List previous eval runs | `--agent`, `--limit <n>` |
+| `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
+| `init` | Initialize project structure | `--from-opencode` |
+| `generate` | Generate eval specs from project analysis | `--agent` |
+| `map` | Discover and map project agents and skills | `--dir <path>` |
+| `dashboard` | Launch the eval results dashboard | `--port <port>` |
+
+### Running a single spec or test case
+
+Narrow a run to exactly one spec file or one test case — handy while iterating:
+
+```bash
+# one spec (by file name, with or without .eval.yaml, or by agent/skill name)
+agent-eval run --project-dir <path> --spec calculator
+# one test case by id (across the loaded specs)
+agent-eval run --project-dir <path> --case tc002_multiply
+# combine to pin a single case in a single spec
+agent-eval run --project-dir <path> --spec calculator --case tc001_add
+```
+
+`--spec` and `--case` compose with `--agent` / `--tag` / `--level`. `--tag` keeps only matching test cases (other cases in the same spec are skipped). In the dashboard, the **Editor** page has a **Run this spec** button that runs the spec you have open.
+
+## Eval Spec Format
+
+Eval specs are YAML files in the `evals/` directory (e.g. `evals/my-agent.eval.yaml`). For a field-by-field cookbook with a YAML snippet per field and per assertion type, see [README2.md](README2.md).
+
+```yaml
+agent: my-agent
+description: "Verify the agent handles greetings"
+level: e2e                    # e2e | unit
+mode: standalone              # standalone | subagent | skill
+repeats: 3                    # run each case N times
+pass_threshold: 0.8           # 80% of repeats must pass
+
+runner:
+  model: anthropic/claude-sonnet-4-20250514
+  timeout: 60
+
+# Optional: restrict which backends may run this spec.
+# Omit to allow every selected backend (opencode and/or copilot).
+# runners: [opencode]
+# runners: [copilot]
+# runners: [opencode, copilot]
+
+test_cases:
+  - id: tc001_hello
+    description: "Agent responds to a greeting"
+    prompt: "Say hello and introduce yourself."
+    assert:
+      - type: contains
+        value: "hello"
+    tags: [smoke]
+
+  - id: tc002_skill_load
+    description: "Agent loads the required skill"
+    prompt: "Use the typescript skill to check types."
+    assert:
+      - type: invocation
+        expect_skills: [typescript]
+    tags: [skill-check]
+
+metrics:
+  token_budget: 10000
+  time_budget: 30
+```
+
+### Mode
+
+- **`standalone`** — the agent runs as a top-level process (default).
+- **`subagent`** — the agent runs as a delegated subagent.
+- **`skill`** — evaluates a skill directly; `agent` field is optional.
+- **`command`** — evaluates an OpenCode slash-command (`.opencode/commands/<name>.md`); `agent` may be omitted or taken from the command frontmatter.
+
+## Isolation & Parallelism
+
+Agents that create or edit code can otherwise leak side effects into the project under test — or into a subsequent run (including `repeats`/Pass^k) — producing misleading, non-reproducible results. Each test-case execution can run in its own isolated workspace:
+
+- `--isolation none` (default) — run in the project directory in place.
+- `--isolation worktree` — a detached `git worktree` at HEAD (fast; requires a git project).
+- `--isolation copy` — a filesystem copy excluding `.git`/`node_modules` (works for any project, incl. sub-directories).
+
+`--parallel <n>` runs up to N test-case executions concurrently; each gets its own isolated workspace, so parallel runs never contaminate each other. Because concurrent runs sharing one directory are unsafe, `--parallel > 1` requires `--isolation worktree|copy` (CLI or spec `runner.isolation`). Isolation `none` lets repeats share a dirty tree — created files remain in the real project.
+
+Each `repeats` execution is a separate `prepareWorkspace()` call. Specs can set `runner.isolation` and `runner.parallel` (the dashboard does not pass `--parallel`; the runner takes the max spec `parallel`). CLI flags still win.
+
+Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode run --dir` (attaching to a running `opencode serve` when `runner.server` is set). Config equivalents: `runner.isolation`, `runner.parallel`. The legacy fixed-cwd server runner remains available with `runner.exec: server`.
+
+On Windows, `opencode run` is invoked as `opencode.cmd` (Node cannot spawn the extensionless npm shim). Override with `AGENT_EVAL_OPENCODE_BIN`. Specs whose agent or skill is missing from `--project-dir/.opencode` are skipped, so stubs like `example-agent` never run against a real project.
+
+## Runner backends (OpenCode vs Copilot)
+
+Choose the agent harness with `--runner` / `--backend` (or `runner.type` in `agent-eval.config.yaml`):
+
+| Selection | Behavior |
+|-----------|----------|
+| `opencode` (default) | Existing OpenCode CLI/server path |
+| `copilot` | GitHub Copilot CLI (`copilot -p … --allow-all-tools`) |
+| `all` | Run matching specs once per backend; each stored run records `runner` |
+| `cli` | Deterministic stub path (no live model) |
+
+```bash
+agent-eval run --runner opencode --project-dir <path> --evals-dir ./evals
+agent-eval run --runner copilot  --project-dir <path> --evals-dir ./evals
+agent-eval run --runner all      --project-dir <path> --evals-dir ./evals
+```
+
+Mark a spec for specific backends with top-level `runners:` (omit = every backend):
+
+```yaml
+agent: my-agent
+runners: [copilot]          # Copilot-only
+# runners: [opencode]       # OpenCode-only
+# runners: [opencode, copilot]
+```
+
+### Copilot Pro auth (no completions API key)
+
+There is **no** classic OpenAI-style Copilot completions API key. Auth is your GitHub Copilot Pro subscription plus either:
+
+1. `copilot login` (stores credentials under `~/.copilot`), or
+2. A fine-grained PAT with Account permission **Copilot Requests**, exported as `COPILOT_GITHUB_TOKEN` (also accepts `GH_TOKEN` / `GITHUB_TOKEN`). Create at https://github.com/settings/personal-access-tokens/new
+
+The product page https://github.com/settings/copilot/features enables Copilot **features in the UI** — it is not an API key store.
+
+Override the binary with `AGENT_EVAL_COPILOT_BIN` (Windows prefers the npm `copilot.cmd` shim).
+
+**Limitations:** Copilot does not load OpenCode `.opencode/agents` natively; agent-eval inlines the agent/skill markdown into the prompt. Token/cost metrics are best-effort from Copilot JSONL (often `0` if the CLI does not emit usage). LLM-backed assertions (`llm-judge`, `guideline-check`, `agents-md-check`) still need an OpenCode judge: set `runner.server` (a running `opencode serve`) and they are wired for both `--runner opencode` and `--runner copilot`. Live CLI smoke is opt-in: `AGENT_EVAL_LIVE_COPILOT=1 npm test -- tests/runner/copilot-live.smoke.test.ts` (skipped unless the binary resolves and auth looks available).
+
+For Weles (git repo → prefer `worktree`; use `copy` only for non-git subdirs):
+
+```bash
+node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --isolation worktree --parallel 3
+# 10 isolated create-path threads, concurrency 3 (spec already sets both):
+node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --tag create-cart
+# smoke one thread:
+node bin/agent-eval.js run --project-dir C:/Users/lzie2/src/1und1/weles-js --evals-dir ./evals --tag create-cart --repeats 1
+```
+
+## Statistical Evaluation
+
+When `repeats` is set (at spec or test-case level), each test case is executed N times. Results are aggregated:
+
+- **pass** — pass rate meets or exceeds `pass_threshold` (default: 100%).
+- **unstable** — some repeats passed but the rate is below the threshold.
+- **fail** — zero repeats passed.
+
+Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <pct>` to override the pass threshold (0-100).
+
+## Assertion Types
+
+| Type | Description | Key Fields |
+|------|-------------|------------|
+| `contains` | Output contains a substring | `value` |
+| `not_contains` | Output does not contain a substring | `value` |
+| `regex` | Output matches a regular expression (inline `(?i)` only) | `pattern` |
+| `schema` | Output conforms to a JSON schema | `schema` |
+| `llm-judge` | LLM evaluates output against a rubric (real, via the OpenCode judge) | `rubric`, `model` |
+| `trajectory` | Ordered subsequence of tool names in the trace | `expect_tools` |
+| `guideline-check` | Checks adherence to project guidelines | `source`, `sections` |
+| `agents-md-check` | Validates AGENTS.md compliance | `file`, `sections` |
+| `invocation` | Verifies skill/subagent invocations | `expect_skills`, `forbid_skills`, `expect_subagents`, `forbid_subagents` |
+| `file_exists` | Path exists and is a file (resolved against project cwd) | `file` |
+| `file_contains` | File contains a substring or matches a regex | `file`, `value` and/or `pattern` |
+| `custom` | User-defined assertion via external module (default export) | `file` |
+
+## Dashboard
+
+The results dashboard is a Next.js application for browsing eval runs, comparing results, tracking regressions, authoring specs, and launching runs.
+
+```bash
+agent-eval dashboard --port 3000
+```
+
+The dashboard binds `127.0.0.1` (not `0.0.0.0`). The default port is `config.dashboard.port` (3000). The SQLite path is `AGENT_EVAL_DB` if set, otherwise `config.storage`, otherwise `./agent-eval.db`.
+
+From the dashboard you can also **manage project locations**, **author eval specs**, and **run evals directly from the UI**:
+
+- Open the **Run** page, add one or more project locations (each a folder containing `.opencode/`), select one, and click **Run evals**. The run status and log stream live, and new runs link straight into the Runs list.
+- The **Editor** page lets you author eval specs in the browser (see [Spec editor](#spec-editor) below).
+- The **Map** page uses the same location picker to inspect any project's agents, skills, and dependencies.
+- Running from the dashboard shells out to `agent-eval run --project-dir <path>` and therefore needs the OpenCode server (`opencode serve`) running, just like the CLI.
+
+### Spec editor
+
+The **Editor** page creates and edits eval specs directly in the browser, so you can add test cases without leaving the dashboard:
+
+- Pick a project location, then **open an existing spec** or start a **new spec** from a template.
+- Edit the YAML, click **Validate** for an instant structural check (YAML parses, an `agent`/`skill`/`command` is set, and every case has an `id`, `prompt`, and non-empty `assert`), then **Save**.
+- Saved files land in `<project>/evals/<name>.eval.yaml` (filenames are sanitized) and are immediately runnable from the **Run** page or the CLI.
+
+The editor performs a lightweight validation for fast feedback; the CLI still applies the full schema at run time.
+
+### Project & branch scoping
+
+Every run is attributed to a project (the `.opencode` location it targets) and to the git branch it ran on. Use the **Project** and **Branch** dropdowns in the top nav to scope all statistics — Overview, Runs, Trends, and Compare — to a single project and/or branch (including "the branch you're on now"), or to "All".
+
+Overview, Runs, and Trends are grouped by **eval suite** (the YAML filename stem, e.g. `twu-caveman`), not by agent. Each row lists the declared target (`agent:` / `skill:` / `command:`), the agents, skills, and commands actually used in the traces, and the models from `model_call` events plus declared `runner.model`. Specs that share one agent (or omit `agent` in skill/command mode) stay as separate suites. Filter Runs and Trends by model. Compare shows the models used by each run.
+
+The **Runs** page pages through every matching run (default 50 per page) and filters by suite, status, runner, agent, skill, command, or a search box (suite / run id / description / target). Agent, skill, and command filters match the declared target or the used-inventory lists. Filters live in the URL (`?suite=&status=&page=`).
+
+Archive a run to hide it from Overview, Trends, Compare, branch facets, and the main Runs list without deleting it. **Archived** (`/archived`) lists those runs so you can inspect or restore them. Delete removes the run (and its session logs) permanently. Archived runs never count in statistics.
+
+- Projects: runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs without `--project-dir` appear under "Unassigned".
+- Branches: the branch/commit are captured from the project's git repo, so results map to the changes on that branch. The Runs table shows a Branch column, and the Branch dropdown lists branches that have runs plus the project's live current branch.
+
+Try it against the bundled fixtures in `examples/greeter-project` and `examples/calculator-project`.
+
+### Human review & manual override
+
+Open a run's detail page to review each test case with its **input (prompt)**, output, and assertions in view. If the automated verdict is wrong, use **Mark pass / Mark fail / Clear override** (with an optional note) to set the saved verdict. The automated result is kept for the audit trail, while the **effective** status (manual override when present) drives the run status and all statistics.
+
+## Project Discovery
+
+Scan a project to discover agents, skills, and eval coverage:
+
+```bash
+agent-eval map --dir .
+```
+
+## Budgets
+
+Token and time budgets are enforced: a test case that exceeds its budget fails with a `budget` assertion (e.g. `Token budget exceeded: 105 > 50`), even if its other assertions pass. The token budget is resolved with precedence `--budget-tokens` > spec `metrics.token_budget` > `ci.budget_tokens`; the time budget comes from spec `metrics.time_budget` (seconds).
+
+## Session Logging
+
+Every test-case execution automatically captures a full session log — the exact command, arguments, working directory, stdout, stderr, JSONL event stream (OpenCode / Copilot), exit code, and timing. Logs are stored in the SQLite database alongside the run results.
+
+- **Automatic** — all runners (OpenCode, Copilot, CLI) record exactly one session log per invocation, including timeouts and spawn failures.
+- **Graceful** — recording errors are logged as warnings and never cause a test to fail.
+- **Truncated** — stdout and stderr are capped at 1 MB with UTF-8-safe truncation, keeping the database manageable.
+- **Browsable** — open a run's detail page in the dashboard to expand stdout/stderr/events inline, or download the full log as JSON. Each log is keyed by the test-case **UUID** (`test_cases.id`), not the YAML `id` (that value is stored as `case_id`).
+
+## CI Integration
+
+Run evals in CI with non-zero exit codes on failure and JUnit output:
+
+```bash
+agent-eval run --ci --junit results.xml --threshold 90
+```
+
+- `--ci` enables non-zero exit on any failure. When `--threshold` is omitted, `--ci` uses `config.ci.threshold` (percent 0–100).
+- `--junit <path>` writes a JUnit XML report for CI consumption. Runner `error`/`timeout` cases are emitted as `<error>`, not as green skips.
+- `--threshold <pct>` sets the pass-rate threshold (0-100). `0` is a valid "always pass" bar. Spec timeout falls back to `config.runner.timeout`.
+- `runner.exec: server` cannot be combined with `--parallel > 1` (`process.chdir` is global).
+
+## License
+
+[MIT](LICENSE)

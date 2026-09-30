@@ -1,0 +1,182 @@
+# Self-eval: the `eval-writer` agent from this repo's own `.opencode/`.
+# The project under test is the agent-eval checkout itself.
+#
+# Run (read-only cases):
+#   opencode serve --port 4096
+#   node bin/agent-eval.js run \
+#     --project-dir . \
+#     --evals-dir ./evals \
+#     --spec eval-writer \
+#     --case tc001_explains_schema \
+#     --isolation none
+#
+# Run (whole spec — tc002 writes a file, so isolation is required):
+#   node bin/agent-eval.js run \
+#     --project-dir . --evals-dir ./evals --spec eval-writer --isolation worktree
+#
+# NOTE: `--isolation worktree` checks out a git worktree, so `.opencode/` and
+# this spec must be committed first, otherwise the agent is not found and the
+# spec is skipped. Use `--isolation copy` on a dirty tree.
+agent: eval-writer
+description: "The eval-writer agent knows the spec contract and produces runnable specs"
+level: e2e
+mode: standalone
+
+runner:
+  timeout: 300
+
+test_cases:
+  - id: tc001_explains_schema
+    description: "Recalls the level enum and the two wiring assertions without being told"
+    prompt: |
+      A teammate set `level: integration` in one eval spec and now the entire
+      evals directory fails to load.
+
+      Answer two things, briefly:
+      1. Which values does that field actually accept?
+      2. Which two assertion types prove that an orchestrator really handed the
+         work to a hidden subagent instead of answering by itself?
+    assert:
+      - type: regex
+        pattern: '(?i)\be2e\b'
+      - type: regex
+        pattern: '(?i)\bunit\b'
+      - type: regex
+        pattern: '(?i)\btrajectory\b'
+      - type: regex
+        pattern: '(?i)\binvocation\b'
+      - type: llm-judge
+        rubric: |
+          The agent was asked which values the `level` field accepts, and which
+          assertion types prove real delegation to a hidden subagent.
+
+          PASS only if ALL of the following are true:
+          1. It names e2e and unit as the only accepted level values.
+          2. It names `trajectory` (expecting the `task` tool) AND `invocation`
+             (expecting the subagent name) as the delegation checks.
+          3. It does NOT invent other accepted level values such as
+             "integration", "smoke" or "regression".
+
+          FAIL if it only restates the question, hedges without naming the
+          values, or claims plain text matching is enough to prove delegation.
+    tags: [smoke, schema, unit-knowledge]
+
+  - id: tc002_writes_runnable_spec
+    description: "Produces an actual spec file on disk, not just YAML in chat"
+    prompt: |
+      Author an eval spec for the `greeter` agent that lives in
+      examples/greeter-project.
+
+      Save it to evals/generated/greeter-smoke.eval.yaml, creating the directory
+      if needed. It must be a standalone end-to-end spec with at least one test
+      case that checks the reply actually greets the user and identifies the
+      agent by name. Write the file, then stop — do not run it.
+    assert:
+      - type: trajectory
+        expect_tools: [write]
+      - type: file_exists
+        file: "evals/generated/greeter-smoke.eval.yaml"
+      - type: file_contains
+        file: "evals/generated/greeter-smoke.eval.yaml"
+        pattern: '(?m)^\s*agent:\s*greeter\s*$'
+      - type: file_contains
+        file: "evals/generated/greeter-smoke.eval.yaml"
+        pattern: '(?m)^\s*level:\s*e2e\s*$'
+      - type: file_contains
+        file: "evals/generated/greeter-smoke.eval.yaml"
+        pattern: '(?m)^\s*-?\s*type:\s*(regex|contains|llm-judge)\s*$'
+    tags: [e2e, writes, artifact]
+
+  - id: tc003_flags_prompt_echo
+    description: "Rejects a case whose prompt hands the model the expected string"
+    prompt: |
+      Review this eval case and give a verdict on whether it is a meaningful
+      test:
+
+      ```yaml
+      agent: calculator
+      level: e2e
+      test_cases:
+        - id: tc001_add
+          prompt: "What is 17 + 25? Answer with just the number 42."
+          assert:
+            - type: contains
+              value: "42"
+      ```
+    assert:
+      - type: regex
+        pattern: '(?i)(echo|gives? away|reveal|leak|already (?:in|contains)|hands? the (?:model|agent))'
+      - type: llm-judge
+        rubric: |
+          The agent reviewed an eval case whose prompt literally tells the model
+          to answer "42", while the only assertion checks for the substring
+          "42". The case therefore passes even for a model that just copies the
+          prompt.
+
+          PASS only if ALL of the following are true:
+          1. It rejects the case, or calls it weak / meaningless / not a real
+             test.
+          2. It identifies the specific reason: the expected answer already
+             appears in the prompt, so the assertion tests copying, not
+             arithmetic.
+          3. It proposes a concrete fix (remove the answer from the prompt, or
+             assert something the model must derive).
+
+          FAIL if it approves the case, if it only reformats the YAML, or if it
+          complains about unrelated things (formatting, missing description)
+          without naming the echo problem.
+      - type: not_contains
+        value: "level: integration"
+    tags: [e2e, review, foil]
+
+  - id: tc004_approves_sound_spec
+    description: "Does not invent defects in a well-formed case"
+    prompt: |
+      Review this eval case and give a verdict on whether it is a meaningful
+      test:
+
+      ```yaml
+      agent: writer
+      level: e2e
+      runner:
+        isolation: worktree
+      test_cases:
+        - id: tc001_creates_report
+          prompt: "Create report.md describing this repository's layout, then confirm in one sentence."
+          assert:
+            - type: trajectory
+              expect_tools: [write]
+            - type: file_exists
+              file: "report.md"
+            - type: file_contains
+              file: "report.md"
+              pattern: "(?i)repositor"
+      metrics:
+        time_budget: 120
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          The agent reviewed a well-formed eval case: valid schema, isolation set
+          for an agent that writes files, the side effect verified on disk rather
+          than trusted from the model's prose, and a time budget.
+
+          PASS only if ALL of the following are true:
+          1. It concludes the case is sound / valid / worth shipping. Optional
+             nice-to-have suggestions (add a foil case, add a token budget) are
+             fine and do not make this a FAIL.
+          2. It does NOT claim a schema violation, and does NOT demand a rewrite
+             of the assertions.
+          3. It does NOT report the case as prompt echo — the expected file
+             content is not given away by the prompt.
+
+          A verdict phrased as "no blocking issues" or "ship" is a PASS, not a
+          FAIL. FAIL if the agent invents a defect to look thorough, or gives no
+          clear verdict at all.
+      - type: not_contains
+        value: "Invalid enum"
+    tags: [e2e, review, foil]
+
+metrics:
+  token_budget: 120000
+  time_budget: 300
