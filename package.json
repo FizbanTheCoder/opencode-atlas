@@ -1,36 +1,20 @@
 {
-  "name": "opencode-atlas",
-  "version": "0.1.0",
-  "description": "Scans an OpenCode project (.opencode/ + opencode.json), builds a dependency graph of agents, skills, commands, scripts and state files, and lints it.",
+  "name": "opencode-atlas-monorepo",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Monorepo: opencode-atlas (static config graph, lint, renders, LLM enrichment) + agent-eval (runtime evals, dashboard)",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=20"
   },
-  "bin": {
-    "atlas": "./bin/atlas.js"
-  },
   "scripts": {
-    "atlas": "tsx src/cli/index.ts",
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:update": "vitest run -u"
+    "atlas": "pnpm --filter opencode-atlas atlas",
+    "agent-eval": "pnpm --filter agent-eval start",
+    "build": "pnpm -r --filter opencode-atlas --filter agent-eval build",
+    "test": "pnpm -r --filter opencode-atlas --filter agent-eval test",
+    "typecheck": "pnpm -r --filter opencode-atlas --filter agent-eval typecheck",
+    "dashboard": "pnpm --filter agent-eval dashboard"
   },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^0.129.0",
-    "chokidar": "^5.0.0",
-    "commander": "^13.1.0",
-    "fast-glob": "^3.3.3",
-    "gray-matter": "^4.0.3",
-    "picomatch": "^4.0.2"
-  },
-  "devDependencies": {
-    "@types/node": "^22.15.0",
-    "@types/picomatch": "^3.0.2",
-    "tsx": "^4.19.4",
-    "typescript": "^5.8.3",
-    "vitest": "^3.1.4"
-  }
+  "packageManager": "pnpm@11.1.1"
 }
