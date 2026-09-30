@@ -257,7 +257,15 @@ export function extractCommandPlaceholders(text: string, startLine: number): Com
 /** D14 — relative `require()` / `import` targets in a script or plugin source. */
 export function extractRelativeImports(source: string): PathRef[] {
   const out: PathRef[] = [];
+  // Lines that start inside a multi-line template literal (code generators emitting `import … from "./x"`
+  // as generated source) are not real imports. Track unescaped backticks per line; nested `${`…`}` is rare
+  // enough to ignore.
+  let inTemplate = false;
   source.split(/\r?\n/).forEach((line, idx) => {
+    const startsInside = inTemplate;
+    const ticks = line.replace(/\\./g, "").match(/`/g)?.length ?? 0;
+    if (ticks % 2 === 1) inTemplate = !inTemplate;
+    if (startsInside) return;
     const m = RELATIVE_IMPORT.exec(line);
     if (m) out.push({ path: m[1]!, line: idx + 1, text: line.trim() });
   });

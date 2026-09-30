@@ -132,4 +132,19 @@ describe("D17 command placeholders / D12 prompt include / D14 imports", () => {
     const src = ["const { buildMap } = require('./map-builder');", "import x from \"../lib/x.js\";", "  lines.push(`import y from './generated';`);", "  \"import type { A } from './types';\","].join("\n");
     expect(extractRelativeImports(src).map((i) => i.path)).toEqual(["./map-builder", "../lib/x.js"]);
   });
+
+  it("ignores imports inside multi-line template literals (code generators)", () => {
+    const src = [
+      "import { a } from './real';",
+      "function render() {",
+      "  return `// generated",
+      "",
+      "import type { X } from './requestDefinition';",
+      "import { y } from '../core/normalizers';",
+      "`;",
+      "}",
+      "const b = require('./also-real');",
+    ].join("\n");
+    expect(extractRelativeImports(src).map((i) => i.path)).toEqual(["./real", "./also-real"]);
+  });
 });
