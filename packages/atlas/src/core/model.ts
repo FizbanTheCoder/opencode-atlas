@@ -23,8 +23,26 @@ export interface AtlasNode {
   /** Path relative to projectRoot, posix separators. Absent for inline (JSON-only) and external nodes. */
   path?: string;
   summary?: string;
+  /**
+   * Free-form per-kind metadata. Documented keys (all optional):
+   *  - `groupSource: GroupSource` — where `group` came from (set by groups.ts on every grouped node)
+   *  - `suggestedGroup: string`, `suggestedGroupConfidence?: number` — structural (Louvain, S9) proposal; never
+   *    overrides `group`, lint `group-mismatch` compares the two
+   *  - `llmGroup: string`, `llmGroupConfidence?: number` — LLM (S3) proposal when the node already has a group;
+   *    same contract as `suggestedGroup`
+   *  - `unresolvedPaths: string[]` — path-like tokens that resolved to nothing (kept for renderers)
+   *  - `unresolvedPathRefs: UnresolvedPathRef[]` — the same with the referencing line; lint `referenced-path-missing`
+   */
   meta: Record<string, unknown>;
   group?: string;
+}
+
+/** Origin of `AtlasNode.group` (docs/conventions.md §5): config list, agent sub-directory, dash prefix, "for @parent" hint, majority of delegation targets. */
+export type GroupSource = "config" | "folder" | "prefix" | "parent" | "delegation";
+
+export interface UnresolvedPathRef {
+  path: string;
+  line: number;
 }
 
 export type EdgeKind =
@@ -51,6 +69,12 @@ export interface AtlasEdge {
   rule?: string;
   /** Every rule that produced this edge (an edge found by both permission.task and an @mention lists D1 and D2). */
   rules?: string[];
+  /**
+   * Optional edge metadata. Documented keys:
+   *  - `direction: "unknown"` — a D2 `@mention` inside an agent prompt whose agent declares no `permission.task`
+   *    (decision D-2): the edge is `mentions`, not `delegates-to`, because the prose may describe a caller, not a callee.
+   */
+  meta?: Record<string, unknown>;
 }
 
 export type IssueSeverity = "error" | "warning" | "info";

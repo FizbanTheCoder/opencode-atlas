@@ -25,8 +25,8 @@ describe("atlas enrich (runEnrich)", () => {
     const log = vi.fn<(line: string) => void>();
     const r = await runEnrich(synthetic, { dryRun: true, cacheDir, model: "mock-model" }, { createEnricher, log });
     expect(createEnricher).not.toHaveBeenCalled();
-    expect(r).toEqual({ needed: 11, cached: 0, apiCalls: 0 });
-    expect(log.mock.calls.map((c) => c[0]).join("\n")).toMatch(/11 files need an API call, 0 from cache/);
+    expect(r).toEqual({ needed: 13, cached: 0, apiCalls: 0 });
+    expect(log.mock.calls.map((c) => c[0]).join("\n")).toMatch(/13 files need an API call, 0 from cache/);
   });
 
   it("full run writes the enriched graph, the second --dry-run needs 0 files", async () => {
@@ -42,16 +42,16 @@ describe("atlas enrich (runEnrich)", () => {
     const log = vi.fn<(line: string) => void>();
     const r = await runEnrich(synthetic, { cacheDir, model: "mock-model", out: "out/enriched.json", quiet: true }, { createEnricher, log, writeGraph: async (out, graph) => void written.push({ out, graph }) });
     expect(createEnricher).toHaveBeenCalledWith("mock-model");
-    expect(r.apiCalls).toBe(11);
+    expect(r.apiCalls).toBe(13);
     expect(written).toHaveLength(1);
     expect(written[0]!.out).toBe(path.resolve("out/enriched.json"));
     const g = written[0]!.graph;
     expect(g.edges.find((e) => e.from === "agent:worker-a" && e.to === "agent:inline-reviewer" && e.kind === "delegates-to")).toMatchObject({ source: "llm", confidence: 0.85 });
     expect(g.nodes.find((n) => n.id === "agent:worker-a")?.meta.checkpoints).toEqual(["escalate to the human"]);
-    expect(log.mock.calls.map((c) => c[0]).join("\n")).toMatch(/llm edges: \+1, confirmed static: 0, rejected: 0, unresolved: 0, failed: 0, api calls: 11, cache hits: 0/);
+    expect(log.mock.calls.map((c) => c[0]).join("\n")).toMatch(/llm edges: \+1, confirmed static: 0, rejected: 0, unresolved: 0, failed: 0, api calls: 13, cache hits: 0/);
 
     const again = await runEnrich(synthetic, { dryRun: true, cacheDir, model: "mock-model" }, { createEnricher: vi.fn(), log: vi.fn() });
-    expect(again).toEqual({ needed: 0, cached: 11, apiCalls: 0 });
+    expect(again).toEqual({ needed: 0, cached: 13, apiCalls: 0 });
   });
 
   it("parseKinds validates the list", () => {

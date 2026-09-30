@@ -22,7 +22,7 @@ pnpm atlas lint  C:/sciezka/do/projektu                     # lista problemów, 
 
 `pnpm atlas` = `tsx src/cli/index.ts`. Po `pnpm build` to samo robi `node bin/atlas.js …`.
 
-Opcje: `--config atlas.config.{ts,js,mjs,json}` (globy, stopwords, grupy), `--stdout` (scan), `--json`,
+Opcje: `--config atlas.config.{ts,js,mjs,json}` (globy, stopwords, grupy, severity reguł), `--stdout` (scan), `--json`,
 `--min-severity error|warning|info` (lint).
 
 ## Render
@@ -112,7 +112,7 @@ Pełna lista z liczbami wystąpień w realnym projekcie: [`docs/conventions.md`]
 | Reguła | Skąd | Krawędź |
 |---|---|---|
 | D1 | `permission.task` we frontmatterze agenta (klucze literalne i globy) | agent → agent `delegates-to` |
-| D2 | `@nazwa-agenta` w treści (także `@folder/nazwa`); adnotacje Javy/TS, e-maile i scope'y npm są odfiltrowane | `delegates-to` (agent, komenda) / `mentions` (skill, instrukcje, opis) |
+| D2 | `@nazwa-agenta` w treści (także `@folder/nazwa`); adnotacje Javy/TS, e-maile i scope'y npm są odfiltrowane | `delegates-to` (komenda; agent **z** `permission.task`) / `mentions` z `meta.direction: "unknown"` (agent **bez** `permission.task` — D-2) / `mentions` (skill, instrukcje, opis) |
 | D3 | `description: "… for @parent"` | podpowiedź grupy |
 | D4 | ścieżka `.opencode/skills/<x>/SKILL.md` | → skill `uses-skill` |
 | D5 | nagłówek `### <skill> rule card` | → skill `uses-skill` |
@@ -123,7 +123,7 @@ Pełna lista z liczbami wystąpień w realnym projekcie: [`docs/conventions.md`]
 | D10 | `agent:` we frontmatterze komendy | command → agent |
 | D11 | `opencode.json`: `agent{}`, `command{}`, `plugin[]`, `mcp{}`, `instructions[]` | węzły inline, pluginy, serwery MCP, pliki instrukcji |
 | D12 | `prompt: "{file:…}"` | treść dociągana i skanowana jak ciało agenta |
-| D13 | link markdown do lokalnego pliku | → file `mentions` |
+| D13 | link markdown do lokalnego pliku; ścieżka względna w linii wymieniającej skill jest rozwiązywana w katalogu tego skilla | → file `mentions`; nierozwiązana → `referenced-path-missing` |
 | D14 | `require('./x')` / `import … from './x'` w skryptach (tylko na początku instrukcji) | script → script |
 | D15 | ścieżka w backtickach lub w literale stringa pluginu | → state-file / file `mentions`; ścieżka wewnątrz katalogu skilla dodatkowo → skill |
 | D16 | sekcje „Where you may write / must NEVER write" | → `writes` / `meta.deniedWrites` |
@@ -135,13 +135,22 @@ w prozie jest rozwiązywana przez alias i zgłaszana jako ostrzeżenie `agent-me
 
 ## Reguły lintu
 
-`agent-missing-description`, `agent-missing-frontmatter`, `skill-missing-frontmatter`, `skill-missing-name`,
-`skill-missing-description`, `skill-invalid-name`, `skill-name-mismatch`, `skill-outside-skills-dir`, `command-missing-description`,
-`duplicate-name`, `frontmatter-parse-error`, `config-parse-error`, `prompt-file-missing`, `plugin-missing`,
-`unresolved-reference` (węzeł `external`), `delegation-not-permitted`, `delegation-permission-unspecified`,
-`unused-task-permission`, `delegation-without-task-permission`, `agent-mentioned-by-short-name`, `referenced-script-missing`,
-`npm-script-unknown`, `script-import-missing`, `declared-file-missing`, `orphan-agent`, `orphan-skill`, `orphan-script`,
-`hidden-primary-agent`, `plugin-not-declared`.
+| Severity | Reguły |
+|---|---|
+| error | `agent-missing-description`, `agent-missing-frontmatter`, `skill-missing-frontmatter`, `skill-missing-name`, `skill-missing-description`, `skill-invalid-name`, `skill-outside-skills-dir`, `duplicate-name`, `frontmatter-parse-error`, `config-parse-error`, `prompt-file-missing`, `plugin-missing`, `unresolved-reference` (węzeł `external`), `delegation-not-permitted` (`@x` w agencie, którego `permission.task` zabrania `x`) |
+| warning | `skill-name-mismatch`, `command-missing-description`, `delegation-permission-unspecified`, `agent-mentioned-by-short-name`, `referenced-script-missing`, `npm-script-unknown`, `script-import-missing`, `declared-file-missing` (ścieżka pod `.opencode/`), `referenced-path-missing` (ścieżka poza `.opencode/` lub `reference/*` skilla, z linią — D-3), `orphan-agent`, `orphan-skill` (OpenCode może załadować skill na żądanie, ale żaden prompt go nie wymienia — D-4), `orphan-script`, `hidden-primary-agent`, `group-mismatch` (grupa z configu/heurystyki vs `meta.suggestedGroup` z Louvain lub `meta.llmGroup` z LLM — D-6) |
+| info | `unused-task-permission` (`permission.task` dopuszcza agenta, którego prompt nie wymienia), `delegation-without-task-permission` (agent bez `permission.task` wymienia `@agentów` — na mapie to `mentions`, nie delegacja — D-2), `skill-shared-across-groups` (skill używany przez ≥ 2 rodziny; punkt sprzężenia — D-6), `plugin-not-declared` |
+
+Severity każdej reguły można nadpisać w `atlas.config.ts` (`off` wyłącza regułę):
+
+```ts
+export default {
+  lint: { severity: { "orphan-skill": "info", "skill-shared-across-groups": "off", "declared-file-missing": "error" } },
+};
+```
+
+Każdy węzeł z `group` ma `meta.groupSource` (`config | folder | prefix | parent | delegation`), a krawędź `mentions`
+powstała z `@wzmianki` w agencie bez `permission.task` ma `meta.direction: "unknown"`.
 
 ## Enrich (LLM)
 
@@ -201,8 +210,8 @@ src/
   core/scanner.ts        odnajdywanie plików, opencode.json(c), package.json
   core/parsers/          frontmatter (gray-matter), permission.task, wzorce referencji
   core/graph.ts          budowa grafu: węzły, krawędzie, rozwiązywanie ścieżek, issues parserów
-  core/groups.ts         heurystyka rodzin (config → folder/prefiks → parent → dzieci)
-  core/lint.ts           lint strukturalny (sieroty, duplikaty, nieużyte uprawnienia)
+  core/groups.ts         heurystyka rodzin (config → folder/prefiks → parent → cele delegacji), meta.groupSource
+  core/lint.ts           lint strukturalny (sieroty, duplikaty, nieużyte uprawnienia, sygnały grup), nadpisania severity
   core/diff.ts           diff dwóch snapshotów grafu (atlas diff, log watchera)
   watch/watcher.ts       chokidar + debounce + rescan → zdarzenia graph/error (atlas watch, przyszłe SSE)
   render/                renderery: types.ts (kontrakt), index.ts (rejestr), json/d2/mermaid/obsidian

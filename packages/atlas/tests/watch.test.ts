@@ -52,9 +52,9 @@ describe("watchProject", () => {
     const [g0, changed0] = await initial;
     expect(changed0).toEqual([]);
     expect(g0).toBe(watcher.graph);
-    expect(hasEdge(g0, "agent:worker-a", "agent:worker-b", "delegates-to")).toBe(false);
+    expect(hasEdge(g0, "agent:worker-a", "agent:worker-b", "mentions")).toBe(false);
 
-    const next = waitForGraph(watcher, (g) => hasEdge(g, "agent:worker-a", "agent:worker-b", "delegates-to"));
+    const next = waitForGraph(watcher, (g) => hasEdge(g, "agent:worker-a", "agent:worker-b", "mentions"));
     const prompt = path.join(dir, ".opencode", "agents", "worker-a.md");
     await writeFile(prompt, (await readFile(prompt, "utf8")) + "\nWhen unsure, ask @worker-b for a second opinion.\n", "utf8");
     const [g1, changed1] = await next;

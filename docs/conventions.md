@@ -218,7 +218,7 @@ grupę dostaje z `permission.task` (większość dzieci w jednej grupie).
 | # | Wzorzec | Krawędź | Źródło |
 |---|---|---|---|
 | D1 | `permission.task.<name>: allow\|ask` (glob rozwijany po liście agentów) | agent → agent `delegates-to` | frontmatter |
-| D2 | `@<kebab-name>` gdzie name ∈ agenci; odrzuć CamelCase i nazwy nieznane (→ `external` tylko gdy kebab-case z myślnikiem) | agent/skill/command → agent `delegates-to` (w agencie) / `mentions` (w skillu, README, instrukcjach) | treść |
+| D2 | `@<kebab-name>` gdzie name ∈ agenci; odrzuć CamelCase i nazwy nieznane (→ `external` tylko gdy kebab-case z myślnikiem) | agent/command → agent `delegates-to` **tylko gdy agent źródłowy ma `permission.task`** (D-2); bez `permission.task` → `mentions` z `meta.direction: "unknown"`; w skillu, README, instrukcjach, `description` → `mentions` | treść |
 | D3 | `description` subagenta zawiera `for @<parent>` | subagent → parent `mentions` (`child-of`) | frontmatter |
 | D4 | ścieżka `.opencode/skills/<name>/SKILL.md` lub `.opencode/<dir>/SKILL.md` | → skill `uses-skill` | treść |
 | D5 | nagłówek `#{2,4} .*<skill-name> rule card` | → skill `uses-skill` (inlined) | treść |
@@ -229,14 +229,17 @@ grupę dostaje z `permission.task` (większość dzieci w jednej grupie).
 | D10 | `commands/*.md` frontmatter `agent:` | command → agent `delegates-to` | frontmatter |
 | D11 | `opencode.json`: `agent{}`, `command{}`, `plugin[]`, `mcp{}`, `instructions[]`, `hooks.*.script`, `default_agent` | węzły inline + krawędzie `config → x` | JSON |
 | D12 | `prompt: "{file:…}"` | ciało agenta dociągane z pliku (nie krawędź, ale wejście dla D2–D9) | frontmatter |
-| D13 | link markdown `[..](reference/x.md)` / ścieżki `reference/*.md`, `scripts/*.js` wewnątrz katalogu skilla | skill → plik pomocniczy (`reads`) | treść |
+| D13 | link markdown `[..](reference/x.md)` / ścieżki `reference/*.md`, `scripts/*.js` wewnątrz katalogu skilla; ścieżka względna w linii, która wymienia skill (ścieżka `SKILL.md`, nazwa albo plik z jego katalogu), jest rozwiązywana najpierw względem katalogu **tego skilla** (D-3) | skill/agent → plik pomocniczy (`mentions`); nierozwiązana → `meta.unresolvedPathRefs` + `referenced-path-missing` | treść |
 | D14 | `require('./x')` / `import … from './x'` w skryptach i pluginach | script → script `runs-script`/`imports` | kod |
 | D15 | literały `.opencode/…`, `artifacts/…`, `*.state`, `*-state.json`, `checkpoint.json` w backtickach lub w kodzie (`path.join`) | → `state-file` `mentions` (kierunek nieznany) | treść + kod |
 | D16 | nagłówki `Where you may write` / `must NEVER write` → ścieżki pod nimi | → `state-file`/ścieżka `writes` (allow) / meta `deniedWrites` | treść |
 | D17 | placeholdery komend: `@<ścieżka-z-kropką-lub-slashem>` = include pliku (NIE agent), `` !`…` `` = shell | command → file `reads`; command → external | treść |
 
 Lint deterministyczny: brak `description`; SKILL.md bez frontmatteru; `name` ≠ katalog; `name` łamie regex;
-`permission.task` wskazuje nieistniejącego agenta; `@x` do nieistniejącego agenta; skrypt/plik z D7/D13/D15 nie istnieje;
+`permission.task` wskazuje nieistniejącego agenta; `@x` do nieistniejącego agenta; skrypt/plik z D7/D13/D15 nie istnieje
+(`referenced-script-missing`, `declared-file-missing` pod `.opencode/`, `referenced-path-missing` poza nim — D-3);
+skill używany (`uses-skill`) przez węzły z ≥ 2 grup (`skill-shared-across-groups`, info) i grupa z configu/heurystyki
+sprzeczna z `meta.suggestedGroup`/`meta.llmGroup` (`group-mismatch`, warning) — D-6;
 skill/agent/skrypt bez żadnej krawędzi wchodzącej (sierota); 2 pliki o tej samej nazwie (`agent/` vs `agents/`, md vs JSON);
 README wymienia agentów, których nie ma; `hidden: true` przy `mode: primary`; `mode: all` bez `permission.task`.
 
@@ -302,6 +305,30 @@ proponuję opcję `--include-global` (domyślnie off) i węzły `external` dla n
 **Krawędź z dwóch źródeł.** Ta sama krawędź `delegates-to` z `permission.task` (D1) i z `@wzmianki` (D2) jest jedna, ale
 `rules: ["D1","D2"]` zachowuje oba dowody; `unused-task-permission` odpala się tylko, gdy brakuje D2.
 
+**Wzmianka bez `permission.task` (D-2, 2026-09-30).** W weles-js `test-wizard-tagger` pisze „on behalf of an orchestrator
+(`@test-wizard` or `@test-summoner`)", a `test-wizard-qualify` „metadata extracted by `@test-wizard-gauge-validator`" —
+to opisy *wołających*, nie delegacje. Agent bez `permission.task` nie deklaruje żadnej intencji delegowania, więc jego
+`@wzmianki` w ciele dają `mentions` z `meta.direction: "unknown"` (`rules: ["D2"]`); lint `delegation-without-task-permission`
+(info) wypisuje te cele. Agent **z** `permission.task` nadal dostaje `delegates-to` (allow/ask) albo `delegates-to` +
+`delegation-not-permitted` (deny) — decyzja #4 z §9 bez zmian. `orphan-agent` liczy taką wzmiankę jako osiągalność
+(OpenCode domyślnie pozwala na `task`, więc wzmianka *może* być wywołaniem).
+
+**Ścieżka względna obok skilla (D-3).** `` `.opencode/skills/x/SKILL.md` → [`reference/rationale.md`](reference/rationale.md) ``
+w agencie: `reference/rationale.md` nie istnieje względem agenta, ale istnieje w katalogu skilla wymienionego w tej samej
+linii — graf robi `mentions` do `file:.opencode/skills/x/reference/rationale.md` (i D15 `uses-skill` do skilla). To samo,
+gdy linia zawiera plik z katalogu skilla (`scripts/tag-propose.js` + `reference/tag-catalog.json`). Reszta nierozwiązanych
+ścieżek to `referenced-path-missing` z linią — na weles-js wykryło literówkę `reference/inline-tables.md` (plik nazywa się
+`inline-table.md`) i dwie ścieżki `cart-service.*.ts` w `weles-js-code-convention`, które nie istnieją w repo.
+
+**Grupy (D-6).** Każdy węzeł z `group` ma `meta.groupSource: config | folder | prefix | parent | delegation`. S3 (LLM) i S9
+(Louvain) nie nadpisują `group`; zapisują `meta.llmGroup` / `meta.suggestedGroup` (+ `…Confidence`), a lint `group-mismatch`
+pokazuje rozbieżność ze źródłem i confidence. `skill-shared-across-groups` (info) wskazuje skill, do którego prowadzą
+`uses-skill` z ≥ 2 grup — na weles-js: `building-test-coverage-map` i `gauge-spec-guard` (test-wizard + test-summoner).
+
+**Severity z configu (D-4).** `atlas.config.ts → lint: { severity: { "orphan-skill": "info", "skill-shared-across-groups": "off" } }`
+nadpisuje domyślną severity dowolnej reguły (także tych z parserów); `off` usuwa issue. Domyślnie `orphan-skill` zostaje
+`warning` z komunikatem, że OpenCode może załadować skill na żądanie, ale żaden prompt go nie wymienia.
+
 **Ścieżka wewnątrz katalogu skilla = użycie skilla.** `node .opencode/skills/building-test-coverage-map/scripts/map-lookup.js`
 albo `reference/api-payload-map.md` tworzy dodatkowo krawędź do skilla `building-test-coverage-map` (reguła D15, kind
 `uses-skill` z agenta/komendy, `mentions` z innych źródeł). Bez tego skill z samymi skryptami wyglądał na sierotę.
@@ -332,11 +359,11 @@ brakuje mu `evals/` względem wersji z 29.09 — lint zgłasza `skill-outside-sk
 | # | Temat | Decyzja |
 |---|---|---|
 | D-1 | graf weles-js | potwierdzony, faza 1 zamknięta |
-| D-2 | `@wzmianka` w treści, gdy agent **nie ma** `permission.task` | `mentions` (nie `delegates-to`); uzupełnia decyzję #4, która dotyczy agentów z `permission.task` |
-| D-3 | `meta.unresolvedPaths` | ostrzeżenie `referenced-path-missing` |
-| D-4 | `orphan-skill` | zostaje **warning**, wyraźnie oznaczony; `lint.severity` w configu do nadpisań |
+| D-2 | `@wzmianka` w treści, gdy agent **nie ma** `permission.task` | `mentions` z `meta.direction: "unknown"` (nie `delegates-to`); uzupełnia decyzję #4, która dotyczy agentów z `permission.task`. Wdrożone w S4 (2026-09-30): `delegation-without-task-permission` (info) wypisuje takie wzmianki; `orphan-agent` liczy je jako osiągalność |
+| D-3 | `meta.unresolvedPaths` | ostrzeżenie `referenced-path-missing` z linią (`meta.unresolvedPathRefs`); wyjątek: ścieżka względna rozwiązywana w katalogu skilla wymienionego w tej samej linii → `mentions` do `file:` |
+| D-4 | `orphan-skill` | zostaje **warning**, komunikat wyjaśnia ładowanie na żądanie; `lint.severity: Record<rule, error\|warning\|info\|off>` w configu nadpisuje dowolną regułę |
 | D-5 | kierunek reads/writes plików stanu (pyt. A) | opcja **(b)**: statycznie `mentions`, LLM doprecyzowuje |
-| D-6 | grupa skilli bez prefiksu (pyt. B) | config → LLM → Louvain (spike); rozbieżności jako `group-mismatch`, skill w ≥2 rodzinach jako `skill-shared-across-groups` |
+| D-6 | grupa skilli bez prefiksu (pyt. B) | config → LLM → Louvain (spike); rozbieżności jako `group-mismatch` (warning; porównuje `group` z `meta.suggestedGroup`/`meta.llmGroup`, wypisuje `meta.groupSource` i confidence), skill w ≥2 rodzinach jako `skill-shared-across-groups` (info); `meta.groupSource` na każdym węźle z grupą |
 
 Zasada przyjęta przez użytkownika: **rekomendować zawsze opcję dającą architektowi najwięcej wglądu w potencjalne problemy** (widoczne > ciche).
 

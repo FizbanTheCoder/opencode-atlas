@@ -1,6 +1,15 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { access, readFile } from "node:fs/promises";
+import type { IssueSeverity } from "./core/model.js";
+
+/** Per-rule override of the default lint severity; "off" drops the issue entirely. */
+export type LintSeverityOverride = IssueSeverity | "off";
+
+export interface AtlasLintConfig {
+  /** Rule id → severity override, e.g. `{ "orphan-skill": "info", "skill-shared-across-groups": "off" }`. */
+  severity: Record<string, LintSeverityOverride>;
+}
 
 /**
  * Defaults derived from docs/conventions.md §7. Everything here is overridable via `--config atlas.config.{ts,js,mjs,json}`.
@@ -29,6 +38,8 @@ export interface AtlasConfig {
   minGroupSize: number;
   /** Frontmatter fields documented by OpenCode; anything else is reported in meta.nonStandardFields. */
   knownFields: { agent: string[]; skill: string[]; command: string[] };
+  /** Lint tuning (decision D-4): every rule keeps its default severity unless overridden here. */
+  lint: AtlasLintConfig;
 }
 
 export const DEFAULT_CONFIG: AtlasConfig = {
@@ -63,6 +74,7 @@ export const DEFAULT_CONFIG: AtlasConfig = {
     skill: ["name", "description", "license", "compatibility", "metadata"],
     command: ["description", "agent", "model", "subtask", "template"],
   },
+  lint: { severity: {} },
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };
@@ -81,6 +93,12 @@ export function mergeConfig(base: AtlasConfig, override: AtlasConfigInput | unde
     },
     minGroupSize: override.minGroupSize ?? base.minGroupSize,
     knownFields: { ...base.knownFields, ...(override.knownFields ?? {}) } as AtlasConfig["knownFields"],
+    lint: {
+      severity: {
+        ...base.lint.severity,
+        ...Object.fromEntries(Object.entries(override.lint?.severity ?? {}).filter((e): e is [string, LintSeverityOverride] => typeof e[1] === "string")),
+      },
+    },
   };
 }
 

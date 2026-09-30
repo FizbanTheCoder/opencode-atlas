@@ -1,4 +1,4 @@
-import type { AtlasEdge, AtlasNode } from "./model.js";
+import type { AtlasEdge, AtlasNode, GroupSource } from "./model.js";
 
 const GROUPABLE = new Set(["agent", "skill", "command"]);
 
@@ -20,13 +20,22 @@ function prefixesOf(name: string): string[] {
   return [...dashPrefixes(name), name];
 }
 
+function setGroup(n: AtlasNode, group: string, source: GroupSource): void {
+  n.group = group;
+  n.meta.groupSource = source;
+}
+
 /**
- * Group assignment (docs/conventions.md §5), in priority order:
- *  1. explicit config.groups
- *  2. dash-prefix heuristic: the prefix shared by the most nodes (≥ minGroupSize); ties → longer prefix.
- *     A node whose full name *is* a prefix of others (orchestrator `test-wizard`) joins that group.
- *  3. parent hint (subagent description "… for @parent") → parent's group
- *  4. agents without a group inherit the majority group of the agents they delegate to
+ * Group assignment (docs/conventions.md §5), in priority order. Every grouped node records where its group came from
+ * in `meta.groupSource` (decision D-6) so renderers and the dashboard can show it:
+ *  1. explicit config.groups                                                     → "config"
+ *  2. sub-directory of a nested agent                                            → "folder"
+ *     dash-prefix heuristic: the prefix shared by the most nodes (≥ minGroupSize); ties → longer prefix.
+ *     A node whose full name *is* a prefix of others (orchestrator `test-wizard`) joins that group. → "prefix"
+ *  3. parent hint (subagent description "… for @parent") → parent's group        → "parent"
+ *  4. agents without a group inherit the majority group of the agents they delegate to → "delegation"
+ * Louvain (S9) and the LLM layer (S3) do not touch `group`; they write `meta.suggestedGroup` / `meta.llmGroup` and
+ * lint `group-mismatch` reports disagreements.
  */
 export function assignGroups(
   nodes: AtlasNode[],
@@ -43,10 +52,10 @@ export function assignGroups(
   }
   for (const n of groupable) {
     const g = explicit.get(n.name) ?? explicit.get(n.id);
-    if (g) n.group = g;
+    if (g) setGroup(n, g, "config");
   }
 
-  // 2. prefix heuristic
+  // 2. folder / prefix heuristic
   const names = groupable.map((n) => n.name);
   const counts = new Map<string, number>();
   for (const name of names) {
@@ -57,7 +66,7 @@ export function assignGroups(
     const candidates = prefixesOf(n.name).filter((p) => (counts.get(p) ?? 0) >= options.minGroupSize);
     if (candidates.length === 0) continue;
     candidates.sort((a, b) => (counts.get(b)! - counts.get(a)!) || b.length - a.length);
-    n.group = candidates[0]!;
+    setGroup(n, candidates[0]!, n.name.includes("/") ? "folder" : "prefix");
   }
 
   // 3. parent hints
@@ -65,7 +74,7 @@ export function assignGroups(
     if (n.group) continue;
     const parentId = options.parentHints.get(n.id);
     const parent = parentId ? byId.get(parentId) : undefined;
-    if (parent?.group) n.group = parent.group;
+    if (parent?.group) setGroup(n, parent.group, "parent");
   }
 
   // 4. majority of delegation targets
@@ -78,6 +87,6 @@ export function assignGroups(
       if (g) tally.set(g, (tally.get(g) ?? 0) + 1);
     }
     const best = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
-    if (best) n.group = best[0];
+    if (best) setGroup(n, best[0], "delegation");
   }
 }
