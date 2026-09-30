@@ -24,6 +24,37 @@ pnpm atlas lint  C:/sciezka/do/projektu                     # lista problemów, 
 Opcje: `--config atlas.config.{ts,js,mjs,json}` (globy, stopwords, grupy), `--stdout` (scan), `--json`,
 `--min-severity error|warning|info` (lint).
 
+## Render
+
+`atlas render` rysuje graf w jednym z formatów. Renderery czytają **wyłącznie** `AtlasGraph` (nigdy pliki projektu),
+więc argumentem może być katalog projektu (skan) **albo** gotowy `graph.json` (np. wzbogacony przez `atlas enrich`).
+
+```bash
+pnpm atlas render C:/sciezka/do/projektu --format d2       --out out/atlas.d2      # + out/atlas.svg gdy `d2` jest w PATH
+pnpm atlas render C:/sciezka/do/projektu --format mermaid  --out out/atlas.mmd     # bez --out: na stdout (do README/PR)
+pnpm atlas render C:/sciezka/do/projektu --format obsidian --out out/atlas-vault   # katalog = vault Obsidian
+pnpm atlas render graph.json             --format json     --out filtered.json     # ten sam schemat co `atlas scan`, po filtrach
+```
+
+Wspólne filtry (wszystkie formaty): `--groups a,b`, `--kinds agent,skill`, `--only-issues` (węzły z problemami + sąsiedzi),
+`--no-llm` (bez krawędzi `source: "llm"`). Pozostałe opcje: `--force` (obsidian: zapis do niepustego katalogu — domyślnie
+odmowa), `--fence` (mermaid: ogrodzenie ```` ```mermaid ````), `--no-svg` (d2: nie uruchamiaj binarki), `--config` (tylko dla
+katalogu).
+
+| Format | Wynik | Co pokazuje |
+|---|---|---|
+| `d2` | plik `.d2` (+ `.svg` przez binarkę [d2](https://d2lang.com), gdy jest w PATH; jej brak to tylko nota) | kontener per grupa, kształt i kolor per `kind` (`classes`), etykieta = nazwa, tooltip = `summary` (≤ 60 znaków), krawędź z etykietą `kind`, LLM przerywaną (`class: llm`), węzły z issue `error` z czerwoną obwódką |
+| `mermaid` | plik `.mmd` lub stdout | `flowchart LR`, `subgraph` per grupa, `classDef` per `kind`, `-->|kind|` statyczne, `-.->|kind|` LLM, `style … stroke:#DC2626` dla błędów |
+| `obsidian` | katalog: `<grupa\|_ungrouped>/<kind>/<nazwa>.md`, `<grupa>/_index.md`, `_atlas.md` | notatka per węzeł z płaskim frontmatterem (`id`, `kind`, `name`, `group`, `path`, `tags: [atlas, kind, group]`, `meta_*` — Dataview-friendly), sekcje **Outgoing** / **Incoming** z wikilinkami `[[grupa/kind/nazwa\|nazwa]]` i `evidence` w cytacie; Graph view Obsidiana pokazuje rodziny bez ręcznej edycji |
+| `json` | plik `.json` | graf po filtrach, schemat jak `atlas scan` |
+
+Identyfikatory D2/Mermaid są bezpieczne (`agent:test-wizard/test-wizard-composer` → `agent_test_wizard_test_wizard_composer`,
+prefiks `kind` + suffix numeryczny przy kolizji); nazwy plików vaultu nie zawierają `/` ani znaków zabronionych na Windows
+(`/` → `__`, wiodące kropki usunięte, nazwy urządzeń `CON`/`NUL` z prefiksem `_`).
+
+Nowy renderer = jeden plik w `src/render/` eksportujący `Renderer` (`src/render/types.ts`) + wpis w tablicy `renderers`
+w `src/render/index.ts`; wspólne filtry daje `filterGraph` z `src/render/json.ts`.
+
 ## Co jest wykrywane deterministycznie
 
 Pełna lista z liczbami wystąpień w realnym projekcie: [`docs/conventions.md`](docs/conventions.md) §6.
