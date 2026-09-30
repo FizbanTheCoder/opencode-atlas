@@ -22,7 +22,7 @@ integracji z agent-eval.
 | D-7 | **Kształt ekosystemu atlas × agent-eval.** Opcje: (a) atlas = biblioteka, agent-eval zastępuje nią swój skaner; (b) agent-eval eksportuje dane runtime, atlas je nakłada na graf (faza 5); (c) oba. | **(c)**: atlas jest prawdą statyczną, agent-eval prawdą runtime; kontrakt = `graph.json` + `runtime-overlay.json` (§4). Dwa repozytoria, atlas jako zależność npm/git. | S5 |
 | D-8 | **Jeden dashboard czy dwa.** Plan fazy 4 zakłada `web/` w atlasie (Next.js + React Flow). agent-eval ma już dashboard Next.js z tekstową stroną „Map". | **Jeden dashboard w agent-eval.** Atlas dostarcza `atlas serve` (graph.json + SSE z watchera) bez własnego UI; strona „Map" w agent-eval renderuje graf (React Flow/Cytoscape) i nakłada coverage z runów. Faza 4 z planu atlasu zmienia się w „API + adapter", UI powstaje w agent-eval. | faza 4, S5 |
 | D-9 | **Remote dla atlasu.** Repo nie ma `origin`. Bez tego nie da się kontynuować pracy z innej maszyny ani zależeć od atlasu z agent-eval. | Utworzyć `github.com/FizbanTheCoder/opencode-atlas`, `git push -u origin main` + branche `feat/*`. | praca z innej maszyny, S5 |
-| D-10 | **openevals** (`langchain-ai/openevals`) — agent-eval go **nie używa** (sprawdzone 2026-09-30: brak w deps, kodzie, docs; asercje `llm-judge`/`trajectory` są własne). Czy chcemy go wprowadzić jako silnik asercji `llm-judge` i `trajectory`? | Osobna decyzja poza tym planem; nie blokuje S1–S5. Jeśli tak, to zadanie w agent-eval po S5. | — |
+| D-10 | **openevals** (`langchain-ai/openevals`) — agent-eval go **nie używa** (sprawdzone 2026-09-30). Rozpoznanie: `docs/research/openevals.md`. Czy wprowadzić? | **Częściowo, jako opcjonalny plugin**: nowy typ asercji `trajectory-judge` (`createTrajectoryLLMAsJudge`) + adapter `traceToMessages` i `OpenCodeModelClient`; reszta asercji zostaje własna. Alternatywa bez LangChain: skopiować same prompty (MIT). Zadanie S7 w agent-eval po S5. | S7 |
 | D-11 | Rodzaj agenta w Herdr dla workerów (`claude` / `codex` / `opencode`). | `claude` (skill Herdr, briefy pisane pod Claude Code; działa też z innymi). | start S1–S3 |
 
 Po podjęciu decyzji: wpisać wynik do tabeli (kolumna „Decyzja"), a dla D-2..D-6 także do `docs/conventions.md` §9.
@@ -37,12 +37,13 @@ bezkonfliktowy.
 
 | ID | Strumień | Branch | Worktree (Windows) | Brief | Zależy od | Status |
 |---|---|---|---|---|---|---|
-| S1 | Renderery D2 / Mermaid / Obsidian + `atlas render` | `feat/render` | `C:/Users/lzie2/src/atlas-wt/render` | `docs/tasks/render.md` | prep (zrobione) | worktree utworzony, agent nie wystartowany |
-| S2 | `diff.ts` + `atlas diff`, watcher chokidar + `atlas watch` | `feat/watch-diff` | `C:/Users/lzie2/src/atlas-wt/watch-diff` | `docs/tasks/watch-diff.md` | prep (zrobione); `watch` używa rejestru rendererów, do testów wystarczy `json` | worktree utworzony, agent nie wystartowany |
-| S3 | Warstwa LLM: `enrich/llm.ts`, `cache.ts`, `merge.ts`, `atlas enrich` | `feat/enrich` | `C:/Users/lzie2/src/atlas-wt/enrich` | `docs/tasks/enrich.md` | prep; D-5, D-6 (można zacząć z rekomendacją) | worktree utworzony, agent nie wystartowany |
+| S1 | Renderery D2 / Mermaid / Obsidian + `atlas render` | `feat/render` | `C:/Users/lzie2/src/atlas-wt/render` | `docs/tasks/render.md` | prep (zrobione) | worktree utworzony (Herdr `wQ`, pane `wQ:p1`), `pnpm install` zrobione, agent nie wystartowany |
+| S2 | `diff.ts` + `atlas diff`, watcher chokidar + `atlas watch` | `feat/watch-diff` | `C:/Users/lzie2/src/atlas-wt/watch-diff` | `docs/tasks/watch-diff.md` | prep (zrobione); `watch` używa rejestru rendererów, do testów wystarczy `json` | worktree utworzony (Herdr `wR`, pane `wR:p1`), `pnpm install` zrobione, agent nie wystartowany |
+| S3 | Warstwa LLM: `enrich/llm.ts`, `cache.ts`, `merge.ts`, `atlas enrich` | `feat/enrich` | `C:/Users/lzie2/src/atlas-wt/enrich` | `docs/tasks/enrich.md` | prep; D-5, D-6 (można zacząć z rekomendacją) | worktree utworzony (Herdr `wS`, pane `wS:p1`), `pnpm install` zrobione, agent nie wystartowany |
 | S4 | Doszlifowanie lintu po decyzjach D-2..D-4 | `feat/lint-refinements` | `C:/Users/lzie2/src/atlas-wt/lint-refinements` | `docs/tasks/lint-refinements.md` | **D-2, D-3, D-4** | czeka na decyzje |
 | S5 | Integracja z agent-eval (skaner → atlas, overlay runtime, Map page) | `feat/atlas-integration` **w repo agent-eval** | `C:/Users/lzie2/src/agent-eval/agent-eval-wt/atlas-integration` | `docs/tasks/agent-eval-integration.md` | **D-7, D-8, D-9**; merge S1 (mermaid) | czeka na decyzje |
 | S6 | Faza 4: `atlas serve` (HTTP graph.json + SSE) i strona grafu w dashboardzie agent-eval | po S2 i S5 | — | do napisania po D-8 | S2, S5 | nie zaczęty |
+| S7 | agent-eval: `trajectory-judge` przez openevals (opcjonalny plugin) | `feat/openevals-bridge` w agent-eval | — | do napisania po D-10 (`docs/research/openevals.md` §Rekomendacja) | S5 | nie zaczęty |
 
 ### Co już jest na `main` (commit „prep")
 
