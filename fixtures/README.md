@@ -6,7 +6,7 @@ niżej). Każdy podkatalog to samodzielny „projekt" (korzeń = katalog fixture
 | Fixture | Źródło | Po co |
 |---|---|---|
 | `gauge-wizard/` | rodzina **test-wizard** + **test-summoner** (2 orkiestratory, 11 subagentów w podkatalogach, Gauge/TypeScript); projekt kliencki zanonimizowany jako `acme-tests`; stan z 2026-09-30 | główny, realistyczny przypadek: agenci w podkatalogach `agents/<rodzina>/*.md`, `permission.task` z kluczami `rodzina/nazwa`, `@krótkie-nazwy` w prozie, skille z `reference/` i `scripts/` (importy między skryptami), skill bez frontmatteru (`ai-safety`), skill poza `skills/` (`api-testing-patterns`), `instructions` w `opencode.json`, plik stanu deklarowany w prozie (`.opencode/test-wizard-state.json`, nie istnieje) |
-| `synthetic/` | napisane ręcznie | przypadki brzegowe do lintu i parserów (lista niżej): pluginy, `tools/`, agent i komenda inline w JSON, `prompt: {file:…}`, MCP, skill w złym katalogu |
+| `synthetic/` | napisane ręcznie | przypadki brzegowe do lintu i parserów (lista niżej): pluginy, `tools/`, agent i komenda inline w JSON, `prompt: {file:…}`, MCP, skill w złym katalogu, wzmianki bez / z zabraniającym `permission.task` (D-2) |
 
 Korpus TWU (`mobile-nk-cart`, `test2`) jest **poza zakresem** decyzją użytkownika (2026-09-29).
 
@@ -34,7 +34,21 @@ Prompty są w pełnej długości (decyzja użytkownika).
   nazwanych jak w OpenCode: `test-wizard/test-wizard-composer` itd. (`meta.shortName` = `test-wizard-composer`).
 - `test-wizard` → `delegates-to` × 7, `test-summoner` → × 7 (w tym `test-wizard` i dwóch subagentów wizarda); każda krawędź
   ma `rules: ["D1","D2"]` — `permission.task` i `@wzmianka` się pokrywają, więc brak `delegation-not-permitted` i
-  brak `unused-task-permission`.
+  brak `unused-task-permission`. Razem 14 `delegates-to`.
+- D-2: `test-wizard/test-wizard-tagger` („on behalf of an orchestrator (`@test-wizard` or `@test-summoner`)") i
+  `test-wizard/test-wizard-qualify` („extracted by `@test-wizard-gauge-validator`") nie mają `permission.task` → ich
+  `@wzmianki` to `mentions` z `meta.direction: "unknown"` (`rules: ["D2"]`), nie `delegates-to`;
+  `delegation-without-task-permission` (info) × 2. Wzmianki z `description` („for @test-wizard") są `mentions` bez `meta`.
+- D-3: `` `.opencode/skills/gauge-spec-guard/SKILL.md` → [`reference/rationale.md`](reference/rationale.md) `` w composerze,
+  builderze, deep-analyzerze, gauge-validatorze i summoner-composerze → `mentions` do
+  `file:.opencode/skills/<skill>/reference/rationale.md` (ścieżka rozwiązana względem skilla z tej samej linii); tagger
+  `reference/tag-catalog.json` obok `scripts/tag-propose.js` → plik skilla `building-test-coverage-map`. Nierozwiązane
+  ścieżki → `referenced-path-missing` z linią: `gauge-code-guard` `reference/inline-tables.md` (literówka w oryginale, plik
+  nazywa się `inline-table.md`) oraz ścieżki `tests/gauge-ts/…`, `artifacts/…`, `docs/…`, `.ai-guardrails/…`, których nie
+  ma w fixture (w oryginale część istnieje).
+- D-6: `skill-shared-across-groups` (info) dla `building-test-coverage-map` i `gauge-spec-guard` — `uses-skill` z grup
+  `test-wizard` i `test-summoner`. Każdy węzeł z `group` ma `meta.groupSource` (`folder` dla subagentów, `prefix` dla
+  orkiestratorów, `gauge-*`, `opsx-*`, `openspec-*`).
 - `agent-mentioned-by-short-name`: ostrzeżenie raz na parę (agent, cel) — orkiestratory piszą `@test-wizard-composer`,
   a agent nazywa się `test-wizard/test-wizard-composer`.
 - `test-wizard/test-wizard-composer` → `uses-skill` gauge-spec-guard, gauge-spec-step-sync (`rules: ["D4","D5"]`: ścieżka
@@ -59,7 +73,13 @@ Prompty są w pełnej długości (decyzja użytkownika).
 - `worker-a.md`: `tools:` (stary styl), delegacja prozą bez `@` („pass the diff to the reviewer") → tylko LLM; backticked
   `dir-vs-name` → skill `coding-conventions` (alias po katalogu).
 - `worker-b.md`: nikt do niego nie deleguje… ale `permission.task` orkiestratora `worker-*` obejmuje go → nie jest sierotą;
-  wspomina `@orchestrator` bez własnego `permission.task` → brak werdyktu, brak błędu.
+  wspomina `@orchestrator` bez własnego `permission.task` → D-2: `mentions` z `meta.direction: "unknown"`,
+  `delegation-without-task-permission` (info), żadnego błędu.
+- `scribe.md` (D-2): subagent bez `permission.task`, „on behalf of an orchestrator (`@orchestrator`) or of `@worker-a`" →
+  obie wzmianki `mentions` (`direction: unknown`), zero `delegates-to`; nikt go nie woła → `orphan-agent`.
+- `auditor.md` (kontrast do D-2): `permission.task: {"*": deny}` + „hand … to `@worker-b`" → `delegates-to` (D2) **i**
+  `delegation-not-permitted` (błąd, decyzja #4); grupa `worker` z `meta.groupSource: "delegation"` (większość celów
+  delegacji); `orphan-agent`.
 - `no-description.md`: brak description + `orphan-agent`.
 - `opencode.json`: agent inline `inline-reviewer` (tylko w JSON, `meta.inline: true`), nadpisanie `worker-a`
   (`temperature: 0.3` zmergowane z plikiem), komenda inline `inline-cmd` (`agent: worker-a` → D10, `@inline-reviewer` → D2),
@@ -70,7 +90,7 @@ Prompty są w pełnej długości (decyzja użytkownika).
   `/rollback` → `invokes-command`.
 - `commands/rollback.md`: `node .opencode/scripts/rollback.js $1` → `runs-script`.
 - `skills/dir-vs-name` vs `name: coding-conventions` → `skill-name-mismatch`; link do `reference/rationale.md`, którego nie ma
-  (poza `.opencode/`? nie — jest w `.opencode/`, ale ścieżka względna do katalogu skilla nie istnieje → pominięta, zapis w `meta.unresolvedPaths`).
+  → `meta.unresolvedPaths` + `meta.unresolvedPathRefs` (`line: 7`) → `referenced-path-missing` (warning, D-3).
 - `skills/Bad_Name` → `skill-invalid-name` + sierota.
 - `.opencode/misplaced-skill/SKILL.md` → `skill-outside-skills-dir` + sierota.
 - `skills/orphan-skill`: wspomniana wyłącznie w `command.inline-cmd.template` w JSON → ma krawędź, więc **nie** jest sierotą.
