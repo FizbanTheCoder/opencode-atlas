@@ -77,7 +77,7 @@ describe('parseCopilotEvents', () => {
   });
 });
 
-describe('CopilotRunner (stub executable)', () => {
+describe.skipIf(process.platform === 'win32')('CopilotRunner (stub executable)', () => {
   let tmp: string;
   let stub: string;
 
