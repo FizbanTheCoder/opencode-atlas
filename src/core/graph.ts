@@ -2,8 +2,19 @@ import path from "node:path";
 import { readFile, readdir, stat } from "node:fs/promises";
 import type { AtlasConfig } from "../config.js";
 import { assignGroups } from "./groups.js";
-import { lintGraph, sortIssues } from "./lint.js";
-import { externalId, nodeId, type AtlasEdge, type AtlasGraph, type AtlasNode, type EdgeKind, type LintIssue, type NodeKind, type ProjectMeta } from "./model.js";
+import { applySeverityOverrides, lintGraph, sortIssues } from "./lint.js";
+import {
+  externalId,
+  nodeId,
+  type AtlasEdge,
+  type AtlasGraph,
+  type AtlasNode,
+  type EdgeKind,
+  type LintIssue,
+  type NodeKind,
+  type ProjectMeta,
+  type UnresolvedPathRef,
+} from "./model.js";
 import { asBoolean, asString, parseMarkdown, type ParsedMarkdown } from "./parsers/frontmatter.js";
 import { evaluateTaskPermission, explicitTaskRules, isGlobPattern } from "./parsers/permission.js";
 import {
@@ -79,6 +90,10 @@ class GraphBuilder {
   readonly issues: LintIssue[] = [];
   readonly parentHints = new Map<string, string>();
   readonly externalTools = new Set<string>();
+  /** agent node id → its `permission.task` (frontmatter merged with the inline opencode.json entry); absent = none declared (D-2). */
+  readonly agentTasks = new Map<string, unknown>();
+  /** skill name → absolute path of its SKILL.md, so paths written relative to a skill (`reference/x.md`) can be resolved (D-3). */
+  readonly skillFiles = new Map<string, string>();
   readonly statePatterns: RegExp[];
 
   constructor(
@@ -114,15 +129,16 @@ class GraphBuilder {
     return this.node("external", externalId(expectedKind, name), { name, meta: { expectedKind } });
   }
 
-  edge(from: string, to: string, kind: EdgeKind, rule: string, evidence: string): void {
+  edge(from: string, to: string, kind: EdgeKind, rule: string, evidence: string, meta?: Record<string, unknown>): void {
     if (from === to) return;
     const key = `${from}|${to}|${kind}`;
     const existing = this.edges.get(key);
     if (existing) {
       if (!existing.rules!.includes(rule)) existing.rules!.push(rule);
+      if (meta) existing.meta = { ...(existing.meta ?? {}), ...meta };
       return;
     }
-    this.edges.set(key, { from, to, kind, source: "static", confidence: 1, evidence, rule, rules: [rule] });
+    this.edges.set(key, { from, to, kind, source: "static", confidence: 1, evidence, rule, rules: [rule], ...(meta ? { meta } : {}) });
   }
 
   /** A path inside `.opencode/skills/<dir>/…` also counts as a reference to that skill (its scripts and reference docs belong to it). */
@@ -205,14 +221,46 @@ class GraphBuilder {
 
   // ---------- reference application ----------
 
+  /**
+   * Skills named on each line (D4 SKILL.md path, D5/D6 name, or any path inside `.opencode/skills/<dir>/`), as the
+   * absolute path of their SKILL.md. A relative path on the same line (`reference/rationale.md`) is resolved against
+   * that skill's directory before the usual candidates (D-3 exception).
+   */
+  skillsByLine(refs: RawRef[], registry: Registry): Map<number, string[]> {
+    const out = new Map<number, string[]>();
+    const add = (line: number, skillName: string | undefined) => {
+      const abs = skillName ? this.skillFiles.get(skillName) : undefined;
+      if (!abs) return;
+      const list = out.get(line) ?? out.set(line, []).get(line)!;
+      if (!list.includes(abs)) list.push(abs);
+    };
+    for (const ref of refs) {
+      if (ref.target === "skill") add(ref.line, ref.name);
+      else if (ref.target === "path" || ref.target === "script") {
+        const m = /^\.opencode\/skills?\/([^/]+)\//.exec(ref.name.replace(/^\.\//, ""));
+        if (m) add(ref.line, registry.skillDirs.get(m[1]!));
+      }
+    }
+    return out;
+  }
+
   async applyRefs(src: TextSource, refs: RawRef[], registry: Registry): Promise<void> {
     const from = src.nodeId;
+    const skillsOnLine = this.skillsByLine(refs, registry);
     for (const ref of refs) {
       const ev = this.evidence(src.relPath, ref.line, ref.text);
       switch (ref.target) {
         case "agent": {
+          // D-2: an @mention in the body of an agent that declares no permission.task is prose about another agent
+          // (a caller as often as a callee), not a delegation — keep it as `mentions` with an unknown direction.
+          let edgeKind = ref.edge;
+          let edgeMeta: Record<string, unknown> | undefined;
+          if (ref.rule === "D2" && ref.edge === "delegates-to" && src.kind === "agent" && !this.agentTasks.has(from)) {
+            edgeKind = "mentions";
+            edgeMeta = { direction: "unknown" };
+          }
           if (registry.agents.has(ref.name)) {
-            this.edge(from, nodeId("agent", ref.name), ref.edge, ref.rule, ev);
+            this.edge(from, nodeId("agent", ref.name), edgeKind, ref.rule, ev, edgeMeta);
             if (ref.via && ref.rule === "D2") {
               this.issueOnce(`short|${from}|${ref.name}`, {
                 rule: "agent-mentioned-by-short-name",
@@ -225,7 +273,7 @@ class GraphBuilder {
             }
           } else if (ref.rule === "D2") {
             const ext = this.external("agent", ref.name);
-            this.edge(from, ext.id, ref.edge, ref.rule, ev);
+            this.edge(from, ext.id, edgeKind, ref.rule, ev, edgeMeta);
           }
           break;
         }
@@ -294,12 +342,22 @@ class GraphBuilder {
           break;
         }
         case "path": {
-          const n = await this.fileNode(ref.name, src.absPath, { declared: true });
+          let n: AtlasNode | undefined;
+          // D-3 exception: `reference/x.md` next to `.opencode/skills/<x>/SKILL.md` on the same line belongs to that skill
+          if (!/^(?:\.\/)?\.opencode\//.test(ref.name) && !path.isAbsolute(ref.name)) {
+            for (const skillAbs of skillsOnLine.get(ref.line) ?? []) {
+              const { exists } = await this.resolvePath(ref.name, skillAbs);
+              if (!exists) continue;
+              n = await this.fileNode(ref.name, skillAbs, { declared: true });
+              if (n) break;
+            }
+          }
+          n ??= await this.fileNode(ref.name, src.absPath, { declared: true });
           if (n) {
             this.edge(from, n.id, "mentions", ref.rule, ev);
             if (n.path) this.linkOwningSkill(from, n.path, registry, ev);
           } else {
-            this.recordUnresolvedPath(from, ref.name);
+            this.recordUnresolvedPath(from, ref.name, ref.line);
           }
           break;
         }
@@ -318,12 +376,16 @@ class GraphBuilder {
     n.meta.externalTools = list;
   }
 
-  recordUnresolvedPath(fromId: string, p: string): void {
+  /** Keeps both the plain list (renderers) and the line-bearing list (lint `referenced-path-missing`, D-3). */
+  recordUnresolvedPath(fromId: string, p: string, line: number): void {
     const n = this.nodes.get(fromId);
     if (!n) return;
     const list = (n.meta.unresolvedPaths as string[] | undefined) ?? [];
     if (!list.includes(p)) list.push(p);
     n.meta.unresolvedPaths = list;
+    const refs = (n.meta.unresolvedPathRefs as UnresolvedPathRef[] | undefined) ?? [];
+    if (!refs.some((r) => r.path === p)) refs.push({ path: p, line });
+    n.meta.unresolvedPathRefs = refs;
   }
 
   nonStandardFields(fm: Record<string, unknown>, known: string[]): string[] {
@@ -440,6 +502,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
     }
     const companionFiles = await listCompanionFiles(path.dirname(f.absPath), scan.root);
     skills.set(name, { name, dirName, file: f, parsed, misplaced: f.role === "skill-misplaced", companionFiles });
+    b.skillFiles.set(name, f.absPath);
   }
 
   // ---------- parse commands ----------
@@ -513,6 +576,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
 
     // D1 permission.task
     if (task !== undefined) {
+      b.agentTasks.set(id, task);
       const allowList: string[] = [];
       const denyList: string[] = [];
       for (const rule of explicitTaskRules(task)) {
@@ -746,7 +810,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
   const nodes = [...b.nodes.values()].sort((x, y) => x.id.localeCompare(y.id));
   const edges = [...b.edges.values()].sort((x, y) => x.from.localeCompare(y.from) || x.to.localeCompare(y.to) || x.kind.localeCompare(y.kind));
   assignGroups(nodes, edges, { configGroups: config.groups, minGroupSize: config.minGroupSize, parentHints: b.parentHints });
-  const issues = sortIssues([...b.issues, ...lintGraph(nodes, edges)]);
+  const issues = sortIssues(applySeverityOverrides([...b.issues, ...lintGraph(nodes, edges)], config.lint.severity));
 
   const meta: ProjectMeta = {
     externalPlugins: externalPlugins.sort(),

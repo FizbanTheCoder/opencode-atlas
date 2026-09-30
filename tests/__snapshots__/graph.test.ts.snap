@@ -156,6 +156,18 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
     },
     {
       "confidence": 1,
+      "evidence": ".opencode/agents/test-summoner/test-summoner-composer.md:20: - \`.opencode/skills/gauge-spec-guard/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
+      "from": "agent:test-summoner/test-summoner-composer",
+      "kind": "mentions",
+      "rule": "D15",
+      "rules": [
+        "D15",
+      ],
+      "source": "static",
+      "to": "file:.opencode/skills/gauge-spec-guard/reference/rationale.md",
+    },
+    {
+      "confidence": 1,
       "evidence": ".opencode/agents/test-summoner/test-summoner-composer.md:44: 3. Tags: use \`approvedTags\` when provided, else \`guidance.suggestedTags\`, else \`Example\`. The scenario \`Tags:\` line (directly after \`## <title>\`) is exactly \`Tags: \` + the chosen list joined by \`, …",
       "from": "agent:test-summoner/test-summoner-composer",
       "kind": "uses-skill",
@@ -174,6 +186,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "rule": "D4",
       "rules": [
         "D4",
+        "D15",
         "D5",
       ],
       "source": "static",
@@ -407,10 +420,35 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "confidence": 1,
       "evidence": ".opencode/agents/test-wizard/test-wizard-builder.md:39: - \`.opencode/skills/gauge-code-guard/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
       "from": "agent:test-wizard/test-wizard-builder",
+      "kind": "mentions",
+      "rule": "D15",
+      "rules": [
+        "D15",
+      ],
+      "source": "static",
+      "to": "file:.opencode/skills/gauge-code-guard/reference/rationale.md",
+    },
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-builder.md:40: - \`.opencode/skills/gauge-spec-step-sync/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
+      "from": "agent:test-wizard/test-wizard-builder",
+      "kind": "mentions",
+      "rule": "D15",
+      "rules": [
+        "D15",
+      ],
+      "source": "static",
+      "to": "file:.opencode/skills/gauge-spec-step-sync/reference/rationale.md",
+    },
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-builder.md:39: - \`.opencode/skills/gauge-code-guard/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
+      "from": "agent:test-wizard/test-wizard-builder",
       "kind": "uses-skill",
       "rule": "D4",
       "rules": [
         "D4",
+        "D15",
         "D5",
       ],
       "source": "static",
@@ -424,6 +462,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "rule": "D4",
       "rules": [
         "D4",
+        "D15",
         "D5",
       ],
       "source": "static",
@@ -457,10 +496,35 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "confidence": 1,
       "evidence": ".opencode/agents/test-wizard/test-wizard-composer.md:25: - \`.opencode/skills/gauge-spec-guard/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
       "from": "agent:test-wizard/test-wizard-composer",
+      "kind": "mentions",
+      "rule": "D15",
+      "rules": [
+        "D15",
+      ],
+      "source": "static",
+      "to": "file:.opencode/skills/gauge-spec-guard/reference/rationale.md",
+    },
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-composer.md:26: - \`.opencode/skills/gauge-spec-step-sync/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
+      "from": "agent:test-wizard/test-wizard-composer",
+      "kind": "mentions",
+      "rule": "D15",
+      "rules": [
+        "D15",
+      ],
+      "source": "static",
+      "to": "file:.opencode/skills/gauge-spec-step-sync/reference/rationale.md",
+    },
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-composer.md:25: - \`.opencode/skills/gauge-spec-guard/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
+      "from": "agent:test-wizard/test-wizard-composer",
       "kind": "uses-skill",
       "rule": "D4",
       "rules": [
         "D4",
+        "D15",
         "D5",
       ],
       "source": "static",
@@ -474,6 +538,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "rule": "D4",
       "rules": [
         "D4",
+        "D15",
         "D5",
       ],
       "source": "static",
@@ -502,6 +567,18 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       ],
       "source": "static",
       "to": "agent:test-wizard",
+    },
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-deep-analyzer.md:21: - \`.opencode/skills/gauge-spec-step-sync/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
+      "from": "agent:test-wizard/test-wizard-deep-analyzer",
+      "kind": "mentions",
+      "rule": "D15",
+      "rules": [
+        "D15",
+      ],
+      "source": "static",
+      "to": "file:.opencode/skills/gauge-spec-step-sync/reference/rationale.md",
     },
     {
       "confidence": 1,
@@ -535,6 +612,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "rule": "D4",
       "rules": [
         "D4",
+        "D15",
       ],
       "source": "static",
       "to": "skill:gauge-spec-step-sync",
@@ -567,10 +645,23 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "confidence": 1,
       "evidence": ".opencode/agents/test-wizard/test-wizard-gauge-validator.md:27: - \`.opencode/skills/gauge-spec-guard/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
       "from": "agent:test-wizard/test-wizard-gauge-validator",
+      "kind": "mentions",
+      "rule": "D15",
+      "rules": [
+        "D15",
+      ],
+      "source": "static",
+      "to": "file:.opencode/skills/gauge-spec-guard/reference/rationale.md",
+    },
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/test-wizard/test-wizard-gauge-validator.md:27: - \`.opencode/skills/gauge-spec-guard/SKILL.md\` → [\`reference/rationale.md\`](reference/rationale.md)",
+      "from": "agent:test-wizard/test-wizard-gauge-validator",
       "kind": "uses-skill",
       "rule": "D4",
       "rules": [
         "D4",
+        "D15",
         "D5",
       ],
       "source": "static",
@@ -604,7 +695,10 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "confidence": 1,
       "evidence": ".opencode/agents/test-wizard/test-wizard-qualify.md:14: Input: a JSON object with metadata extracted by \`@test-wizard-gauge-validator\` from a syntax-validated test case:",
       "from": "agent:test-wizard/test-wizard-qualify",
-      "kind": "delegates-to",
+      "kind": "mentions",
+      "meta": {
+        "direction": "unknown",
+      },
       "rule": "D2",
       "rules": [
         "D2",
@@ -651,9 +745,12 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
     },
     {
       "confidence": 1,
-      "evidence": ".opencode/agents/test-wizard/test-wizard-tagger.md:11: You are **Test Wizard Tagger** — a subagent responsible only for producing Gauge tag proposals on behalf of an orchestrator (\`@test-wizard\` or \`@test-summoner\`).",
+      "evidence": ".opencode/agents/test-wizard/test-wizard-tagger.md:1: Internal tagger subagent shared by @test-wizard and @test-summoner. Do not invoke directly. Runs the deterministic tag-proposal script against a Gauge scenario, returns its JSON verbatim, and adds …",
       "from": "agent:test-wizard/test-wizard-tagger",
-      "kind": "delegates-to",
+      "kind": "mentions",
+      "meta": {
+        "direction": "unknown",
+      },
       "rule": "D2",
       "rules": [
         "D2",
@@ -666,18 +763,9 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "evidence": ".opencode/agents/test-wizard/test-wizard-tagger.md:1: Internal tagger subagent shared by @test-wizard and @test-summoner. Do not invoke directly. Runs the deterministic tag-proposal script against a Gauge scenario, returns its JSON verbatim, and adds …",
       "from": "agent:test-wizard/test-wizard-tagger",
       "kind": "mentions",
-      "rule": "D2",
-      "rules": [
-        "D2",
-      ],
-      "source": "static",
-      "to": "agent:test-summoner",
-    },
-    {
-      "confidence": 1,
-      "evidence": ".opencode/agents/test-wizard/test-wizard-tagger.md:11: You are **Test Wizard Tagger** — a subagent responsible only for producing Gauge tag proposals on behalf of an orchestrator (\`@test-wizard\` or \`@test-summoner\`).",
-      "from": "agent:test-wizard/test-wizard-tagger",
-      "kind": "delegates-to",
+      "meta": {
+        "direction": "unknown",
+      },
       "rule": "D2",
       "rules": [
         "D2",
@@ -687,15 +775,15 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
     },
     {
       "confidence": 1,
-      "evidence": ".opencode/agents/test-wizard/test-wizard-tagger.md:1: Internal tagger subagent shared by @test-wizard and @test-summoner. Do not invoke directly. Runs the deterministic tag-proposal script against a Gauge scenario, returns its JSON verbatim, and adds …",
+      "evidence": ".opencode/agents/test-wizard/test-wizard-tagger.md:21: Script: \`.opencode/skills/building-test-coverage-map/scripts/tag-propose.js\` (CLI \`propose | check | catalog-add\`). The catalog file \`reference/tag-catalog.json\` is read ONLY by the script — you ne…",
       "from": "agent:test-wizard/test-wizard-tagger",
       "kind": "mentions",
-      "rule": "D2",
+      "rule": "D15",
       "rules": [
-        "D2",
+        "D15",
       ],
       "source": "static",
-      "to": "agent:test-wizard",
+      "to": "file:.opencode/skills/building-test-coverage-map/reference/tag-catalog.json",
     },
     {
       "confidence": 1,
@@ -1087,24 +1175,104 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "severity": "warning",
     },
     {
-      "message": "skill "api-testing-patterns" is not referenced by any agent, command, skill or instruction file",
+      "message": "skill "api-testing-patterns" is not referenced by any agent, command, skill or instruction file — OpenCode can still load it on demand through the skill tool, but no prompt or command names it; check whether it is actually used",
       "nodeId": "skill:api-testing-patterns",
       "path": ".opencode/api-testing-patterns/SKILL.md",
       "rule": "orphan-skill",
       "severity": "warning",
     },
     {
-      "message": "skill "ai-safety" is not referenced by any agent, command, skill or instruction file",
+      "message": "skill "ai-safety" is not referenced by any agent, command, skill or instruction file — OpenCode can still load it on demand through the skill tool, but no prompt or command names it; check whether it is actually used",
       "nodeId": "skill:ai-safety",
       "path": ".opencode/skills/ai-safety/SKILL.md",
       "rule": "orphan-skill",
       "severity": "warning",
     },
     {
-      "message": "skill "openspec-apply-change" is not referenced by any agent, command, skill or instruction file",
+      "message": "skill "openspec-apply-change" is not referenced by any agent, command, skill or instruction file — OpenCode can still load it on demand through the skill tool, but no prompt or command names it; check whether it is actually used",
       "nodeId": "skill:openspec-apply-change",
       "path": ".opencode/skills/openspec-apply-change/SKILL.md",
       "rule": "orphan-skill",
+      "severity": "warning",
+    },
+    {
+      "line": 50,
+      "message": "agent "test-wizard/test-wizard-builder" references "tests/gauge-ts/gauge/common/assertion.helpers.ts" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "agent:test-wizard/test-wizard-builder",
+      "path": ".opencode/agents/test-wizard/test-wizard-builder.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 32,
+      "message": "skill "ai-safety" references "docs/ai-autonomy-policy.md" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:ai-safety",
+      "path": ".opencode/skills/ai-safety/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 33,
+      "message": "skill "ai-safety" references ".ai-guardrails/rules.json" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:ai-safety",
+      "path": ".opencode/skills/ai-safety/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 34,
+      "message": "skill "ai-safety" references ".ai-guardrails/guardrail-evaluator.js" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:ai-safety",
+      "path": ".opencode/skills/ai-safety/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 35,
+      "message": "skill "ai-safety" references ".ai-guardrails/opencode-plugin.js" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:ai-safety",
+      "path": ".opencode/skills/ai-safety/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 26,
+      "message": "skill "building-test-coverage-map" references "artifacts/map/test-coverage-map.json" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:building-test-coverage-map",
+      "path": ".opencode/skills/building-test-coverage-map/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 16,
+      "message": "skill "gauge-code-guard" references "reference/inline-tables.md" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:gauge-code-guard",
+      "path": ".opencode/skills/gauge-code-guard/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 72,
+      "message": "skill "gauge-code-guard" references "tests/gauge-ts/gauge/common/common.helpers.ts" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:gauge-code-guard",
+      "path": ".opencode/skills/gauge-code-guard/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 73,
+      "message": "skill "gauge-code-guard" references "tests/gauge-ts/gauge/common/common.steps.ts" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:gauge-code-guard",
+      "path": ".opencode/skills/gauge-code-guard/SKILL.md",
+      "rule": "referenced-path-missing",
+      "severity": "warning",
+    },
+    {
+      "line": 74,
+      "message": "skill "gauge-code-guard" references "tests/gauge-ts/gauge/common/assertion.helpers.ts" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:gauge-code-guard",
+      "path": ".opencode/skills/gauge-code-guard/SKILL.md",
+      "rule": "referenced-path-missing",
       "severity": "warning",
     },
     {
@@ -1114,6 +1282,34 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "path": ".opencode/skills/ai-safety/SKILL.md",
       "rule": "referenced-script-missing",
       "severity": "warning",
+    },
+    {
+      "message": "agent "test-wizard/test-wizard-qualify" mentions @test-wizard/test-wizard-gauge-validator but declares no permission.task — shown as "mentions" (direction unknown), not as delegation; add permission.task if the agent is meant to call it (OpenCode default applies)",
+      "nodeId": "agent:test-wizard/test-wizard-qualify",
+      "path": ".opencode/agents/test-wizard/test-wizard-qualify.md",
+      "rule": "delegation-without-task-permission",
+      "severity": "info",
+    },
+    {
+      "message": "agent "test-wizard/test-wizard-tagger" mentions @test-summoner, @test-wizard but declares no permission.task — shown as "mentions" (direction unknown), not as delegation; add permission.task if the agent is meant to call them (OpenCode default applies)",
+      "nodeId": "agent:test-wizard/test-wizard-tagger",
+      "path": ".opencode/agents/test-wizard/test-wizard-tagger.md",
+      "rule": "delegation-without-task-permission",
+      "severity": "info",
+    },
+    {
+      "message": "skill "building-test-coverage-map" is used by 2 groups: test-summoner (agent:test-summoner/test-summoner-composer, agent:test-summoner/test-summoner-matcher, agent:test-summoner/test-summoner-pathfinder); test-wizard (agent:test-wizard, agent:test-wizard/test-wizard-deep-analyzer, agent:test-wizard/test-wizard-qualify, agent:test-wizard/test-wizard-tagger) — a coupling point between families; candidate for a shared module or a "shared" family",
+      "nodeId": "skill:building-test-coverage-map",
+      "path": ".opencode/skills/building-test-coverage-map/SKILL.md",
+      "rule": "skill-shared-across-groups",
+      "severity": "info",
+    },
+    {
+      "message": "skill "gauge-spec-guard" is used by 2 groups: test-summoner (agent:test-summoner/test-summoner-composer); test-wizard (agent:test-wizard/test-wizard-composer, agent:test-wizard/test-wizard-gauge-validator) — a coupling point between families; candidate for a shared module or a "shared" family",
+      "nodeId": "skill:gauge-spec-guard",
+      "path": ".opencode/skills/gauge-spec-guard/SKILL.md",
+      "rule": "skill-shared-across-groups",
+      "severity": "info",
     },
   ],
   "meta": {
@@ -1138,6 +1334,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-summoner",
       "kind": "agent",
       "meta": {
+        "groupSource": "prefix",
         "hidden": false,
         "inline": false,
         "mode": "all",
@@ -1180,6 +1377,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-summoner/test-summoner-analyzer",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1212,6 +1410,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
           "build/",
           "env/",
         ],
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1224,9 +1423,6 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         },
         "shortName": "test-summoner-composer",
         "temperature": 0.1,
-        "unresolvedPaths": [
-          "reference/rationale.md",
-        ],
       },
       "name": "test-summoner/test-summoner-composer",
       "path": ".opencode/agents/test-summoner/test-summoner-composer.md",
@@ -1237,6 +1433,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-summoner/test-summoner-matcher",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1257,6 +1454,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-summoner/test-summoner-pathfinder",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1280,6 +1478,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         "externalTools": [
           "npm run build:gauge → rimraf --glob build/gauge-js/gauge-ts/gauge && tsc -p tsconfig.tests.json",
         ],
+        "groupSource": "prefix",
         "hidden": false,
         "inline": false,
         "mode": "all",
@@ -1337,6 +1536,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         "externalTools": [
           "npm run build:gauge → rimraf --glob build/gauge-js/gauge-ts/gauge && tsc -p tsconfig.tests.json",
         ],
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1350,8 +1550,13 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         },
         "shortName": "test-wizard-builder",
         "temperature": 0.1,
+        "unresolvedPathRefs": [
+          {
+            "line": 50,
+            "path": "tests/gauge-ts/gauge/common/assertion.helpers.ts",
+          },
+        ],
         "unresolvedPaths": [
-          "reference/rationale.md",
           "tests/gauge-ts/gauge/common/assertion.helpers.ts",
         ],
       },
@@ -1364,6 +1569,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-wizard/test-wizard-composer",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1377,9 +1583,6 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         },
         "shortName": "test-wizard-composer",
         "temperature": 0.1,
-        "unresolvedPaths": [
-          "reference/rationale.md",
-        ],
       },
       "name": "test-wizard/test-wizard-composer",
       "path": ".opencode/agents/test-wizard/test-wizard-composer.md",
@@ -1390,6 +1593,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-wizard/test-wizard-deep-analyzer",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1403,9 +1607,6 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         },
         "shortName": "test-wizard-deep-analyzer",
         "temperature": 0.2,
-        "unresolvedPaths": [
-          "reference/rationale.md",
-        ],
       },
       "name": "test-wizard/test-wizard-deep-analyzer",
       "path": ".opencode/agents/test-wizard/test-wizard-deep-analyzer.md",
@@ -1416,6 +1617,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-wizard/test-wizard-gauge-validator",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1426,9 +1628,6 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         },
         "shortName": "test-wizard-gauge-validator",
         "temperature": 0.2,
-        "unresolvedPaths": [
-          "reference/rationale.md",
-        ],
       },
       "name": "test-wizard/test-wizard-gauge-validator",
       "path": ".opencode/agents/test-wizard/test-wizard-gauge-validator.md",
@@ -1439,6 +1638,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-wizard/test-wizard-qualify",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1466,6 +1666,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
           "npm run test → npm run test:gauge",
           "npm run build:gauge → rimraf --glob build/gauge-js/gauge-ts/gauge && tsc -p tsconfig.tests.json",
         ],
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1487,6 +1688,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "agent:test-wizard/test-wizard-tagger",
       "kind": "agent",
       "meta": {
+        "groupSource": "folder",
         "hidden": true,
         "inline": false,
         "mode": "subagent",
@@ -1497,9 +1699,6 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         },
         "shortName": "test-wizard-tagger",
         "temperature": 0.1,
-        "unresolvedPaths": [
-          "reference/tag-catalog.json",
-        ],
       },
       "name": "test-wizard/test-wizard-tagger",
       "path": ".opencode/agents/test-wizard/test-wizard-tagger.md",
@@ -1510,6 +1709,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "command:opsx-apply",
       "kind": "command",
       "meta": {
+        "groupSource": "prefix",
         "inline": false,
         "nonStandardFields": [],
         "usesArguments": false,
@@ -1523,6 +1723,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "command:opsx-archive",
       "kind": "command",
       "meta": {
+        "groupSource": "prefix",
         "inline": false,
         "nonStandardFields": [],
         "usesArguments": false,
@@ -1536,6 +1737,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
       "id": "command:opsx-explore",
       "kind": "command",
       "meta": {
+        "groupSource": "prefix",
         "inline": false,
         "nonStandardFields": [],
         "usesArguments": false,
@@ -1718,6 +1920,24 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         "hasFrontmatter": false,
         "nameMatchesDir": true,
         "nonStandardFields": [],
+        "unresolvedPathRefs": [
+          {
+            "line": 32,
+            "path": "docs/ai-autonomy-policy.md",
+          },
+          {
+            "line": 33,
+            "path": ".ai-guardrails/rules.json",
+          },
+          {
+            "line": 34,
+            "path": ".ai-guardrails/guardrail-evaluator.js",
+          },
+          {
+            "line": 35,
+            "path": ".ai-guardrails/opencode-plugin.js",
+          },
+        ],
         "unresolvedPaths": [
           "docs/ai-autonomy-policy.md",
           ".ai-guardrails/rules.json",
@@ -1775,6 +1995,12 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         "hasFrontmatter": true,
         "nameMatchesDir": true,
         "nonStandardFields": [],
+        "unresolvedPathRefs": [
+          {
+            "line": 26,
+            "path": "artifacts/map/test-coverage-map.json",
+          },
+        ],
         "unresolvedPaths": [
           "artifacts/map/test-coverage-map.json",
         ],
@@ -1808,9 +2034,28 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
         "externalTools": [
           "npm run build:gauge → rimraf --glob build/gauge-js/gauge-ts/gauge && tsc -p tsconfig.tests.json",
         ],
+        "groupSource": "prefix",
         "hasFrontmatter": true,
         "nameMatchesDir": true,
         "nonStandardFields": [],
+        "unresolvedPathRefs": [
+          {
+            "line": 16,
+            "path": "reference/inline-tables.md",
+          },
+          {
+            "line": 72,
+            "path": "tests/gauge-ts/gauge/common/common.helpers.ts",
+          },
+          {
+            "line": 73,
+            "path": "tests/gauge-ts/gauge/common/common.steps.ts",
+          },
+          {
+            "line": 74,
+            "path": "tests/gauge-ts/gauge/common/assertion.helpers.ts",
+          },
+        ],
         "unresolvedPaths": [
           "reference/inline-tables.md",
           "tests/gauge-ts/gauge/common/common.helpers.ts",
@@ -1832,6 +2077,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
           ".opencode/skills/gauge-spec-guard/reference/rationale.md",
         ],
         "dirName": "gauge-spec-guard",
+        "groupSource": "prefix",
         "hasFrontmatter": true,
         "nameMatchesDir": true,
         "nonStandardFields": [],
@@ -1850,6 +2096,7 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
           ".opencode/skills/gauge-spec-step-sync/reference/rationale.md",
         ],
         "dirName": "gauge-spec-step-sync",
+        "groupSource": "prefix",
         "hasFrontmatter": true,
         "nameMatchesDir": true,
         "nonStandardFields": [],
@@ -1914,6 +2161,18 @@ exports[`gauge-wizard fixture (real project, anonymized) > matches the snapshot 
 exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
 {
   "edges": [
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/auditor.md:8: You are **Auditor**. For every finding, hand the affected file to \`@worker-b\` for a second opinion.",
+      "from": "agent:auditor",
+      "kind": "delegates-to",
+      "rule": "D2",
+      "rules": [
+        "D2",
+      ],
+      "source": "static",
+      "to": "agent:worker-b",
+    },
     {
       "confidence": 1,
       "evidence": ".opencode/agents/orchestrator.md: permission.task."inline-reviewer": ask",
@@ -2013,6 +2272,36 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
     },
     {
       "confidence": 1,
+      "evidence": ".opencode/agents/scribe.md:1: Note-taking subagent shared by @orchestrator and @worker-a. Do not invoke directly. Has no permission.task, so its @mentions are prose about callers, not delegations (decision D-2).",
+      "from": "agent:scribe",
+      "kind": "mentions",
+      "meta": {
+        "direction": "unknown",
+      },
+      "rule": "D2",
+      "rules": [
+        "D2",
+      ],
+      "source": "static",
+      "to": "agent:orchestrator",
+    },
+    {
+      "confidence": 1,
+      "evidence": ".opencode/agents/scribe.md:1: Note-taking subagent shared by @orchestrator and @worker-a. Do not invoke directly. Has no permission.task, so its @mentions are prose about callers, not delegations (decision D-2).",
+      "from": "agent:scribe",
+      "kind": "mentions",
+      "meta": {
+        "direction": "unknown",
+      },
+      "rule": "D2",
+      "rules": [
+        "D2",
+      ],
+      "source": "static",
+      "to": "agent:worker-a",
+    },
+    {
+      "confidence": 1,
       "evidence": ".opencode/agents/worker-a.md:15: Run \`bash .opencode/scripts/format.sh\` before returning. Never touch \`.opencode/state/plan.json\`.",
       "from": "agent:worker-a",
       "kind": "runs-script",
@@ -2051,7 +2340,10 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "confidence": 1,
       "evidence": ".opencode/agents/worker-b.md:5: You research topics with \`webfetch\` and summarize them. You may consult the \`@orchestrator\` for scope questions.",
       "from": "agent:worker-b",
-      "kind": "delegates-to",
+      "kind": "mentions",
+      "meta": {
+        "direction": "unknown",
+      },
       "rule": "D2",
       "rules": [
         "D2",
@@ -2259,6 +2551,14 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "severity": "error",
     },
     {
+      "line": 8,
+      "message": "agent "auditor" delegates to @worker-b but its permission.task denies it",
+      "nodeId": "agent:auditor",
+      "path": ".opencode/agents/auditor.md",
+      "rule": "delegation-not-permitted",
+      "severity": "error",
+    },
+    {
       "line": 1,
       "message": "skill name "Bad_Name" violates ^[a-z0-9]+(-[a-z0-9]+)*$",
       "nodeId": "skill:Bad_Name",
@@ -2292,9 +2592,23 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "severity": "warning",
     },
     {
+      "message": "agent "auditor" (subagent) is never delegated to (no permission.task entry and no @mention in another agent or command)",
+      "nodeId": "agent:auditor",
+      "path": ".opencode/agents/auditor.md",
+      "rule": "orphan-agent",
+      "severity": "warning",
+    },
+    {
       "message": "agent "no-description" (subagent) is never delegated to (no permission.task entry and no @mention in another agent or command)",
       "nodeId": "agent:no-description",
       "path": ".opencode/agents/no-description.md",
+      "rule": "orphan-agent",
+      "severity": "warning",
+    },
+    {
+      "message": "agent "scribe" (subagent) is never delegated to (no permission.task entry and no @mention in another agent or command)",
+      "nodeId": "agent:scribe",
+      "path": ".opencode/agents/scribe.md",
       "rule": "orphan-agent",
       "severity": "warning",
     },
@@ -2306,24 +2620,32 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "severity": "warning",
     },
     {
-      "message": "skill "misplaced-skill" is not referenced by any agent, command, skill or instruction file",
+      "message": "skill "misplaced-skill" is not referenced by any agent, command, skill or instruction file — OpenCode can still load it on demand through the skill tool, but no prompt or command names it; check whether it is actually used",
       "nodeId": "skill:misplaced-skill",
       "path": ".opencode/misplaced-skill/SKILL.md",
       "rule": "orphan-skill",
       "severity": "warning",
     },
     {
-      "message": "skill "Bad_Name" is not referenced by any agent, command, skill or instruction file",
+      "message": "skill "Bad_Name" is not referenced by any agent, command, skill or instruction file — OpenCode can still load it on demand through the skill tool, but no prompt or command names it; check whether it is actually used",
       "nodeId": "skill:Bad_Name",
       "path": ".opencode/skills/Bad_Name/SKILL.md",
       "rule": "orphan-skill",
       "severity": "warning",
     },
     {
-      "message": "skill "orphan-skill" is not referenced by any agent, command, skill or instruction file",
+      "message": "skill "orphan-skill" is not referenced by any agent, command, skill or instruction file — OpenCode can still load it on demand through the skill tool, but no prompt or command names it; check whether it is actually used",
       "nodeId": "skill:orphan-skill",
       "path": ".opencode/skills/orphan-skill/SKILL.md",
       "rule": "orphan-skill",
+      "severity": "warning",
+    },
+    {
+      "line": 7,
+      "message": "skill "coding-conventions" references "reference/rationale.md" but no such file exists (looked in the project root, next to the referencing file, under .opencode/ and inside any skill named on the same line)",
+      "nodeId": "skill:coding-conventions",
+      "path": ".opencode/skills/dir-vs-name/SKILL.md",
+      "rule": "referenced-path-missing",
       "severity": "warning",
     },
     {
@@ -2333,6 +2655,20 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "path": ".opencode/skills/dir-vs-name/SKILL.md",
       "rule": "skill-name-mismatch",
       "severity": "warning",
+    },
+    {
+      "message": "agent "scribe" mentions @orchestrator, @worker-a but declares no permission.task — shown as "mentions" (direction unknown), not as delegation; add permission.task if the agent is meant to call them (OpenCode default applies)",
+      "nodeId": "agent:scribe",
+      "path": ".opencode/agents/scribe.md",
+      "rule": "delegation-without-task-permission",
+      "severity": "info",
+    },
+    {
+      "message": "agent "worker-b" mentions @orchestrator but declares no permission.task — shown as "mentions" (direction unknown), not as delegation; add permission.task if the agent is meant to call it (OpenCode default applies)",
+      "nodeId": "agent:worker-b",
+      "path": ".opencode/agents/worker-b.md",
+      "rule": "delegation-without-task-permission",
+      "severity": "info",
     },
     {
       "message": "agent "orchestrator" allows delegation to "inline-reviewer" in permission.task but its prompt never mentions @inline-reviewer",
@@ -2364,10 +2700,31 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
   },
   "nodes": [
     {
+      "group": "worker",
+      "id": "agent:auditor",
+      "kind": "agent",
+      "meta": {
+        "groupSource": "delegation",
+        "inline": false,
+        "mode": "subagent",
+        "nonStandardFields": [],
+        "permission": {
+          "task": {
+            "*": "deny",
+          },
+        },
+        "taskAllowList": [],
+      },
+      "name": "auditor",
+      "path": ".opencode/agents/auditor.md",
+      "summary": "Audit subagent with an explicit permission.task deny-all. Its @mention of worker-b stays a delegation and is reported as delegation-not-permitted (decision 4 of conventions section 9, unchanged by D-2).",
+    },
+    {
       "group": "inline",
       "id": "agent:inline-reviewer",
       "kind": "agent",
       "meta": {
+        "groupSource": "prefix",
         "inline": true,
         "mode": "subagent",
         "model": "anthropic/claude-sonnet-5",
@@ -2400,6 +2757,7 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "id": "agent:orchestrator",
       "kind": "agent",
       "meta": {
+        "groupSource": "delegation",
         "inline": false,
         "mode": "primary",
         "model": "anthropic/claude-opus-5",
@@ -2425,10 +2783,28 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "path": ".opencode/agents/orchestrator.md",
     },
     {
+      "id": "agent:scribe",
+      "kind": "agent",
+      "meta": {
+        "hidden": true,
+        "inline": false,
+        "mode": "subagent",
+        "nonStandardFields": [],
+        "permission": {
+          "bash": "deny",
+          "edit": "allow",
+        },
+      },
+      "name": "scribe",
+      "path": ".opencode/agents/scribe.md",
+      "summary": "Note-taking subagent shared by @orchestrator and @worker-a. Do not invoke directly. Has no permission.task, so its @mentions are prose about callers, not delegations (decision D-2).",
+    },
+    {
       "group": "worker",
       "id": "agent:worker-a",
       "kind": "agent",
       "meta": {
+        "groupSource": "prefix",
         "hidden": true,
         "inline": true,
         "mode": "subagent",
@@ -2449,6 +2825,7 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "id": "agent:worker-b",
       "kind": "agent",
       "meta": {
+        "groupSource": "prefix",
         "inline": false,
         "mode": "subagent",
         "nonStandardFields": [],
@@ -2481,6 +2858,7 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
       "kind": "command",
       "meta": {
         "agent": "worker-a",
+        "groupSource": "prefix",
         "inline": true,
         "nonStandardFields": [],
         "usesArguments": true,
@@ -2630,6 +3008,12 @@ exports[`synthetic fixture (edge cases) > matches the snapshot 1`] = `
         "hasFrontmatter": true,
         "nameMatchesDir": false,
         "nonStandardFields": [],
+        "unresolvedPathRefs": [
+          {
+            "line": 7,
+            "path": "reference/rationale.md",
+          },
+        ],
         "unresolvedPaths": [
           "reference/rationale.md",
         ],
