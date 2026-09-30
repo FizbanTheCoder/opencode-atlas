@@ -4,8 +4,9 @@ Skanuje konfigurację [OpenCode](https://opencode.ai) we wskazanym projekcie (`o
 graf zależności między agentami, skillami, komendami, skryptami, pluginami i plikami stanu, a następnie go lintuje.
 Graf JSON jest jedynym źródłem prawdy dla renderów (D2/Mermaid/Obsidian/dashboard — kolejne fazy).
 
-Stan: **faza 1** — skaner, parsery, graf statyczny, lint, CLI `scan` i `lint`. Bez LLM. Wszystkie krawędzie mają
-`source: "static"`, `confidence: 1` i `evidence` = `plik:linia: treść`.
+Stan: **faza 1** — skaner, parsery, graf statyczny, lint, CLI `scan` i `lint`. Wszystkie krawędzie statyczne mają
+`source: "static"`, `confidence: 1` i `evidence` = `plik:linia: treść`. **Faza 3** (`atlas enrich`, sekcja „Enrich (LLM)")
+dokłada krawędzie `source: "llm"` z cytatem.
 
 ## Wymagania
 
@@ -62,6 +63,48 @@ w prozie jest rozwiązywana przez alias i zgłaszana jako ostrzeżenie `agent-me
 `npm-script-unknown`, `script-import-missing`, `declared-file-missing`, `orphan-agent`, `orphan-skill`, `orphan-script`,
 `hidden-primary-agent`, `plugin-not-declared`.
 
+## Enrich (LLM)
+
+`atlas enrich` czyta prozę promptów agentów/skilli/komend przez model Anthropic i dokłada do grafu relacje, których
+statyczne reguły D1–D17 nie widzą: delegacje opisane słowami („pass the diff to the reviewer"), skille użyte po nazwie
+bez backticków, odczyt/zapis plików stanu z czasownikiem (D-5 opcja b). Każda taka krawędź ma `source: "llm"`,
+`confidence ≤ 0.95` i obowiązkowy `evidence` = dosłowny cytat z pliku. Do tego: `summary` (gdy brak w frontmatterze;
+inaczej `meta.llmSummary`), `group` (tylko gdy węzeł nie ma grupy — D-6; inaczej `meta.llmGroupSuggestion`),
+`meta.checkpoints` (gdzie agent czeka na decyzję człowieka) i `meta.risks`.
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-…                 # albo ANTHROPIC_AUTH_TOKEN / profil `ant auth login`
+pnpm atlas enrich C:/sciezka/do/projektu --dry-run                 # „N files need an API call, M from cache" — bez klucza
+pnpm atlas enrich C:/sciezka/do/projektu --out out/enriched.json   # wywołania API, merge, zapis grafu
+pnpm atlas enrich C:/sciezka/do/projektu --dry-run                 # 0 files — wszystko w cache
+```
+
+Opcje: `--out <plik>` (domyślnie `graph.json`), `--force` (ignoruj cache przy odczycie, ale zapisuj), `--dry-run`,
+`--cache-dir <katalog>`, `--model <id>` (domyślnie `$ATLAS_MODEL` albo `claude-sonnet-5-5`), `--concurrency <n>` (4),
+`--kinds agent,skill,command`, `--quiet`, `--config`.
+
+Zasady:
+
+- **Cache** — klucz `sha256(treść pliku + wersja promptu + model)`, plik `<cache-dir>/<klucz>.json`
+  z `{ input: {nodeId, path}, result, model, promptVersion, createdAt }`. Domyślny katalog to `./.opencode-atlas/cache/`
+  w bieżącym katalogu narzędzia (skanowane repo jest tylko do odczytu). Drugie uruchomienie bez zmian = 0 wywołań,
+  zmiana jednego pliku = jedno wywołanie. Zmiana promptu (`PROMPT_VERSION` w `src/enrich/prompt.ts`) unieważnia cache.
+- **Merge** (`mergeEnrichment` w `src/enrich/merge.ts`) — statyczna krawędź wygrywa: istniejąca `from|to|kind` dostaje
+  tylko `rules: [..., "LLM"]`. Cel rozwiązywany jak w grafie statycznym (pełna nazwa agenta, alias krótkiej nazwy,
+  nazwa lub katalog skilla, `/komenda`, ścieżka pliku). Finding bez cytatu **albo z cytatem, którego nie ma w pliku**
+  → odrzucony (`meta.llmRejected`). Cel nieistniejący → ostrzeżenie `llm-unresolved-reference` z cytatem, bez węzła
+  `external`. Statyczne `mentions` pliku stanu zostaje, LLM dokłada `reads`/`writes`. Błąd analizy jednego pliku →
+  ostrzeżenie `llm-analysis-failed`, reszta biegu trwa; brak poświadczeń przerywa bieg czytelnym komunikatem.
+- **Model** — structured outputs (`output_config.format: json_schema`) wymuszają JSON zgodny z `EnrichResult`;
+  `effort: low`; lista istniejących agentów/skilli/komend/plików stanu idzie w bloku systemowym z `cache_control`
+  (prompt caching między plikami jednego biegu). Podsumowanie po biegu: `llm edges: +K, rejected: R, unresolved: U,
+  api calls: C` i zużyte tokeny.
+- **Renderery** rysują krawędzie `source: "llm"` linią przerywaną; `--no-llm` je pomija.
+- **Testy** nigdy nie wołają sieci: `Enricher` jest mockowany (`tests/enrich-*.test.ts`), klient SDK — fałszywy.
+
+Programowo: `enrichGraph(graph, { enricher, model, cache, kinds, force, concurrency })` z `src/enrich/index.ts`;
+własny `Enricher` (inny dostawca, offline) to obiekt `{ promptVersion, analyze(input) }`.
+
 ## Jak dodać nowy wzorzec referencji
 
 1. Dodaj regex i gałąź w `src/core/parsers/references.ts` (`extractReferences`), zwracając `RawRef` z `rule`, `target`, `edge`, `line`, `text`.
@@ -80,7 +123,8 @@ src/
   core/graph.ts          budowa grafu: węzły, krawędzie, rozwiązywanie ścieżek, issues parserów
   core/groups.ts         heurystyka rodzin (config → folder/prefiks → parent → dzieci)
   core/lint.ts           lint strukturalny (sieroty, duplikaty, nieużyte uprawnienia)
-  cli/index.ts           commander: scan, lint
+  enrich/                LLM: prompt.ts (PROMPT_VERSION), llm.ts (Enricher, AnthropicEnricher), cache.ts, merge.ts, index.ts (enrichGraph)
+  cli/index.ts           commander; komendy ładowane z cli/commands/*.ts (scan, lint, enrich)
 fixtures/                próbki .opencode/ do testów (patrz fixtures/README.md)
 docs/conventions.md      wynik fazy 0: konwencje, statystyki, wzorce, decyzje
 ```

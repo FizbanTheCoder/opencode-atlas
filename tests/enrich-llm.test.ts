@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AnthropicEnricher, DEFAULT_MODEL, normalizeEnrichResult, type EnrichInput } from "../src/enrich/llm.js";
+import { AnthropicEnricher, DEFAULT_MODEL, NO_CREDENTIALS_MESSAGE, normalizeEnrichResult, type EnrichInput } from "../src/enrich/llm.js";
 import { PROMPT_VERSION, RESULT_SCHEMA, buildUserMessage, formatKnownEntities } from "../src/enrich/prompt.js";
 
 const input: EnrichInput = {
@@ -100,14 +100,12 @@ describe("AnthropicEnricher", () => {
     await expect(new AnthropicEnricher({ client: fakeClient(notFound).client }).analyze(input)).rejects.toThrow(/model not found \(404\)/);
   });
 
-  it("without credentials: construction succeeds, the first analyze() fails with a clear message, no client is created", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
-    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "");
-    vi.stubEnv("ANTHROPIC_PROFILE", "");
+  it("without credentials: construction succeeds; the SDK's auth-resolution error becomes a clear message on the first analyze()", async () => {
     vi.stubEnv("ATLAS_MODEL", "");
-    const e = new AnthropicEnricher();
-    expect(e.model).toBe(DEFAULT_MODEL);
-    await expect(e.analyze(input)).rejects.toThrow(/ANTHROPIC_API_KEY is not set.*--dry-run/);
+    expect(new AnthropicEnricher().model).toBe(DEFAULT_MODEL);
+    // what the SDK throws (before any network I/O) when neither env vars nor an `ant auth login` profile exist
+    const sdkError = new Error("Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set.");
+    await expect(new AnthropicEnricher({ client: fakeClient(sdkError).client }).analyze(input)).rejects.toThrow(NO_CREDENTIALS_MESSAGE);
   });
 
   it("ATLAS_MODEL overrides the default, --model overrides ATLAS_MODEL", () => {

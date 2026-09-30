@@ -107,14 +107,14 @@ export class AnthropicEnricher implements Enricher {
     if (options.client) this.client = options.client;
   }
 
+  /**
+   * Lazy: `--dry-run` never gets here. Credentials are resolved by the SDK (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
+   * `ant auth login` profile); when none exists the first request fails and describeApiError() names the fix.
+   */
   private getClient(): Anthropic {
     if (this.client) return this.client;
-    const apiKey = this.opts.apiKey ?? process.env.ANTHROPIC_API_KEY;
-    if (!apiKey && !process.env.ANTHROPIC_AUTH_TOKEN && !process.env.ANTHROPIC_PROFILE) {
-      throw new Error("ANTHROPIC_API_KEY is not set — export it (or ANTHROPIC_AUTH_TOKEN) before running `atlas enrich`; `--dry-run` works without a key");
-    }
     try {
-      this.client = new Anthropic({ ...(apiKey ? { apiKey } : {}), maxRetries: this.opts.maxRetries ?? 3 });
+      this.client = new Anthropic({ ...(this.opts.apiKey ? { apiKey: this.opts.apiKey } : {}), maxRetries: this.opts.maxRetries ?? 3 });
     } catch (err) {
       throw new Error(`cannot create Anthropic client: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -168,7 +168,10 @@ export class AnthropicEnricher implements Enricher {
 }
 
 /** Most specific first; the message names the fix (key, model, concurrency) instead of the raw SDK text alone. */
+export const NO_CREDENTIALS_MESSAGE = "ANTHROPIC_API_KEY is not set — export it (or ANTHROPIC_AUTH_TOKEN, or run `ant auth login`) before `atlas enrich`; `--dry-run` works without a key";
+
 function describeApiError(err: unknown, input: EnrichInput): Error {
+  if (err instanceof Error && !(err instanceof Anthropic.APIError) && /Could not resolve authentication method/i.test(err.message)) return new Error(NO_CREDENTIALS_MESSAGE);
   if (err instanceof Anthropic.AuthenticationError) return new Error("Anthropic API rejected the credentials (401) — check ANTHROPIC_API_KEY");
   if (err instanceof Anthropic.PermissionDeniedError) return new Error(`Anthropic API: permission denied (403) — ${err.message}`);
   if (err instanceof Anthropic.NotFoundError) return new Error(`Anthropic API: model not found (404) — check --model / ATLAS_MODEL: ${err.message}`);
