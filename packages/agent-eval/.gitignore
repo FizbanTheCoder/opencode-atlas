@@ -12,3 +12,6 @@ src/dashboard/tsconfig.tsbuildinfo
 /.comet/*
 !/.comet/config.yaml
 # <<< Comet managed project state <<<
+*.db-shm
+*.db-wal
+*.db.old
