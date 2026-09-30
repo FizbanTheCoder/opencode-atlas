@@ -21,6 +21,8 @@ export interface EnrichCommandOptions {
 export interface EnrichCommandDeps {
   /** Called only when an API call is actually needed — never for `--dry-run`. */
   createEnricher: (model: string) => Enricher;
+  /** Prompt version used for the cache plan (must equal the created Enricher's). Default: the built-in PROMPT_VERSION. */
+  promptVersion?: string;
   log: (line: string) => void;
   /** Graph source (default: scan the directory). */
   buildGraph?: (root: string, configPath?: string) => Promise<AtlasGraph>;
@@ -54,14 +56,14 @@ const defaultDeps = (): EnrichCommandDeps => ({
 export async function runEnrich(dir: string, opts: EnrichCommandOptions, partialDeps: Partial<EnrichCommandDeps> = {}): Promise<EnrichCommandResult> {
   const deps = { ...defaultDeps(), ...partialDeps };
   const root = path.resolve(dir);
-  const model = opts.model ?? process.env.ATLAS_MODEL ?? DEFAULT_MODEL;
+  const model = opts.model ?? (process.env.ATLAS_MODEL || DEFAULT_MODEL);
   const kinds = parseKinds(opts.kinds);
   const concurrency = Math.max(1, Number(opts.concurrency ?? 4) || 4);
   const cache = new EnrichCache(opts.cacheDir ? path.resolve(opts.cacheDir) : defaultCacheDir(deps.cwd));
   const graph = deps.buildGraph ? await deps.buildGraph(root, opts.config) : await buildGraph(root, await loadConfig(root, opts.config));
 
   // Planning needs only the prompt version, not a client: a throw-away Enricher stub keeps the key requirement out of --dry-run.
-  const probe: Enricher = { promptVersion: PROMPT_VERSION, analyze: () => Promise.reject(new Error("probe")) };
+  const probe: Enricher = { promptVersion: deps.promptVersion ?? PROMPT_VERSION, analyze: () => Promise.reject(new Error("probe")) };
   const plan = await planEnrichment(graph, { enricher: probe, model, cache, kinds, ...(opts.force ? { force: true } : {}) });
   const needed = plan.misses.length;
   const cached = plan.hits.length;
@@ -69,6 +71,7 @@ export async function runEnrich(dir: string, opts: EnrichCommandOptions, partial
   if (opts.dryRun) return { needed, cached, apiCalls: 0 };
 
   const enricher = deps.createEnricher(model);
+  if (enricher.promptVersion !== probe.promptVersion) throw new Error(`enricher prompt version ${enricher.promptVersion} differs from the planned ${probe.promptVersion}`);
   const started = Date.now();
   const { graph: enriched, stats } = await enrichGraph(graph, {
     enricher,

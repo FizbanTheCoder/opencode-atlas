@@ -103,7 +103,7 @@ export class AnthropicEnricher implements Enricher {
 
   constructor(options: AnthropicEnricherOptions = {}) {
     this.opts = options;
-    this.model = options.model ?? process.env.ATLAS_MODEL ?? DEFAULT_MODEL;
+    this.model = options.model ?? (process.env.ATLAS_MODEL || DEFAULT_MODEL);
     if (options.client) this.client = options.client;
   }
 
