@@ -1,8 +1,11 @@
 # S5 — Integracja agent-eval × opencode-atlas
 
-Repo **agent-eval** (`C:/Users/lzie2/src/agent-eval/agent-eval`, GitHub `FizbanTheCoder/agent-eval`), branch
-`feat/atlas-integration`, worktree `C:/Users/lzie2/src/agent-eval/agent-eval-wt/atlas-integration`. **Start po decyzjach
-D-7, D-8, D-9** (`docs/PLAN-parallel.md` §0 w repo atlasu) i po merge S1 (mermaid). Kontrakt overlay: §2.6.
+**Decyzje D-7/D-8/D-9 podjęte 2026-09-30:** praca toczy się w **nowym prywatnym monorepo**
+`FizbanTheCoder/opencode-atlas` (`packages/atlas`, `packages/agent-eval` wciągnięty przez `git subtree` z historią,
+`packages/dashboard`). **Stare repo `C:/Users/lzie2/src/agent-eval/agent-eval` zostaje nietknięte.** Ten brief startuje
+po S8 (migracja, robi integrator) i po merge S1. Branch `feat/atlas-integration` w monorepo; ścieżki niżej czytaj jako
+`packages/agent-eval/…` i `packages/atlas/…`; zależność to `"opencode-atlas": "workspace:*"`, nie `github:`.
+Kontrakt overlay: `docs/PLAN-parallel.md` §2.6.
 
 ## Kontekst (rozpoznanie 2026-09-30)
 - agent-eval ma własny naiwny skaner `.opencode/` (`src/discovery/scanner.ts` → `ProjectMap {agents, skills, commands,

@@ -327,7 +327,20 @@ brakuje mu `evals/` względem wersji z 29.09 — lint zgłasza `skill-outside-sk
 | 9 | Grupowanie skilli bez prefiksu | globalne mają być niewidoczne (odpowiedź dotyczy pkt 7; grupowanie — patrz pytanie niżej) | — |
 | 10 | Fixtures | jawnie, pełna długość | bez dalszej anonimizacji; `gauge-wizard/` zostaje z już wykonanymi zamianami nazw klienta |
 
-### Pozostałe do doprecyzowania
+### Decyzje 2026-09-30 (pełna tabela: `docs/PLAN-parallel.md` §0)
+
+| # | Temat | Decyzja |
+|---|---|---|
+| D-1 | graf weles-js | potwierdzony, faza 1 zamknięta |
+| D-2 | `@wzmianka` w treści, gdy agent **nie ma** `permission.task` | `mentions` (nie `delegates-to`); uzupełnia decyzję #4, która dotyczy agentów z `permission.task` |
+| D-3 | `meta.unresolvedPaths` | ostrzeżenie `referenced-path-missing` |
+| D-4 | `orphan-skill` | zostaje **warning**, wyraźnie oznaczony; `lint.severity` w configu do nadpisań |
+| D-5 | kierunek reads/writes plików stanu (pyt. A) | opcja **(b)**: statycznie `mentions`, LLM doprecyzowuje |
+| D-6 | grupa skilli bez prefiksu (pyt. B) | config → LLM → Louvain (spike); rozbieżności jako `group-mismatch`, skill w ≥2 rodzinach jako `skill-shared-across-groups` |
+
+Zasada przyjęta przez użytkownika: **rekomendować zawsze opcję dającą architektowi najwięcej wglądu w potencjalne problemy** (widoczne > ciche).
+
+### Pozostałe do doprecyzowania (historyczne — rozstrzygnięte wyżej jako D-5 i D-6)
 
 **A. Kierunek dostępu do plików stanu (dawne pyt. 5).** Przykład: `checkpoint-protocol.md` mówi „auto-approved types are
 *stored in* `.opencode/test-wizard-state.json`" i „*append* the correction type to `autoApprove` in that file". Kod bez
