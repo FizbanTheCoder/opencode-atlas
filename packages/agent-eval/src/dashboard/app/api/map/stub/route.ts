@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { existingAllowedProject } from '../../../../lib/allowed-project';
+import { existingWritableProject } from '../../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,8 +19,9 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
-  const project = body.projectPath ? existingAllowedProject(body.projectPath) : null;
-  if (!project) return NextResponse.json({ error: 'Not an allowlisted project directory' }, { status: 400 });
+  const writable = body.projectPath ? existingWritableProject(body.projectPath) : { error: 'Missing projectPath', status: 400 as const };
+  if ('error' in writable) return NextResponse.json({ error: writable.error }, { status: writable.status });
+  const project = writable.path;
   const kind = body.kind ?? '';
   const name = (body.name ?? '').trim();
   if (!['agent', 'skill', 'command'].includes(kind)) return NextResponse.json({ error: `Cannot generate a stub for kind "${kind}"` }, { status: 400 });
