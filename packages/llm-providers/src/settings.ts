@@ -222,6 +222,8 @@ export function validateCredential(raw: unknown, where: string): CredentialSourc
     case "inline": {
       const value = optStr(raw.value, `${where}.credential.value`);
       if (value === undefined) throw new SettingsValidationError(`${where}.credential: kind "inline" needs "value"`);
+      // API keys are printable ASCII; anything else is a masked value (`sk-…abcd`) or mojibake pasted back from a listing.
+      if (!/^[!-~]*$/.test(value)) throw new SettingsValidationError(`${where}.credential: inline value contains non-ASCII characters — it looks masked or corrupted, paste the real key`);
       return { kind: "inline", value };
     }
     default:

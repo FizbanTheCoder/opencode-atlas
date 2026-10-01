@@ -55,10 +55,18 @@ const BIN_NAMES: Record<Harness, string[]> = {
   copilot: ["copilot"],
 };
 
-/** Cross-platform `which`: PATH entries + PATHEXT on Windows, plus the usual user-local install dirs. */
+/**
+ * Cross-platform `which`: PATH entries plus the usual user-local install dirs. On Windows only `.exe`/`.cmd`/`.bat`
+ * count (an extensionless npm shim is a sh script — `spawn` fails with ENOENT), and the real `opencode.exe` under
+ * `%APPDATA%
+pm
+ode_modulesopencode-aiin` is preferred over the `.cmd` shim (which needs a shell).
+ */
 export function findExecutable(bin: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir(), platform = process.platform): string | undefined {
-  const exts = platform === "win32" ? ["", ".exe", ".cmd", ".bat", ".ps1"] : [""];
-  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
+  const exts = platform === "win32" ? [".exe", ".cmd", ".bat"] : [""];
+  const dirs: string[] = [];
+  if (platform === "win32" && env.APPDATA && bin === "opencode") dirs.push(path.join(env.APPDATA, "npm", "node_modules", "opencode-ai", "bin"));
+  dirs.push(...(env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean));
   dirs.push(path.join(home, ".local", "bin"));
   if (platform === "win32" && env.APPDATA) dirs.push(path.join(env.APPDATA, "npm"));
   for (const dir of dirs) {

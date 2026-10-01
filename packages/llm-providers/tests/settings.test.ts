@@ -37,6 +37,8 @@ usage: { logFile: ./usage.jsonl }
     expect(() => parseSettings("providers: [", "f.yaml")).toThrow(SettingsValidationError);
     expect(() => parseSettings("providers: [", "f.yaml")).toThrow(/^f\.yaml: invalid YAML/);
     expect(() => validateSettings({ providers: [{ id: "x", type: "anthropic", credential: { kind: "harness", harness: "vim" } }] })).toThrow(/harness must be one of/);
+    expect(() => validateSettings({ providers: [{ id: "x", type: "anthropic", credential: { kind: "inline", value: "sk-…abcd" } }] })).toThrow(/looks masked or corrupted/);
+    expect(() => validateSettings({ providers: [{ id: "x", type: "anthropic", credential: { kind: "inline", value: "sk-ok-0123456789" } }] })).not.toThrow();
   });
 
   it("empty / null documents are valid empty layers", () => {

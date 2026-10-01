@@ -115,13 +115,19 @@ describe("credentials", () => {
     expect(resolveCredential({ kind: "harness", harness: "copilot" }, undefined, { env: {}, which: () => undefined })).toMatchObject({ available: false, detail: expect.stringMatching(/copilot binary/) });
   });
 
-  it("findExecutable scans PATH (with PATHEXT-style suffixes on Windows)", () => {
+  it("findExecutable scans PATH (Windows: .exe/.cmd only, opencode-ai's real exe first; never an extensionless shim)", () => {
     const bin = path.join(tmp, "bin");
     mkdirSync(bin);
     writeFileSync(path.join(bin, "opencode.cmd"), "");
+    writeFileSync(path.join(bin, "opencode"), "#!/bin/sh"); // npm shim — not spawnable on Windows
     writeFileSync(path.join(bin, "claude"), "");
     expect(findExecutable("opencode", { PATH: bin }, tmp, "win32")).toBe(path.join(bin, "opencode.cmd"));
-    expect(findExecutable("opencode", { PATH: bin }, tmp, "linux")).toBeUndefined();
+    const appdata = path.join(tmp, "appdata");
+    mkdirSync(path.join(appdata, "npm", "node_modules", "opencode-ai", "bin"), { recursive: true });
+    writeFileSync(path.join(appdata, "npm", "node_modules", "opencode-ai", "bin", "opencode.exe"), "");
+    expect(findExecutable("opencode", { PATH: bin, APPDATA: appdata }, tmp, "win32")).toBe(path.join(appdata, "npm", "node_modules", "opencode-ai", "bin", "opencode.exe"));
+    expect(findExecutable("claude", { PATH: bin }, tmp, "win32")).toBeUndefined();
+    expect(findExecutable("opencode", { PATH: bin }, tmp, "linux")).toBe(path.join(bin, "opencode")); // POSIX: the extensionless file is the binary
     expect(findExecutable("claude", { PATH: bin }, tmp, "linux")).toBe(path.join(bin, "claude"));
     expect(findExecutable("nothing", { PATH: bin }, tmp, "linux")).toBeUndefined();
   });
