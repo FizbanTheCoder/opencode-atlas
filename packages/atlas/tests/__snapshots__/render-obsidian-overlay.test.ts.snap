@@ -1,0 +1,685 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`obsidian renderer with runtime overlay > matches the overlay snapshot 1`] = `
+{
+  "_atlas.md": "---
+kind: atlas-root
+project: "<fixtures>/small"
+generated: "2026-01-01T00:00:00.000Z"
+tags: [atlas, index]
+nodes: 12
+edges: 11
+issues: 11
+eval_covered_nodes: 2
+eval_total_nodes: 5
+runtime_runs: 42
+---
+
+# Atlas — <fixtures>/small
+
+Generated 2026-01-01T00:00:00.000Z by opencode-atlas. 12 nodes, 11 edges, 11 issues.
+
+## Eval coverage
+
+**2 / 5 (40%)** of agent, command, skill covered — 42 runs on main (agent-eval, 2026-02-01).
+
+### ❌ Failing (1)
+
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — \`evals/test-wizard-composer.eval.yaml\`
+
+### Uncovered (3)
+
+- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — ran ×17, **no spec**
+- [[test-summoner/agent/test-summoner|test-summoner]]
+- [[test-summoner/command/summon|summon]]
+
+### ⚠️ Undeclared runtime calls (1)
+
+- [[test-wizard/agent/test-wizard|test-wizard]] → [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] (\`uses-skill\`, 12 runs)
+
+### ⚠️ Declared but never invoked (1)
+
+- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] → [[test-wizard/script/opencode__skills__gauge-spec-guard__scripts__check-spec.js|.opencode/skills/gauge-spec-guard/scripts/check-spec.js]] (\`runs-script\`)
+
+### ⚠️ Names from runs matching no node (1)
+
+- agent \`spec-validator\` (×3)
+
+## Groups
+
+- [[test-summoner/_index|test-summoner]] — 3 nodes, 1 error(s)
+- [[test-wizard/_index|test-wizard]] — 5 nodes, 1 error(s)
+- [[_ungrouped/_index|(ungrouped)]] — 4 nodes
+
+## Kinds
+
+- #agent — 3
+- #command — 1
+- #skill — 1
+- #script — 1
+- #plugin — 1
+- #mcp-server — 1
+- #state-file — 1
+- #file — 1
+- #instruction-file — 1
+- #external — 1
+
+## Issues (11)
+
+- **error** \`skill-unresolved-reference\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
+- **error** \`eval-failing\` [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — agent "test-wizard/test-wizard-composer" fails its eval (evals/test-wizard-composer.eval.yaml: status fail, pass rate 80%, run run-0042 on 2026-01-31) — the agent does not do what its spec expects; fix the prompt or the spec before shipping (.opencode/agents/test-wizard/test-wizard-composer.md)
+- **warning** \`declared-file-missing\` [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]] — state-file .opencode/test-wizard-state.json is referenced from prompts but does not exist on disk
+- **warning** \`runtime-undeclared-call\` [[test-wizard/agent/test-wizard|test-wizard]] — hidden coupling: agent "test-wizard" calls skill "gauge-spec-guard" in 12 of 42 runs on main, last 2026-01-29, but neither its prompt nor permission.task declares it — the map lied until now; declare the uses-skill or stop the call (.opencode/agents/test-wizard.md)
+- **warning** \`declared-never-invoked\` [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — skill "gauge-spec-guard" declares runs-script script ".opencode/skills/gauge-spec-guard/scripts/check-spec.js" but in 42 runs on main (gauge-spec-guard ran 17×) the call never happened — dead declaration, or the prompt never leads there; check the flow or remove the declaration (.opencode/skills/gauge-spec-guard/SKILL.md)
+- **warning** \`no-eval-coverage\` [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — skill "gauge-spec-guard" has no eval spec although it ran 17× in 42 runs on main — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/skills/gauge-spec-guard/SKILL.md)
+- **warning** \`no-eval-coverage\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/agents/test-summoner.md)
+- **warning** \`no-eval-coverage\` [[test-summoner/command/summon|summon]] — command "summon" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/commands/summon.md)
+- **warning** \`runtime-unmatched-name\` — agent-eval saw agent "spec-validator" (3×) in runs but no atlas node matches — a renamed or removed agent, a typo in a spec, or an alias the atlas cannot resolve; its runtime data is missing from the map
+- **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares delegates-to agent "test-wizard" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
+- **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares uses-skill external "code-review" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
+
+## External tools
+
+\`gauge\`, \`git\`
+",
+  "_ungrouped/_index.md": "---
+kind: atlas-group
+group: "_ungrouped"
+tags: [atlas, index]
+nodes: 4
+issues: 0
+---
+
+# (ungrouped)
+
+[[_atlas|← atlas]]
+
+## plugin
+
+- [[_ungrouped/plugin/notify|notify]]
+
+## mcp-server
+
+- [[_ungrouped/mcp-server/context7|context7]]
+
+## instruction-file
+
+- [[_ungrouped/instruction-file/AGENTS.md|AGENTS.md]]
+
+## external
+
+- [[_ungrouped/external/code-review|code-review]]
+
+## Eval coverage
+
+**0 / 0 (n/a)** of agent, command, skill covered — 42 runs on main (agent-eval, 2026-02-01).
+",
+  "_ungrouped/external/code-review.md": "---
+id: "external:skill:code-review"
+kind: external
+name: code-review
+tags: [atlas, external]
+issues: 0
+outgoing: 0
+incoming: 1
+meta_expectedKind: skill
+---
+
+# code-review
+
+- kind: \`external\`
+- group: _none_
+- id: \`external:skill:code-review\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-summoner/agent/test-summoner|test-summoner]] → \`uses-skill\`
+  > .opencode/agents/test-summoner.md:22: Run the code-review skill on the result.
+",
+  "_ungrouped/instruction-file/AGENTS.md.md": "---
+id: "instruction-file:AGENTS.md"
+kind: instruction-file
+name: AGENTS.md
+path: AGENTS.md
+tags: [atlas, instruction-file]
+issues: 0
+outgoing: 1
+incoming: 0
+---
+
+# AGENTS.md
+
+- kind: \`instruction-file\`
+- group: _none_
+- path: \`AGENTS.md\`
+- id: \`instruction-file:AGENTS.md\`
+
+## Outgoing
+
+- \`mentions\` → [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]]
+  > AGENTS.md:7: Always follow the gauge-spec-guard skill.
+
+## Incoming
+
+_none_
+",
+  "_ungrouped/mcp-server/context7.md": "---
+id: "mcp-server:context7"
+kind: mcp-server
+name: context7
+tags: [atlas, mcp-server]
+issues: 0
+outgoing: 0
+incoming: 0
+meta_type: remote
+meta_enabled: true
+---
+
+# context7
+
+- kind: \`mcp-server\`
+- group: _none_
+- id: \`mcp-server:context7\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+_none_
+",
+  "_ungrouped/plugin/notify.md": "---
+id: "plugin:.opencode/plugins/notify.js"
+kind: plugin
+name: notify
+path: ".opencode/plugins/notify.js"
+tags: [atlas, plugin]
+issues: 0
+outgoing: 0
+incoming: 0
+meta_hooks: [session.idle]
+---
+
+# notify
+
+- kind: \`plugin\`
+- group: _none_
+- path: \`.opencode/plugins/notify.js\`
+- id: \`plugin:.opencode/plugins/notify.js\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+_none_
+",
+  "test-summoner/_index.md": "---
+kind: atlas-group
+group: test-summoner
+tags: [atlas, index, test-summoner]
+nodes: 3
+issues: 5
+---
+
+# test-summoner
+
+[[_atlas|← atlas]]
+
+## agent
+
+- [[test-summoner/agent/test-summoner|test-summoner]] — Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard.
+
+## command
+
+- [[test-summoner/command/summon|summon]] — Slash command that starts the summoner.
+
+## file
+
+- [[test-summoner/file/opencode__skills__gauge-spec-guard__reference__tag-catalog.json|.opencode/skills/gauge-spec-guard/reference/tag-catalog.json]]
+
+## Eval coverage
+
+**0 / 2 (0%)** of agent, command, skill covered — 42 runs on main (agent-eval, 2026-02-01).
+
+### Uncovered (2)
+
+- [[test-summoner/agent/test-summoner|test-summoner]]
+- [[test-summoner/command/summon|summon]]
+
+## Issues
+
+- **error** \`skill-unresolved-reference\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
+- **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares delegates-to agent "test-wizard" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
+- **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares uses-skill external "code-review" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
+- **warning** \`no-eval-coverage\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/agents/test-summoner.md)
+- **warning** \`no-eval-coverage\` [[test-summoner/command/summon|summon]] — command "summon" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/commands/summon.md)
+",
+  "test-summoner/agent/test-summoner.md": "---
+id: "agent:test-summoner"
+kind: agent
+name: test-summoner
+group: test-summoner
+path: ".opencode/agents/test-summoner.md"
+summary: "Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard."
+tags: [atlas, agent, test-summoner]
+issues: 4
+severity: error
+outgoing: 2
+incoming: 1
+eval_covered: false
+eval_status: none
+runtime_invocations: 0
+meta_mode: all
+meta_hidden: false
+---
+
+# test-summoner
+
+Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard.
+
+- kind: \`agent\`
+- group: [[test-summoner/_index|test-summoner]]
+- path: \`.opencode/agents/test-summoner.md\`
+- id: \`agent:test-summoner\`
+
+## Issues
+
+- **error** \`skill-unresolved-reference\` — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
+- **info** \`declared-never-invoked\` — agent "test-summoner" declares delegates-to agent "test-wizard" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
+- **info** \`declared-never-invoked\` — agent "test-summoner" declares uses-skill external "code-review" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
+- **warning** \`no-eval-coverage\` — agent "test-summoner" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/agents/test-summoner.md)
+
+## Evals
+
+⚠️ **No eval spec** — nothing verifies this agent.
+- runtime invocations: 0
+
+## Outgoing
+
+- \`delegates-to\` → [[test-wizard/agent/test-wizard|test-wizard]]
+  > .opencode/agents/test-summoner.md: permission.task."test-wizard": allow
+- \`uses-skill\` → [[_ungrouped/external/code-review|code-review]]
+  > .opencode/agents/test-summoner.md:22: Run the code-review skill on the result.
+
+## Incoming
+
+- [[test-summoner/command/summon|summon]] → \`invokes-command\`
+  > .opencode/commands/summon.md:1: agent: test-summoner
+",
+  "test-summoner/command/summon.md": "---
+id: "command:summon"
+kind: command
+name: summon
+group: test-summoner
+path: ".opencode/commands/summon.md"
+summary: "Slash command that starts the summoner."
+tags: [atlas, command, test-summoner]
+issues: 1
+severity: warning
+outgoing: 1
+incoming: 0
+eval_covered: false
+eval_status: none
+runtime_invocations: 0
+---
+
+# summon
+
+Slash command that starts the summoner.
+
+- kind: \`command\`
+- group: [[test-summoner/_index|test-summoner]]
+- path: \`.opencode/commands/summon.md\`
+- id: \`command:summon\`
+
+## Issues
+
+- **warning** \`no-eval-coverage\` — command "summon" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/commands/summon.md)
+
+## Evals
+
+⚠️ **No eval spec** — nothing verifies this command.
+- runtime invocations: 0
+
+## Outgoing
+
+- \`invokes-command\` → [[test-summoner/agent/test-summoner|test-summoner]]
+  > .opencode/commands/summon.md:1: agent: test-summoner
+
+## Incoming
+
+_none_
+",
+  "test-summoner/file/opencode__skills__gauge-spec-guard__reference__tag-catalog.json.md": "---
+id: "file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json"
+kind: file
+name: ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json"
+group: test-summoner
+path: ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json"
+tags: [atlas, file, test-summoner]
+issues: 0
+outgoing: 0
+incoming: 1
+meta_exists: true
+---
+
+# .opencode/skills/gauge-spec-guard/reference/tag-catalog.json
+
+- kind: \`file\`
+- group: [[test-summoner/_index|test-summoner]]
+- path: \`.opencode/skills/gauge-spec-guard/reference/tag-catalog.json\`
+- id: \`file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] → \`reads\`
+  > .opencode/agents/test-wizard/test-wizard-composer.md:20: Read \`reference/tag-catalog.json\` for allowed tags.
+",
+  "test-wizard/_index.md": "---
+kind: atlas-group
+group: test-wizard
+tags: [atlas, index, test-wizard]
+nodes: 5
+issues: 5
+---
+
+# test-wizard
+
+[[_atlas|← atlas]]
+
+## agent
+
+- [[test-wizard/agent/test-wizard|test-wizard]] — Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff.
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — Composes Gauge specs from the step plan.
+
+## skill
+
+- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — Rules for well-formed Gauge specs.
+
+## script
+
+- [[test-wizard/script/opencode__skills__gauge-spec-guard__scripts__check-spec.js|.opencode/skills/gauge-spec-guard/scripts/check-spec.js]]
+
+## state-file
+
+- [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]]
+
+## Eval coverage
+
+**2 / 3 (67%)** of agent, command, skill covered — 42 runs on main (agent-eval, 2026-02-01).
+
+### ❌ Failing (1)
+
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — \`evals/test-wizard-composer.eval.yaml\`
+
+### Uncovered (1)
+
+- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — ran ×17, **no spec**
+
+## Issues
+
+- **warning** \`declared-file-missing\` [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]] — state-file .opencode/test-wizard-state.json is referenced from prompts but does not exist on disk
+- **warning** \`runtime-undeclared-call\` [[test-wizard/agent/test-wizard|test-wizard]] — hidden coupling: agent "test-wizard" calls skill "gauge-spec-guard" in 12 of 42 runs on main, last 2026-01-29, but neither its prompt nor permission.task declares it — the map lied until now; declare the uses-skill or stop the call (.opencode/agents/test-wizard.md)
+- **warning** \`declared-never-invoked\` [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — skill "gauge-spec-guard" declares runs-script script ".opencode/skills/gauge-spec-guard/scripts/check-spec.js" but in 42 runs on main (gauge-spec-guard ran 17×) the call never happened — dead declaration, or the prompt never leads there; check the flow or remove the declaration (.opencode/skills/gauge-spec-guard/SKILL.md)
+- **error** \`eval-failing\` [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — agent "test-wizard/test-wizard-composer" fails its eval (evals/test-wizard-composer.eval.yaml: status fail, pass rate 80%, run run-0042 on 2026-01-31) — the agent does not do what its spec expects; fix the prompt or the spec before shipping (.opencode/agents/test-wizard/test-wizard-composer.md)
+- **warning** \`no-eval-coverage\` [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — skill "gauge-spec-guard" has no eval spec although it ran 17× in 42 runs on main — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/skills/gauge-spec-guard/SKILL.md)
+",
+  "test-wizard/agent/test-wizard.md": "---
+id: "agent:test-wizard"
+kind: agent
+name: test-wizard
+group: test-wizard
+path: ".opencode/agents/test-wizard.md"
+summary: "Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff."
+tags: [atlas, agent, test-wizard]
+issues: 1
+severity: warning
+outgoing: 4
+incoming: 1
+eval_covered: true
+eval_status: pass
+runtime_invocations: 42
+meta_mode: all
+meta_hidden: false
+meta_temperature: 0.1
+meta_runtime_invocations: 42
+meta_runtime_lastSeen: "2026-01-31T18:20:00.000Z"
+meta_runtime_runIds: [run-0041, run-0042]
+meta_evals_specs: [evals/test-wizard.eval.yaml]
+meta_evals_cases: 7
+meta_evals_lastRun_status: pass
+meta_evals_lastRun_runId: run-0042
+meta_evals_lastRun_passRate: 1
+meta_evals_lastRun_timestamp: "2026-01-31T18:20:00.000Z"
+---
+
+# test-wizard
+
+Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff.
+
+- kind: \`agent\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/agents/test-wizard.md\`
+- id: \`agent:test-wizard\`
+
+## Issues
+
+- **warning** \`runtime-undeclared-call\` — hidden coupling: agent "test-wizard" calls skill "gauge-spec-guard" in 12 of 42 runs on main, last 2026-01-29, but neither its prompt nor permission.task declares it — the map lied until now; declare the uses-skill or stop the call (.opencode/agents/test-wizard.md)
+
+## Evals
+
+- status: **covered ✅**
+- specs: \`evals/test-wizard.eval.yaml\`
+- cases: 7
+- last run: pass, pass rate 100%, run \`run-0042\`, 2026-01-31
+- runtime invocations: 42
+
+## Outgoing
+
+- \`delegates-to\` → [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] _(observed ×40, last 2026-01-31)_
+  > .opencode/agents/test-wizard.md: permission.task."test-wizard/test-wizard-composer": allow
+- \`mentions\` → [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]]
+  > .opencode/agents/test-wizard.md:41: Persist progress in \`.opencode/test-wizard-state.json\`.
+- \`writes\` → [[test-wizard/state-file/opencode__test-wizard-state.json|.opencode/test-wizard-state.json]] _(llm, confidence 0.8)_
+  > "After each checkpoint, update the state file with the completed step"
+- \`uses-skill\` → [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] ⚠️ _(runtime only — **undeclared**, 12 runs, last 2026-01-29)_
+  > agent-eval: 12 runs, last 2026-01-29
+
+## Incoming
+
+- [[test-summoner/agent/test-summoner|test-summoner]] → \`delegates-to\`
+  > .opencode/agents/test-summoner.md: permission.task."test-wizard": allow
+",
+  "test-wizard/agent/test-wizard__test-wizard-composer.md": "---
+id: "agent:test-wizard/test-wizard-composer"
+kind: agent
+name: test-wizard/test-wizard-composer
+group: test-wizard
+path: ".opencode/agents/test-wizard/test-wizard-composer.md"
+summary: "Composes Gauge specs from the step plan."
+tags: [atlas, agent, test-wizard]
+issues: 1
+severity: error
+outgoing: 2
+incoming: 1
+eval_covered: true
+eval_status: fail
+runtime_invocations: 40
+meta_mode: subagent
+meta_hidden: true
+meta_shortName: test-wizard-composer
+meta_runtime_invocations: 40
+meta_runtime_lastSeen: "2026-01-31T18:21:00.000Z"
+meta_evals_specs: [evals/test-wizard-composer.eval.yaml]
+meta_evals_cases: 5
+meta_evals_lastRun_status: fail
+meta_evals_lastRun_runId: run-0042
+meta_evals_lastRun_passRate: 0.8
+meta_evals_lastRun_timestamp: "2026-01-31T18:21:00.000Z"
+---
+
+# test-wizard/test-wizard-composer
+
+Composes Gauge specs from the step plan.
+
+- kind: \`agent\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/agents/test-wizard/test-wizard-composer.md\`
+- id: \`agent:test-wizard/test-wizard-composer\`
+
+## Issues
+
+- **error** \`eval-failing\` — agent "test-wizard/test-wizard-composer" fails its eval (evals/test-wizard-composer.eval.yaml: status fail, pass rate 80%, run run-0042 on 2026-01-31) — the agent does not do what its spec expects; fix the prompt or the spec before shipping (.opencode/agents/test-wizard/test-wizard-composer.md)
+
+## Evals
+
+- status: **FAILING ❌**
+- specs: \`evals/test-wizard-composer.eval.yaml\`
+- cases: 5
+- last run: fail, pass rate 80%, run \`run-0042\`, 2026-01-31
+- runtime invocations: 40
+
+## Outgoing
+
+- \`uses-skill\` → [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] _(observed ×17, last 2026-01-30)_
+  > .opencode/agents/test-wizard/test-wizard-composer.md:12: Load \`.opencode/skills/gauge-spec-guard/SKILL.md\` before writing.
+- \`reads\` → [[test-summoner/file/opencode__skills__gauge-spec-guard__reference__tag-catalog.json|.opencode/skills/gauge-spec-guard/reference/tag-catalog.json]]
+  > .opencode/agents/test-wizard/test-wizard-composer.md:20: Read \`reference/tag-catalog.json\` for allowed tags.
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard|test-wizard]] → \`delegates-to\` _(observed ×40, last 2026-01-31)_
+  > .opencode/agents/test-wizard.md: permission.task."test-wizard/test-wizard-composer": allow
+",
+  "test-wizard/script/opencode__skills__gauge-spec-guard__scripts__check-spec.js.md": "---
+id: "script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js"
+kind: script
+name: ".opencode/skills/gauge-spec-guard/scripts/check-spec.js"
+group: test-wizard
+path: ".opencode/skills/gauge-spec-guard/scripts/check-spec.js"
+tags: [atlas, script, test-wizard]
+issues: 0
+outgoing: 0
+incoming: 1
+meta_language: js
+---
+
+# .opencode/skills/gauge-spec-guard/scripts/check-spec.js
+
+- kind: \`script\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/skills/gauge-spec-guard/scripts/check-spec.js\`
+- id: \`script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js\`
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] → \`runs-script\` ⚠️ _(declared, **never invoked** while the caller ran)_
+  > .opencode/skills/gauge-spec-guard/SKILL.md:30: node scripts/check-spec.js <spec>
+",
+  "test-wizard/skill/gauge-spec-guard.md": "---
+id: "skill:gauge-spec-guard"
+kind: skill
+name: gauge-spec-guard
+group: test-wizard
+path: ".opencode/skills/gauge-spec-guard/SKILL.md"
+summary: "Rules for well-formed Gauge specs."
+tags: [atlas, skill, test-wizard]
+issues: 2
+severity: warning
+outgoing: 1
+incoming: 3
+eval_covered: false
+eval_status: none
+runtime_invocations: 17
+meta_nonStandardFields: [license]
+meta_runtime_invocations: 17
+meta_runtime_lastSeen: "2026-01-30T09:00:00.000Z"
+---
+
+# gauge-spec-guard
+
+Rules for well-formed Gauge specs.
+
+- kind: \`skill\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/skills/gauge-spec-guard/SKILL.md\`
+- id: \`skill:gauge-spec-guard\`
+
+## Issues
+
+- **warning** \`declared-never-invoked\` — skill "gauge-spec-guard" declares runs-script script ".opencode/skills/gauge-spec-guard/scripts/check-spec.js" but in 42 runs on main (gauge-spec-guard ran 17×) the call never happened — dead declaration, or the prompt never leads there; check the flow or remove the declaration (.opencode/skills/gauge-spec-guard/SKILL.md)
+- **warning** \`no-eval-coverage\` — skill "gauge-spec-guard" has no eval spec although it ran 17× in 42 runs on main — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/skills/gauge-spec-guard/SKILL.md)
+
+## Evals
+
+⚠️ **No eval spec** — nothing verifies this skill although it ran ×17 in the window.
+- runtime invocations: 17
+
+## Outgoing
+
+- \`runs-script\` → [[test-wizard/script/opencode__skills__gauge-spec-guard__scripts__check-spec.js|.opencode/skills/gauge-spec-guard/scripts/check-spec.js]] ⚠️ _(declared, **never invoked** while the caller ran)_
+  > .opencode/skills/gauge-spec-guard/SKILL.md:30: node scripts/check-spec.js <spec>
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] → \`uses-skill\` _(observed ×17, last 2026-01-30)_
+  > .opencode/agents/test-wizard/test-wizard-composer.md:12: Load \`.opencode/skills/gauge-spec-guard/SKILL.md\` before writing.
+- [[_ungrouped/instruction-file/AGENTS.md|AGENTS.md]] → \`mentions\`
+  > AGENTS.md:7: Always follow the gauge-spec-guard skill.
+- [[test-wizard/agent/test-wizard|test-wizard]] → \`uses-skill\` ⚠️ _(runtime only — **undeclared**, 12 runs, last 2026-01-29)_
+  > agent-eval: 12 runs, last 2026-01-29
+",
+  "test-wizard/state-file/opencode__test-wizard-state.json.md": "---
+id: "state-file:.opencode/test-wizard-state.json"
+kind: state-file
+name: ".opencode/test-wizard-state.json"
+group: test-wizard
+path: ".opencode/test-wizard-state.json"
+tags: [atlas, state-file, test-wizard]
+issues: 1
+severity: warning
+outgoing: 0
+incoming: 2
+meta_exists: false
+meta_declared: true
+---
+
+# .opencode/test-wizard-state.json
+
+- kind: \`state-file\`
+- group: [[test-wizard/_index|test-wizard]]
+- path: \`.opencode/test-wizard-state.json\`
+- id: \`state-file:.opencode/test-wizard-state.json\`
+
+## Issues
+
+- **warning** \`declared-file-missing\` — state-file .opencode/test-wizard-state.json is referenced from prompts but does not exist on disk
+
+## Outgoing
+
+_none_
+
+## Incoming
+
+- [[test-wizard/agent/test-wizard|test-wizard]] → \`mentions\`
+  > .opencode/agents/test-wizard.md:41: Persist progress in \`.opencode/test-wizard-state.json\`.
+- [[test-wizard/agent/test-wizard|test-wizard]] → \`writes\` _(llm, confidence 0.8)_
+  > "After each checkpoint, update the state file with the completed step"
+",
+}
+`;
