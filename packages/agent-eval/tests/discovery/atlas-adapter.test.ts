@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { resolve } from 'node:path';
 import type { AtlasGraph } from 'opencode-atlas';
 import {
   atlasToProjectMap,
@@ -66,7 +67,8 @@ describe('atlasToProjectMap', () => {
     expect(map.skills.map((s) => s.name).sort()).toEqual(['coding-conventions', 'gauge-spec-guard']);
     expect(map.commands).toEqual([expect.objectContaining({ id: 'command:opsx-apply', name: 'opsx-apply', agent: 'test-wizard', description: 'Apply' })]);
     expect(map.scripts).toEqual([expect.objectContaining({ name: '.opencode/scripts/check.js', role: 'script', exists: true })]);
-    expect(map.commands[0]!.filepath.replace(/\\/g, '/')).toBe('C:/proj/.opencode/commands/opsx-apply.md');
+    // resolve() so the expectation holds on POSIX too, where 'C:/proj' is not absolute and gets the cwd prepended
+    expect(map.commands[0]!.filepath.replace(/\\/g, '/')).toBe(resolve('C:/proj', '.opencode', 'commands', 'opsx-apply.md').replace(/\\/g, '/'));
   });
 
   it('turns delegates-to / uses-skill / invokes-command / runs-script edges into dependencies (mentions dropped)', () => {
