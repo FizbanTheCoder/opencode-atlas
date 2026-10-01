@@ -35,6 +35,7 @@ pnpm atlas render C:/sciezka/do/projektu --format d2       --out out/atlas.d2   
 pnpm atlas render C:/sciezka/do/projektu --format mermaid  --out out/atlas.mmd     # bez --out: na stdout (do README/PR)
 pnpm atlas render C:/sciezka/do/projektu --format obsidian --out out/atlas-vault   # katalog = vault Obsidian
 pnpm atlas render graph.json             --format json     --out filtered.json     # ten sam schemat co `atlas scan`, po filtrach
+pnpm atlas render C:/sciezka/do/projektu --format graphify --out out/graphify-out  # graph.json w schemacie graphify + GRAPH_REPORT.md
 ```
 
 Wspólne filtry (wszystkie formaty): `--groups a,b`, `--kinds agent,skill`, `--only-issues` (węzły z problemami + sąsiedzi),
@@ -48,6 +49,7 @@ katalogu).
 | `mermaid` | plik `.mmd` lub stdout | `flowchart LR`, `subgraph` per grupa, `classDef` per `kind`, `-->|kind|` statyczne, `-.->|kind|` LLM, `style … stroke:#DC2626` dla błędów |
 | `obsidian` | katalog: `<grupa\|_ungrouped>/<kind>/<nazwa>.md`, `<grupa>/_index.md`, `_atlas.md` | notatka per węzeł z płaskim frontmatterem (`id`, `kind`, `name`, `group`, `path`, `tags: [atlas, kind, group]`, `meta_*` — Dataview-friendly), sekcje **Outgoing** / **Incoming** z wikilinkami `[[grupa/kind/nazwa\|nazwa]]` i `evidence` w cytacie; Graph view Obsidiana pokazuje rodziny bez ręcznej edycji |
 | `json` | plik `.json` | graf po filtrach, schemat jak `atlas scan` |
+| `graphify` | katalog: `graph.json` + `GRAPH_REPORT.md` | graf w schemacie [graphify](https://github.com/Graphify-Labs/graphify) (networkx `node_link_data`) do otwarcia w viewerze/MCP graphify — patrz [Render → graphify](#render--graphify) |
 
 Identyfikatory D2/Mermaid są bezpieczne (`agent:test-wizard/test-wizard-composer` → `agent_test_wizard_test_wizard_composer`,
 prefiks `kind` + suffix numeryczny przy kolizji); nazwy plików vaultu nie zawierają `/` ani znaków zabronionych na Windows
@@ -55,6 +57,38 @@ prefiks `kind` + suffix numeryczny przy kolizji); nazwy plików vaultu nie zawie
 
 Nowy renderer = jeden plik w `src/render/` eksportujący `Renderer` (`src/render/types.ts`) + wpis w tablicy `renderers`
 w `src/render/index.ts`; wspólne filtry daje `filterGraph` z `src/render/json.ts`.
+
+### Render → graphify
+
+`--format graphify` (decyzja D-12) zapisuje graf tak, jak zapisuje go [graphify](https://github.com/Graphify-Labs/graphify)
+(Python), żeby jego viewer, `query`, eksporty i serwer MCP działały na grafie atlasu **bez uruchamiania Pythona po stronie
+atlasu** — graphify jest wyłącznie zewnętrznym konsumentem `graph.json`.
+
+```bash
+pnpm atlas render C:/sciezka/do/projektu --format graphify --out C:/sciezka/do/projektu/graphify-out
+graphify export html C:/sciezka/do/projektu        # szuka <projekt>/graphify-out/graph.json → graph.html obok (bez serwera)
+graphify export html --graph out/graphify-out/graph.json   # dowolna ścieżka
+graphify query "who delegates to test-wizard-composer"     # BFS po grafie (z katalogu nad graphify-out/)
+graphify serve                                            # serwer MCP nad graph.json (query_graph, get_neighbors, get_community …)
+```
+
+Schemat `graph.json`: `{directed: true, multigraph: false, graph: {atlas_project_root, atlas_generated_at}, nodes[], links[],
+hyperedges: [], built_at_commit}`. Mapowanie:
+
+| atlas | graphify |
+|---|---|
+| `node.name` / `kind` / `path` / `group` / `summary` | `label` (+ `norm_label`) / `file_type: "concept"` + `atlas_kind` / `source_file` / `group` / `summary` |
+| `meta.louvainCommunity`, `meta.suggestedGroup` | `community`, `community_name` (tylko agent/skill/command/script; patrz [Grupy](#grupy)) |
+| `edge.kind` / `source: static\|runtime` / `source: llm` / `confidence` / `evidence` | `relation` + `atlas_source` / `confidence: EXTRACTED` / `INFERRED` / `confidence_score` / `source_location` |
+| kilka krawędzi między tą samą parą | jeden link (statyczna wygrywa, potem wyższa pewność) + `atlas_relations: [...]` — networkx trzyma jedną krawędź na parę |
+| `git rev-parse HEAD` skanowanego repo | `built_at_commit` (`null` gdy brak gita/repo; jedyny proces, jaki renderer uruchamia) |
+
+`GRAPH_REPORT.md` zawiera: węzły per `kind`, **god nodes** (top 10 po stopniu), grupy, społeczności Louvain z listą
+rozbieżności (`group-mismatch`), issues per reguła i instrukcję otwarcia. Uwaga: graphify **odmawia nadpisania** `graph.json`,
+który miałby mniej węzłów niż poprzedni (`to_json(..., force=True)` / `--force` w jego komendach); `atlas render --format graphify`
+pisze do pustego katalogu (albo z `--force`) i nie ma tego problemu, ale `graphify update`/`/graphify` nad tym katalogiem
+zbuduje graf z plików projektu, a nie z atlasu. Wszystkie wspólne filtry (`--groups`, `--kinds`, `--only-issues`, `--no-llm`)
+działają; społeczności są brane z `meta` grafu atlasu, a dla grafu bez nich (np. ręcznie napisanego) liczone na nowo.
 ## Diff
 
 `atlas diff` porównuje dwa snapshoty grafu (`atlas scan --out …`). To raport, nie bramka: kod wyjścia jest zawsze 0.
@@ -132,6 +166,34 @@ Pełna lista z liczbami wystąpień w realnym projekcie: [`docs/conventions.md`]
 Nazwy agentów są liczone tak jak w OpenCode (`packages/opencode/src/config/agent.ts`): plik
 `agents/test-wizard/test-wizard-builder.md` to agent **`test-wizard/test-wizard-builder`**. Krótka forma `@test-wizard-builder`
 w prozie jest rozwiązywana przez alias i zgłaszana jako ostrzeżenie `agent-mentioned-by-short-name`.
+
+## Grupy
+
+Rodzina (`group`) węzła agent/skill/command jest wyznaczana w `src/core/groups.ts` w tej kolejności (docs/conventions.md §5),
+a źródło trafia do `meta.groupSource`:
+
+1. `groups` w `atlas.config.*` → `config`
+2. podkatalog agenta (`agents/test-wizard/…`) → `folder`; wspólny prefiks z myślnikiem (≥ `minGroupSize` węzłów) → `prefix`
+3. `description: "… for @parent"` → `parent`
+4. większość celów delegacji agenta → `delegation`
+
+Niezależnie od tego **Louvain** (`src/core/communities.ts`, `graphology-communities-louvain`, D-6/D-12) dzieli nieskierowany
+graf agent/skill/command/script na społeczności i zapisuje w `meta` **propozycję**, nigdy nie nadpisując `group`:
+
+| klucz `meta` | znaczenie |
+|---|---|
+| `suggestedGroup` | nazwa społeczności: dominująca `group` jej członków (liczą się `config`/`folder`/`prefix`, nie odziedziczone `parent`/`delegation`), inaczej `community-<n>` |
+| `suggestedGroupConfidence` | udział członków społeczności z tą grupą (0–1); dla `community-<n>` udział członków bez grupy |
+| `suggestedGroupSource` | zawsze `"louvain"` |
+| `louvainCommunity` | numer społeczności (0-based, stabilny: numerowane po najmniejszym id członka) — używany przez `--format graphify` |
+
+Wagi krawędzi: `delegates-to` 3, `uses-skill` 2, `runs-script` 2, `invokes-command` 2, `mentions`/`reads`/`writes` 1;
+krawędzie `llm` × `confidence`. Wynik jest deterministyczny (węzły sortowane po id, rng z seedem 42). Społeczność
+jednoelementowa nie daje propozycji. Lint `group-mismatch` (warning) zgłasza węzeł, którego `group` różni się od
+`suggestedGroup` — to sygnał „nazwa mówi jedno, struktura drugie", np. skill `gauge-spec-guard` w grupie `gauge` z prefiksu,
+używany wyłącznie przez rodzinę `test-wizard`, albo komendy `opsx-*` i skille `openspec-*`, które są jedną rodziną pod dwiema
+nazwami. Wyłączenie: `assignGroups(nodes, edges, { …, louvain: false })`; strojenie (`seed`, `resolution`, `minCommunitySize`,
+`weights`) przez `louvain: { … }` lub bezpośrednio `detectCommunities(nodes, edges, options)`.
 
 ## Reguły lintu
 
@@ -275,11 +337,12 @@ src/
   core/scanner.ts        odnajdywanie plików, opencode.json(c), package.json
   core/parsers/          frontmatter (gray-matter), permission.task, wzorce referencji
   core/graph.ts          budowa grafu: węzły, krawędzie, rozwiązywanie ścieżek, issues parserów
-  core/groups.ts         heurystyka rodzin (config → folder/prefiks → parent → cele delegacji), meta.groupSource
+  core/groups.ts         heurystyka rodzin (config → folder/prefiks → parent → cele delegacji), meta.groupSource; krok 5 = Louvain
+  core/communities.ts    Louvain (graphology) → meta.suggestedGroup / suggestedGroupConfidence / louvainCommunity, nigdy group
   core/lint.ts           lint strukturalny (sieroty, duplikaty, nieużyte uprawnienia, sygnały grup), nadpisania severity
   core/diff.ts           diff dwóch snapshotów grafu (atlas diff, log watchera)
   watch/watcher.ts       chokidar + debounce + rescan → zdarzenia graph/error (atlas watch, przyszłe SSE)
-  render/                renderery: types.ts (kontrakt), index.ts (rejestr), json/d2/mermaid/obsidian
+  render/                renderery: types.ts (kontrakt), index.ts (rejestr), json/d2/mermaid/obsidian/graphify
   enrich/                LLM: prompt.ts (PROMPT_VERSION), llm.ts (Enricher, AnthropicEnricher), cache.ts, merge.ts, index.ts (enrichGraph)
   cli/index.ts           commander; komendy ładowane z cli/commands/*.ts (scan, lint, render, diff, watch, enrich)
 fixtures/                próbki .opencode/ do testów (patrz fixtures/README.md)
