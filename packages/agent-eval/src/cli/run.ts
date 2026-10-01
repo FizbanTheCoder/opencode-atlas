@@ -594,9 +594,12 @@ export const runCommand = new Command('run')
     if (opts.spec) specs = filterBySpec(specs, opts.spec);
     if (opts.case) specs = filterByCase(specs, opts.case);
 
-    const filtered = filterSpecsForProject(specs, resolveProjectDir(projectDirOverride));
+    const filtered = await filterSpecsForProject(specs, resolveProjectDir(projectDirOverride));
     for (const skip of filtered.skipped) {
       console.warn(`  skipping ${skip.name}: ${skip.reason}`);
+    }
+    for (const w of filtered.warnings) {
+      console.warn(`  warning ${w.name}: ${w.message}`);
     }
     specs = filtered.specs;
 
