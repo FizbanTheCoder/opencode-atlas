@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, statSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { resolve } from 'node:path';
 import { getCliPath, getRepoRoot, getDbPath } from '../../../lib/agent-eval-paths';
 import { startEvalJob, getJob, listJobs, cancelJob } from '../../../lib/run-jobs';
-import { existingAllowedProject } from '../../../lib/allowed-project';
+import { existingAllowedProject, projectEvalsDir } from '../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
 
   const evalsDir = body.evalsDir?.trim()
     ? resolve(body.evalsDir.trim())
-    : join(projectPath, 'evals');
+    : projectEvalsDir(projectPath); // `evalsDir` from agent-eval.projects.json, else <project>/evals
   if (!existsSync(evalsDir) || !statSync(evalsDir).isDirectory()) {
     return NextResponse.json(
       { error: `Evals directory not found: ${evalsDir}` },

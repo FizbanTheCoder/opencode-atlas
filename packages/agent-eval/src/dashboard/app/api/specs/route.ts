@@ -4,13 +4,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { resolve, join, basename, relative, isAbsolute } from 'node:path';
 import { buildGraph, loadConfig } from 'opencode-atlas';
 import { validateSpecContent, specFileName, isValidSpecName, knownTargetsFromGraph, type KnownTargets } from '../../../lib/spec-validate';
-import { existingAllowedProject } from '../../../lib/allowed-project';
+import { existingAllowedProject, projectEvalsDir } from '../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
 
-/** Resolve the evals directory for a project (defaults to <project>/evals). */
+/** Resolve the evals directory for a project: `evalsDir` from agent-eval.projects.json, else <project>/evals. */
 function evalsDirFor(project: string): string {
-  return join(resolve(project), 'evals');
+  return projectEvalsDir(project);
 }
 
 /** Agents / skills / commands the project declares (atlas graph) — lets the editor flag unknown targets. */

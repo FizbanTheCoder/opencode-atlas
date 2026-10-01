@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { join } from 'node:path';
 import { buildGraph, loadConfig, type AtlasGraph } from 'opencode-atlas';
-import { existingAllowedProject } from '../../../lib/allowed-project';
+import { existingAllowedProject, projectEvalsDir } from '../../../lib/allowed-project';
 import { getRepoRoot } from '../../../lib/agent-eval-paths';
 import { openDashboardDb } from '../../../lib/db';
 // Compiled agent-eval modules (the dashboard runs against `dist/`, which `agent-eval dashboard` keeps fresh).
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
     } catch (err) {
       warnings.push(`eval database unavailable: ${err instanceof Error ? err.message : String(err)}`);
     }
-    specs = loadEvalSpecEntries(join(root, 'evals'), root);
+    specs = loadEvalSpecEntries(projectEvalsDir(root), root);
     for (const bad of specs.invalid) warnings.push(`invalid spec skipped: ${bad.file}: ${bad.error}`);
 
     const runtime = buildAtlasRuntime({
