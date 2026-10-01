@@ -20,8 +20,13 @@ export function lintGraph(nodes: AtlasNode[], edges: AtlasEdge[]): LintIssue[] {
   const isImplicitDelegation = (e: AtlasEdge): boolean => e.kind === "mentions" && e.meta?.direction === "unknown";
 
   // duplicate names within a kind (e.g. agents/x.md + agent/x.md, or md + inline JSON without merge)
+  // Only kinds whose `name` is an OpenCode registry identifier can collide. Scripts, plugins, files and instruction
+  // files are identified by their path (node id = kind:relPath) and merely *display* a basename, so two `index.ts`
+  // in different directories are not a conflict (false positive seen on weles-js, 2026-10-01).
+  const REGISTRY_KINDS = new Set<AtlasNode["kind"]>(["agent", "skill", "command", "mcp-server"]);
   const seen = new Map<string, AtlasNode>();
   for (const n of nodes) {
+    if (!REGISTRY_KINDS.has(n.kind)) continue;
     const key = `${n.kind}:${n.name.toLowerCase()}`;
     const prev = seen.get(key);
     if (prev && prev.id !== n.id) {

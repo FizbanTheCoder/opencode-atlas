@@ -293,7 +293,7 @@ class GraphBuilder {
         case "script": {
           const { rel, exists } = await this.resolvePath(ref.name, src.absPath);
           if (exists) {
-            const n = this.node("script", rel, { path: rel, meta: { exists: true } });
+            const n = this.node("script", rel, { path: rel, name: path.basename(rel), meta: { exists: true } });
             if (n.meta.role === undefined) n.meta.role = "script";
             this.edge(from, n.id, "runs-script", ref.rule, ev);
             this.linkOwningSkill(from, rel, registry, ev);
@@ -333,7 +333,7 @@ class GraphBuilder {
               this.issue({ rule: "referenced-script-missing", severity: "warning", message: `package.json script "${ref.name}" runs "${r.name}" which does not exist`, nodeId: from, path: "package.json" });
               continue;
             }
-            const n = this.node("script", rel, { path: rel, meta: { exists: true } });
+            const n = this.node("script", rel, { path: rel, name: path.basename(rel), meta: { exists: true } });
             if (n.meta.role === undefined) n.meta.role = "script";
             const via = `${ev} (via package.json "${ref.name}")`;
             this.edge(from, n.id, "runs-script", "D8", via);
