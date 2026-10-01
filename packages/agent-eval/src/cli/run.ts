@@ -15,6 +15,7 @@ import {
 import { OpenCodeRunner } from '../runner/opencode-runner.js';
 import { OpenCodeCliRunner } from '../runner/opencode-cli-runner.js';
 import { CopilotCliRunner } from '../runner/copilot-cli-runner.js';
+import { ClaudeCliRunner, isClaudeAvailable } from '../runner/claude-cli-runner.js';
 import { CliRunner } from '../runner/cli-runner.js';
 import type { AgentRunner } from '../runner/interface.js';
 import { resolveBackends, type EvalBackend } from '../runner/backends.js';
@@ -187,6 +188,8 @@ async function runTestCase(
     maxContinues: spec.runner?.max_continues,
     testCaseId: id,
     signal: extras?.signal,
+    allowedTools: spec.runner?.allowed_tools,
+    permissionMode: spec.runner?.permission_mode,
   };
   const started = Date.now();
 
@@ -195,6 +198,9 @@ async function runTestCase(
     const assertions = await runAssertions(output.output, output.trace, tc.assert, {
       judge,
       cwd,
+      // Primary agent: caller of top-level delegations (delegation / atlas-consistency),
+      // owner of atlas deniedWrites (no-forbidden-writes).
+      agent: spec.parent ?? runConfig.agent,
     });
     // Enforce token/time budgets as additional (failing) assertions.
     const budgetResults = checkBudgets(
@@ -253,6 +259,17 @@ function createAgentRunner(
       }),
       judge: config.runner.server ? new OpenCodeJudge(config.runner.server) : undefined,
       label: 'copilot',
+    };
+  }
+  if (backend === 'claude') {
+    // LLM-backed assertions keep using the OpenCode judge (runner.server), like Copilot.
+    return {
+      runner: new ClaudeCliRunner({
+        executable: process.env['AGENT_EVAL_CLAUDE_BIN'],
+        recorder,
+      }),
+      judge: config.runner.server ? new OpenCodeJudge(config.runner.server) : undefined,
+      label: 'claude',
     };
   }
   // opencode
@@ -540,7 +557,7 @@ export const runCommand = new Command('run')
   .option('--level <level>', 'Filter specs by level (e2e, unit)')
   .option('--spec <name>', 'Run only one spec (file name, with or without .eval.yaml, or agent/skill name)')
   .option('--case <id>', 'Run only the test case with this id')
-  .option('--runner <backend>', 'Runner backend: opencode | copilot | all | cli (overrides config runner.type)')
+  .option('--runner <backend>', 'Runner backend: opencode | copilot | claude | all | cli (overrides config runner.type; "all" adds claude only when it is on PATH)')
   .option('--backend <backend>', 'Alias for --runner')
   .option('--parallel <n>', 'Run up to N test-case executions concurrently (requires isolation)')
   .option('--isolation <mode>', 'Per-run filesystem isolation: none | worktree | copy')
@@ -655,7 +672,12 @@ export const runCommand = new Command('run')
 
     let backends: EvalBackend[] | 'cli';
     try {
-      backends = resolveBackends(opts.runner ?? opts.backend ?? config.runner.type ?? 'opencode');
+      const selection = opts.runner ?? opts.backend ?? config.runner.type ?? 'opencode';
+      const claudeAvailable = isClaudeAvailable();
+      backends = resolveBackends(selection, { claudeAvailable });
+      if (selection.trim().toLowerCase() === 'all' && !claudeAvailable && !opts.json) {
+        console.warn('  runner "claude" skipped: `claude` is not on PATH (set AGENT_EVAL_CLAUDE_BIN to include it)');
+      }
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;
