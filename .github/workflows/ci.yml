@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  # Keep Next telemetry and update checks out of CI logs.
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  packages:
+    name: build · typecheck · test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        # pnpm 11 (root packageManager) needs Node >= 22.13, so Node 20 cannot be exercised through pnpm; the published
+        # packages still declare engines.node >= 20 — that is covered only by typecheck/build targets, not by this matrix.
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm version comes from the root package.json "packageManager" field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build (llm-providers → opencode-atlas → agent-eval)
+        run: pnpm build
+
+      - name: Typecheck (3 packages)
+        run: pnpm typecheck
+
+      - name: Typecheck dashboard (Next.js)
+        run: pnpm --filter agent-eval-dashboard exec tsc --noEmit
+
+      - name: Test (3 packages)
+        run: pnpm test
+
+      # The fixture intentionally contains lint errors (exit code 1); the smoke only checks that the scan + lint run
+      # end-to-end on the built CLI and produce a non-empty JSON issue list.
+      - name: Smoke — atlas scan + lint on the bundled fixture
+        shell: bash
+        working-directory: packages/atlas
+        run: |
+          node bin/atlas.js scan fixtures/gauge-wizard --out "$RUNNER_TEMP/gauge-wizard.graph.json"
+          node bin/atlas.js lint fixtures/gauge-wizard --json > "$RUNNER_TEMP/gauge-wizard.lint.json" || test $? -eq 1
+          node -e '
+            const fs = require("node:fs");
+            const g = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const issues = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+            if (!Array.isArray(g.nodes) || g.nodes.length === 0) throw new Error("scan produced no nodes");
+            if (!Array.isArray(issues) || issues.length === 0) throw new Error("lint produced no issues");
+            console.log(`scan: ${g.nodes.length} nodes, ${g.edges.length} edges; lint: ${issues.length} issues`);
+          ' "$RUNNER_TEMP/gauge-wizard.graph.json" "$RUNNER_TEMP/gauge-wizard.lint.json"
+
+      - name: Smoke — CLIs start (no LLM, no OpenCode binary needed)
+        run: |
+          node packages/atlas/bin/atlas.js --help
+          node packages/agent-eval/bin/agent-eval.js --help
+          node packages/atlas/bin/atlas.js providers list
+
+  dashboard-build:
+    name: next build (dashboard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # The dashboard imports opencode-atlas / llm-providers from their dist/ (serverExternalPackages), so build them first.
+      - name: Build workspace libraries
+        run: pnpm build
+
+      - name: next build
+        run: pnpm --filter agent-eval-dashboard build

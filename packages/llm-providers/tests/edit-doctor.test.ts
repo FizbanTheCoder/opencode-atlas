@@ -95,7 +95,8 @@ describe("doctor", () => {
     const project = path.join(tmp, "proj2");
     mkdirSync(path.join(project, ".opencode-atlas"), { recursive: true });
     writeFileSync(path.join(project, ".gitignore"), "*.key\n");
-    writeFileSync(path.join(project, "a.key"), "sk-live-0123456789abcdefgh");
+    // mode 600: on POSIX a world-readable key file is (correctly) a warning, which would mask the "ok" we assert below
+    writeFileSync(path.join(project, "a.key"), "sk-live-0123456789abcdefgh", { mode: 0o600 });
     writeFileSync(path.join(project, ".opencode-atlas", "atlas.llm.yaml"), "providers:\n  - { id: anthropic, type: anthropic, credential: { kind: file, path: a.key } }\n");
     const ok = doctor(base(project));
     expect(ok.filter((f) => f.level === "error")).toEqual([]);
