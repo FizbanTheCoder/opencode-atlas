@@ -75,7 +75,8 @@ test_cases:
     tags: [smoke, auto-generated]
 `;
   }
-  return `agent: ${short}
+  // Agents keep their full OpenCode name (`folder/name`): spec-filter resolves `.opencode/agents/<agent>.md`.
+  return `agent: ${name}
 description: "Auto-generated eval stub for ${name} (from the atlas map)"
 level: e2e
 mode: standalone

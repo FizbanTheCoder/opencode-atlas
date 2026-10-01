@@ -14,10 +14,12 @@ interface Props {
   onGenerateStub: (node: AtlasNode) => void;
   stubState: ActionState;
   stubTarget: string | null;
+  /** False for the synthetic demo graph (no project on disk). */
+  canGenerate: boolean;
 }
 
 /** Coverage table per group/kind + the list of uncovered elements with a "Generate eval stub" button. */
-export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeSource, onSelect, onGenerateStub, stubState, stubTarget }: Props) {
+export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeSource, onSelect, onGenerateStub, stubState, stubTarget, canGenerate }: Props) {
   const [by, setBy] = useState<'group' | 'kind'>('group');
   const report = useMemo(() => coverageReport(graph, by), [graph, by]);
   const t = report.totals;
@@ -91,14 +93,14 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
         ) : (
           t.uncovered.map((n) => (
             <NodeLine key={n.id} node={n} projectRoot={projectRoot} onSelect={onSelect}>
-              <button
+              {canGenerate && <button
                 onClick={() => onGenerateStub(n)}
                 disabled={stubState.status === 'busy'}
                 style={{ backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.25rem', padding: '0.15rem 0.5rem', fontSize: '0.7rem', cursor: 'pointer', marginLeft: 'auto', flexShrink: 0 }}
                 title="Write evals/<name>.eval.yaml (same stub as agent-eval init --from-opencode)"
               >
                 Generate eval stub
-              </button>
+              </button>}
             </NodeLine>
           ))
         )}

@@ -26,6 +26,8 @@ interface Props {
   runState: ActionState;
   onGenerateStub: (node: AtlasNode) => void;
   stubState: ActionState;
+  /** False for the synthetic demo graph (no project on disk → no runs, no stubs). */
+  canAct: boolean;
 }
 
 const META_KEYS = ['mode', 'model', 'temperature', 'hidden', 'shortName', 'language', 'hooks', 'exists', 'declared', 'nonStandardFields', 'unresolvedPaths', 'suggestedGroup', 'llmSummary'];
@@ -38,7 +40,7 @@ function formatMeta(v: unknown): string {
 }
 
 /** Right-hand panel for the clicked node: frontmatter, relations with evidence, issues, runtime, evals, actions. */
-export default function NodePanel({ graph, node, issues, projectRoot, onSelect, onRunEvals, runState, onGenerateStub, stubState }: Props) {
+export default function NodePanel({ graph, node, issues, projectRoot, onSelect, onRunEvals, runState, onGenerateStub, stubState, canAct }: Props) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const edges = graph.edges as OverlayEdge[];
   const outgoing = edges.filter((e) => e.from === node.id);
@@ -70,7 +72,7 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
       </div>
 
       {/* Actions */}
-      {coverable && (
+      {coverable && canAct && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             {cov === 'uncovered' ? (

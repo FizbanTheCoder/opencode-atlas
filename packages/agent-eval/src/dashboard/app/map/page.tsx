@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AtlasGraph, AtlasNode } from 'opencode-atlas';
 import ProjectPicker from '../components/ProjectPicker';
 import { getCurrentProject, isConcreteProject, setCurrentProject } from '../../lib/current-project';
@@ -53,12 +53,12 @@ export default function MapPage() {
   const [live, setLive] = useState<Live>('off');
   const [lastUpdate, setLastUpdate] = useState<{ at: Date; paths: string[] } | null>(null);
   const [render, setRender] = useState<RenderStats | null>(null);
-  const [rankDir, setRankDir] = useState<'LR' | 'TB'>('LR');
+  const [rankDir, setRankDir] = useState<'LR' | 'TB'>('TB'); // TB spreads wide ranks (many skills/scripts) across the wide canvas
   const [runState, setRunState] = useState<ActionState>({ status: 'idle' });
   const [stubState, setStubState] = useState<ActionState>({ status: 'idle' });
   const [stubTarget, setStubTarget] = useState<string | null>(null);
   const [showLegend, setShowLegend] = useState(true);
-  const initialised = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
 
   // --- URL → state (once) -------------------------------------------------------------------------
   useEffect(() => {
@@ -75,12 +75,13 @@ export default function MapPage() {
       setSelectedId(node);
       setTab('node');
     }
-    initialised.current = true;
+    setHydrated(true);
   }, []);
 
-  // --- state → URL (replaceState; no navigation) ---------------------------------------------------
+  // --- state → URL (replaceState; no navigation). Only after hydration, otherwise the first render
+  // would wipe the query before the URL → state effect has applied it.
   useEffect(() => {
-    if (!initialised.current) return;
+    if (!hydrated) return;
     const base = new URLSearchParams(window.location.search);
     const p = filtersToParams(filters, base);
     if (project) p.set('project', project);
@@ -91,7 +92,7 @@ export default function MapPage() {
     const qs = p.toString();
     const next = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
     if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, '', next);
-  }, [filters, project, selectedId, synthetic]);
+  }, [hydrated, filters, project, selectedId, synthetic]);
 
   // --- initial load + SSE -------------------------------------------------------------------------
   useEffect(() => {
@@ -247,7 +248,7 @@ export default function MapPage() {
                 onClick={() => setTab('coverage')}
               />
             )}
-            {render && <Stat label="render" value={`${render.ms} ms${render.lowDetail ? ' · low detail' : ''}`} title="add + dagre layout + first paint of the current view" />}
+            {render && <Stat label="render" value={`${render.ms} ms${render.lowDetail ? ' · low detail' : ''}`} title={`add ${render.addMs} ms · dagre ${render.layoutMs} ms · paint ${render.paintMs} ms (current view)`} />}
           </div>
         )}
       </div>
@@ -308,7 +309,7 @@ export default function MapPage() {
           <div style={{ padding: '0.8rem', overflowY: 'auto', flex: 1 }}>
             {tab === 'node' &&
               (selected && graph ? (
-                <NodePanel graph={graph} node={selected} issues={issuesMap.get(selected.id) ?? []} projectRoot={projectRoot} onSelect={(id) => select(id, true)} onRunEvals={runEvals} runState={runState} onGenerateStub={generateStub} stubState={stubState} />
+                <NodePanel graph={graph} node={selected} issues={issuesMap.get(selected.id) ?? []} projectRoot={projectRoot} onSelect={(id) => select(id, true)} onRunEvals={runEvals} runState={runState} onGenerateStub={generateStub} stubState={stubState} canAct={!!project} />
               ) : (
                 <div style={{ color: '#64748b', fontSize: '0.85rem' }}>
                   {selectedId ? `Node ${selectedId} is not in this graph (filtered out or removed).` : 'Click a node to see its frontmatter, relations with evidence, issues, runtime and evals.'}
@@ -316,7 +317,7 @@ export default function MapPage() {
               ))}
             {tab === 'issues' && graph && <IssuesPanel issues={graph.issues} projectRoot={projectRoot} onSelect={(id) => select(id, true)} />}
             {tab === 'coverage' && graph && (
-              <CoveragePanel graph={graph} projectRoot={projectRoot} hasRuntime={hasRuntime} runtimeSource={payload?.runtimeSource} onSelect={(id) => select(id, true)} onGenerateStub={generateStub} stubState={stubState} stubTarget={stubTarget} />
+              <CoveragePanel graph={graph} projectRoot={projectRoot} hasRuntime={hasRuntime} runtimeSource={payload?.runtimeSource} onSelect={(id) => select(id, true)} onGenerateStub={generateStub} stubState={stubState} stubTarget={stubTarget} canGenerate={!!project} />
             )}
             {!graph && <div style={{ color: '#64748b', fontSize: '0.85rem' }}>No graph loaded.</div>}
           </div>

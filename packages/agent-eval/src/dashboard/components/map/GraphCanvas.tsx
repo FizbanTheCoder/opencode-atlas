@@ -15,6 +15,10 @@ function ensureDagre() {
 export interface RenderStats {
   /** add + dagre layout + first paint, ms */
   ms: number;
+  /** breakdown of `ms`: element add (style resolution), dagre layout, first paint after layoutstop */
+  addMs: number;
+  layoutMs: number;
+  paintMs: number;
   nodes: number;
   edges: number;
   /** cytoscape performance flags enabled (>200 edges / nodes) */
@@ -138,7 +142,7 @@ function stylesheet(): StylesheetStyle[] {
 }
 
 /** cytoscape + dagre canvas. Layout is layered left→right: orchestrators → subagents → skills/scripts. */
-export default function GraphCanvas({ elements, selectedId, centerNonce, onSelect, onRendered, rankDir = 'LR' }: Props) {
+export default function GraphCanvas({ elements, selectedId, centerNonce, onSelect, onRendered, rankDir = 'TB' }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -197,6 +201,8 @@ export default function GraphCanvas({ elements, selectedId, centerNonce, onSelec
       cy.elements().remove();
       cy.add(defs);
     });
+    const tAdd = performance.now();
+    let tLayout = tAdd;
     // Renderer-level detail switches (brief §6): only when the graph is big.
     (cy as unknown as { renderer(): { hideEdgesOnViewport?: boolean; textureOnViewport?: boolean } }).renderer().hideEdgesOnViewport = lowDetail;
     (cy as unknown as { renderer(): { hideEdgesOnViewport?: boolean; textureOnViewport?: boolean } }).renderer().textureOnViewport = lowDetail;
@@ -210,11 +216,21 @@ export default function GraphCanvas({ elements, selectedId, centerNonce, onSelec
       fit: true,
       padding: 24,
       animate: false,
-      nodeDimensionsIncludeLabels: true,
+      nodeDimensionsIncludeLabels: false, // label measurement doubles layout time on 300 nodes; labels sit below nodes anyway
     } as unknown as cytoscape.LayoutOptions);
     layout.one('layoutstop', () => {
+      tLayout = performance.now();
       requestAnimationFrame(() => {
-        onRenderedRef.current?.({ ms: Math.round(performance.now() - t0), nodes: elements.nodes.filter((n) => !n.data.isGroup).length, edges: elements.edges.length, lowDetail });
+        const tPaint = performance.now();
+        onRenderedRef.current?.({
+          ms: Math.round(tPaint - t0),
+          addMs: Math.round(tAdd - t0),
+          layoutMs: Math.round(tLayout - tAdd),
+          paintMs: Math.round(tPaint - tLayout),
+          nodes: elements.nodes.filter((n) => !n.data.isGroup).length,
+          edges: elements.edges.length,
+          lowDetail,
+        });
       });
     });
     layout.run();
