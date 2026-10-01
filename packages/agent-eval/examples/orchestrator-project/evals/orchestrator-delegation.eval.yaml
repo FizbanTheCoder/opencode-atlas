@@ -1,0 +1,55 @@
+# S7 showcase: structural + LLM trajectory assertions on the orchestrator → calc-helper delegation.
+#
+#   # OpenCode (judge for trajectory-judge needs `opencode serve --port 4096`):
+#   node bin/agent-eval.js run --project-dir examples/orchestrator-project \
+#     --evals-dir examples/orchestrator-project/evals --spec orchestrator-delegation --isolation none
+#   # Claude Code (`.opencode/agents/*.md` are passed as --agents, orchestrator via --agent):
+#   node bin/agent-eval.js run --runner claude --project-dir examples/orchestrator-project \
+#     --evals-dir examples/orchestrator-project/evals --spec orchestrator-delegation --isolation none
+agent: orchestrator
+description: "Orchestrator delegates to calc-helper: who called whom, nothing forbidden written, trajectory judged"
+level: e2e
+mode: standalone
+
+runner:
+  timeout: 180
+
+test_cases:
+  - id: tc_delegation_structure
+    description: "Exactly one delegation orchestrator → calc-helper, no self-computation, no writes"
+    prompt: "Compute 17 + 25 by delegating to your calc-helper subagent via the task tool. Report only the result and end with DONE."
+    assert:
+      - type: delegation
+        expect_delegations:
+          - { from: orchestrator, to: calc-helper, min: 1, max: 2 }
+        forbid_delegations:
+          - { to: orchestrator }
+      - type: no-forbidden-writes
+        forbid_paths: ["**"]            # a pure delegation must not write any file
+      # The example orchestrator names calc-helper in prose only (no permission.task) — atlas sees a
+      # `mentions` edge, so the strict default would fail here. allow_mentions documents that choice.
+      - type: atlas-consistency
+        allow_mentions: true
+      - type: contains
+        value: "42"
+    tags: [smoke, subagent, delegation, s7]
+
+  - id: tc_trajectory_judged
+    description: "LLM judges the whole trajectory against the reference steps (needs the OpenCode judge)"
+    prompt: "Compute 17 + 25 by delegating to your calc-helper subagent via the task tool. Report only the result and end with DONE."
+    assert:
+      - type: trajectory-judge
+        criteria: plan-adherence
+        rubric: |
+          The orchestrator must not do arithmetic itself. It delegates once to calc-helper,
+          relays the numeric result verbatim and ends with DONE.
+        reference:
+          - "delegate the arithmetic to calc-helper"
+          - "receive 42 from calc-helper"
+          - "report 42 and end with DONE"
+        threshold: 0.7
+    tags: [judge, s7]
+
+metrics:
+  token_budget: 60000
+  time_budget: 180
