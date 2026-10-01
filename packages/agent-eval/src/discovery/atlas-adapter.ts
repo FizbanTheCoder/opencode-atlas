@@ -95,8 +95,14 @@ export function atlasToProjectMap(graph: AtlasGraph, agentsMd: AgentsMdInfo | nu
    * edge with `meta.direction: "unknown"`, not `delegates-to`. For eval purposes it is still a subagent reference
    * (the prose may well delegate), so the adapter keeps reporting it as a subagent — with the atlas evidence attached.
    */
-  const isProseDelegation = (e: AtlasEdge): boolean =>
-    e.kind === 'mentions' && byId.get(e.to)?.kind === 'agent' && (e.meta as { direction?: unknown } | undefined)?.direction === 'unknown';
+  const isProseDelegation = (e: AtlasEdge): boolean => {
+    if (e.kind !== 'mentions') return false;
+    const target = byId.get(e.to);
+    if (!target) return false;
+    // `external:agent:<name>` — an @agent that does not exist in the project; the old scanner listed it too.
+    if (target.kind === 'external') return e.to.startsWith('external:agent:');
+    return target.kind === 'agent' && (e.meta as { direction?: unknown } | undefined)?.direction === 'unknown';
+  };
   const matchesKind = (e: AtlasEdge, kind: AtlasEdge['kind']): boolean =>
     e.kind === kind || (kind === 'delegates-to' && isProseDelegation(e));
   const targets = (id: string, kind: AtlasEdge['kind']): string[] =>
