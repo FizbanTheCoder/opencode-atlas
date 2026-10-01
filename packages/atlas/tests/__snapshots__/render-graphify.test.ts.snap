@@ -1,0 +1,297 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`graphify renderer > matches the snapshot 1`] = `
+{
+  "built_at_commit": null,
+  "directed": true,
+  "graph": {
+    "atlas_generated_at": "2026-01-01T00:00:00.000Z",
+    "atlas_project_root": "<fixtures>/small",
+  },
+  "hyperedges": [],
+  "links": [
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "delegates-to",
+      "source": "agent:test-summoner",
+      "source_location": ".opencode/agents/test-summoner.md: permission.task."test-wizard": allow",
+      "target": "agent:test-wizard",
+    },
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "uses-skill",
+      "source": "agent:test-summoner",
+      "source_location": ".opencode/agents/test-summoner.md:22: Run the code-review skill on the result.",
+      "target": "external:skill:code-review",
+    },
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "delegates-to",
+      "source": "agent:test-wizard",
+      "source_location": ".opencode/agents/test-wizard.md: permission.task."test-wizard/test-wizard-composer": allow",
+      "target": "agent:test-wizard/test-wizard-composer",
+    },
+    {
+      "atlas_relations": [
+        "mentions",
+        "writes",
+      ],
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "mentions",
+      "source": "agent:test-wizard",
+      "source_location": ".opencode/agents/test-wizard.md:41: Persist progress in \`.opencode/test-wizard-state.json\`.",
+      "target": "state-file:.opencode/test-wizard-state.json",
+    },
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "reads",
+      "source": "agent:test-wizard/test-wizard-composer",
+      "source_location": ".opencode/agents/test-wizard/test-wizard-composer.md:20: Read \`reference/tag-catalog.json\` for allowed tags.",
+      "target": "file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+    },
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "uses-skill",
+      "source": "agent:test-wizard/test-wizard-composer",
+      "source_location": ".opencode/agents/test-wizard/test-wizard-composer.md:12: Load \`.opencode/skills/gauge-spec-guard/SKILL.md\` before writing.",
+      "target": "skill:gauge-spec-guard",
+    },
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "invokes-command",
+      "source": "command:summon",
+      "source_location": ".opencode/commands/summon.md:1: agent: test-summoner",
+      "target": "agent:test-summoner",
+    },
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "mentions",
+      "source": "instruction-file:AGENTS.md",
+      "source_location": "AGENTS.md:7: Always follow the gauge-spec-guard skill.",
+      "target": "skill:gauge-spec-guard",
+    },
+    {
+      "atlas_source": "static",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1,
+      "relation": "runs-script",
+      "source": "skill:gauge-spec-guard",
+      "source_location": ".opencode/skills/gauge-spec-guard/SKILL.md:30: node scripts/check-spec.js <spec>",
+      "target": "script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+    },
+  ],
+  "multigraph": false,
+  "nodes": [
+    {
+      "atlas_kind": "agent",
+      "community": 0,
+      "community_name": "test-summoner",
+      "file_type": "concept",
+      "group": "test-summoner",
+      "id": "agent:test-summoner",
+      "label": "test-summoner",
+      "norm_label": "test-summoner",
+      "source_file": ".opencode/agents/test-summoner.md",
+      "summary": "Turns a natural-language request into a manual Gauge test case, with optional handoff to @test-wizard.",
+    },
+    {
+      "atlas_kind": "agent",
+      "community": 0,
+      "community_name": "test-summoner",
+      "file_type": "concept",
+      "group": "test-wizard",
+      "id": "agent:test-wizard",
+      "label": "test-wizard",
+      "norm_label": "test-wizard",
+      "source_file": ".opencode/agents/test-wizard.md",
+      "summary": "Orchestrates Gauge test generation: qualifies the request, delegates to the composer and validates the spec before handoff.",
+    },
+    {
+      "atlas_kind": "agent",
+      "community": 1,
+      "community_name": "test-wizard",
+      "file_type": "concept",
+      "group": "test-wizard",
+      "id": "agent:test-wizard/test-wizard-composer",
+      "label": "test-wizard/test-wizard-composer",
+      "norm_label": "test-wizard/test-wizard-composer",
+      "source_file": ".opencode/agents/test-wizard/test-wizard-composer.md",
+      "summary": "Composes Gauge specs from the step plan.",
+    },
+    {
+      "atlas_kind": "command",
+      "community": 0,
+      "community_name": "test-summoner",
+      "file_type": "concept",
+      "group": "test-summoner",
+      "id": "command:summon",
+      "label": "summon",
+      "norm_label": "summon",
+      "source_file": ".opencode/commands/summon.md",
+      "summary": "Slash command that starts the summoner.",
+    },
+    {
+      "atlas_kind": "external",
+      "file_type": "concept",
+      "id": "external:skill:code-review",
+      "label": "code-review",
+      "norm_label": "code-review",
+    },
+    {
+      "atlas_kind": "file",
+      "file_type": "concept",
+      "group": "test-summoner",
+      "id": "file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+      "label": ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+      "norm_label": ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+      "source_file": ".opencode/skills/gauge-spec-guard/reference/tag-catalog.json",
+    },
+    {
+      "atlas_kind": "instruction-file",
+      "file_type": "concept",
+      "id": "instruction-file:AGENTS.md",
+      "label": "AGENTS.md",
+      "norm_label": "agents.md",
+      "source_file": "AGENTS.md",
+    },
+    {
+      "atlas_kind": "mcp-server",
+      "file_type": "concept",
+      "id": "mcp-server:context7",
+      "label": "context7",
+      "norm_label": "context7",
+    },
+    {
+      "atlas_kind": "plugin",
+      "file_type": "concept",
+      "id": "plugin:.opencode/plugins/notify.js",
+      "label": "notify",
+      "norm_label": "notify",
+      "source_file": ".opencode/plugins/notify.js",
+    },
+    {
+      "atlas_kind": "script",
+      "community": 1,
+      "community_name": "test-wizard",
+      "file_type": "concept",
+      "group": "test-wizard",
+      "id": "script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+      "label": ".opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+      "norm_label": ".opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+      "source_file": ".opencode/skills/gauge-spec-guard/scripts/check-spec.js",
+    },
+    {
+      "atlas_kind": "skill",
+      "community": 1,
+      "community_name": "test-wizard",
+      "file_type": "concept",
+      "group": "test-wizard",
+      "id": "skill:gauge-spec-guard",
+      "label": "gauge-spec-guard",
+      "norm_label": "gauge-spec-guard",
+      "source_file": ".opencode/skills/gauge-spec-guard/SKILL.md",
+      "summary": "Rules for well-formed Gauge specs.",
+    },
+    {
+      "atlas_kind": "state-file",
+      "file_type": "concept",
+      "group": "test-wizard",
+      "id": "state-file:.opencode/test-wizard-state.json",
+      "label": ".opencode/test-wizard-state.json",
+      "norm_label": ".opencode/test-wizard-state.json",
+      "source_file": ".opencode/test-wizard-state.json",
+    },
+  ],
+}
+`;
+
+exports[`graphify renderer > matches the snapshot 2`] = `
+"# Graph report (opencode-atlas → graphify)
+
+- project: \`<fixtures>/small\`
+- generated: 2026-01-01T00:00:00.000Z
+- built_at_commit: _unknown (not a git repo or git not on PATH)_
+- nodes: 12, links: 9 (atlas edges: 10), issues: 2
+
+## Nodes by kind
+
+| kind | count |
+|---|---|
+| agent | 3 |
+| command | 1 |
+| external | 1 |
+| file | 1 |
+| instruction-file | 1 |
+| mcp-server | 1 |
+| plugin | 1 |
+| script | 1 |
+| skill | 1 |
+| state-file | 1 |
+
+## God nodes (highest degree)
+
+| # | node | kind | group | in | out | degree |
+|---|---|---|---|---|---|---|
+| 1 | \`agent:test-wizard\` | agent | test-wizard | 1 | 3 | 4 |
+| 2 | \`skill:gauge-spec-guard\` | skill | test-wizard | 2 | 1 | 3 |
+| 3 | \`agent:test-summoner\` | agent | test-summoner | 1 | 2 | 3 |
+| 4 | \`agent:test-wizard/test-wizard-composer\` | agent | test-wizard | 1 | 2 | 3 |
+| 5 | \`state-file:.opencode/test-wizard-state.json\` | state-file | test-wizard | 2 | 0 | 2 |
+| 6 | \`external:skill:code-review\` | external | — | 1 | 0 | 1 |
+| 7 | \`file:.opencode/skills/gauge-spec-guard/reference/tag-catalog.json\` | file | test-summoner | 1 | 0 | 1 |
+| 8 | \`script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js\` | script | test-wizard | 1 | 0 | 1 |
+| 9 | \`command:summon\` | command | test-summoner | 0 | 1 | 1 |
+| 10 | \`instruction-file:AGENTS.md\` | instruction-file | — | 0 | 1 | 1 |
+
+## Groups (config / folder / prefix / parent / delegation)
+
+| group | nodes | kinds |
+|---|---|---|
+| test-wizard | 5 | agent 2, script 1, skill 1, state-file 1 |
+| test-summoner | 3 | agent 1, command 1, file 1 |
+| (ungrouped) | 4 | external 1, instruction-file 1, mcp-server 1, plugin 1 |
+
+## Communities (Louvain, structural)
+
+| community | suggested group | confidence | size | members |
+|---|---|---|---|---|
+| 0 | test-summoner | 0.67 | 3 | \`agent:test-summoner\`, \`agent:test-wizard\`, \`command:summon\` |
+| 1 | test-wizard | 1.00 | 3 | \`agent:test-wizard/test-wizard-composer\`, \`script:.opencode/skills/gauge-spec-guard/scripts/check-spec.js\`, \`skill:gauge-spec-guard\` |
+
+1 node(s) sit in a community named after another group (lint \`group-mismatch\`):
+
+- \`agent:test-wizard\` — group \`test-wizard\` (unknown), community says \`test-summoner\`
+
+## Issues
+
+| severity | rule | count | nodes |
+|---|---|---|---|
+| error | \`skill-unresolved-reference\` | 1 | \`test-summoner\` |
+| warning | \`declared-file-missing\` | 1 | \`.opencode/test-wizard-state.json\` |
+
+## How to open
+
+\`\`\`bash
+graphify export html graph.json      # graph.html viewer next to graph.json
+graphify serve                       # MCP server over this graph (run from this directory)
+\`\`\`
+
+graphify refuses to overwrite a \`graph.json\` that would shrink; a graphify command that rewrites this file needs \`force=True\` / \`--force\`. Atlas itself never calls Python.
+"
+`;

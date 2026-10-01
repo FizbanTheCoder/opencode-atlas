@@ -1,4 +1,5 @@
 import type { AtlasEdge, AtlasNode, GroupSource } from "./model.js";
+import { suggestGroups, type CommunityOptions } from "./communities.js";
 
 const GROUPABLE = new Set(["agent", "skill", "command"]);
 
@@ -34,13 +35,20 @@ function setGroup(n: AtlasNode, group: string, source: GroupSource): void {
  *     A node whose full name *is* a prefix of others (orchestrator `test-wizard`) joins that group. → "prefix"
  *  3. parent hint (subagent description "… for @parent") → parent's group        → "parent"
  *  4. agents without a group inherit the majority group of the agents they delegate to → "delegation"
- * Louvain (S9) and the LLM layer (S3) do not touch `group`; they write `meta.suggestedGroup` / `meta.llmGroup` and
- * lint `group-mismatch` reports disagreements.
+ *  5. Louvain (S9, communities.ts) proposes `meta.suggestedGroup` (+ confidence, `suggestedGroupSource: "louvain"`)
+ *     for agents/skills/commands/scripts — a structural second opinion that never touches `group`.
+ * The LLM layer (S3) likewise only writes `meta.llmGroup`; lint `group-mismatch` reports disagreements with either.
  */
 export function assignGroups(
   nodes: AtlasNode[],
   edges: AtlasEdge[],
-  options: { configGroups: Record<string, string[]>; minGroupSize: number; parentHints: Map<string, string> },
+  options: {
+    configGroups: Record<string, string[]>;
+    minGroupSize: number;
+    parentHints: Map<string, string>;
+    /** `false` skips the Louvain step (step 5); an object tunes it. */
+    louvain?: boolean | CommunityOptions;
+  },
 ): void {
   const groupable = nodes.filter((n) => GROUPABLE.has(n.kind));
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -89,4 +97,7 @@ export function assignGroups(
     const best = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
     if (best) setGroup(n, best[0], "delegation");
   }
+
+  // 5. structural proposal (Louvain) — meta only, never `group`
+  if (options.louvain !== false) suggestGroups(nodes, edges, typeof options.louvain === "object" ? options.louvain : {});
 }
