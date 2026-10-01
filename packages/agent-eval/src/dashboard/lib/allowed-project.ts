@@ -1,11 +1,44 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { getProjectsFile } from './agent-eval-paths';
 
 interface StoredProject {
   path?: string;
   /** Dashboard may read/scan/run evals, but must never write files into the project (eval stubs, configs). */
   readOnly?: boolean;
+  /**
+   * Where this project's `*.eval.yaml` live when they are kept outside the repo (S17: client repos are read-only, the
+   * evals belong to the architect). Absolute, or relative to `path`. Default: `<path>/evals`.
+   */
+  evalsDir?: string;
+}
+
+function storedProjects(): StoredProject[] {
+  const file = getProjectsFile();
+  if (!existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf-8')) as unknown;
+    return Array.isArray(parsed) ? (parsed as StoredProject[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Evals directory of an allowlisted project: `evalsDir` from `agent-eval.projects.json` (absolute or relative to the
+ * project), else `<project>/evals`. The map, the spec editor, stub generation and dashboard-started runs all use it, so
+ * evals kept outside a read-only client repo are visible and runnable from the dashboard.
+ */
+export function projectEvalsDir(rawProject: string): string {
+  const project = resolve(rawProject);
+  const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
+  const dir = stored?.evalsDir?.trim();
+  return dir ? resolve(project, dir) : join(project, 'evals');
+}
+
+/** True when `dir` is the project directory itself or lies under it. */
+export function isInsideProject(dir: string, rawProject: string): boolean {
+  return underPrefix(resolve(dir), resolve(rawProject));
 }
 
 /**
@@ -29,15 +62,23 @@ function underPrefix(path: string, prefix: string): boolean {
 export function isReadOnlyProject(rawProject: string): boolean {
   const requested = resolve(rawProject);
   if (readOnlyPathPrefixes().some((p) => underPrefix(requested, p))) return true;
-  const file = getProjectsFile();
-  if (!existsSync(file)) return false;
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf-8')) as unknown;
-    if (!Array.isArray(parsed)) return false;
-    return (parsed as StoredProject[]).some((p) => p?.path && resolve(p.path) === requested && p.readOnly === true);
-  } catch {
-    return false;
+  return storedProjects().some((p) => p?.path && resolve(p.path) === requested && p.readOnly === true);
+}
+
+/**
+ * Where the dashboard may write an eval stub for this project: the project's evals directory, unless it lies inside a
+ * read-only project (or under `AGENT_EVAL_READONLY_PATHS`). An external `evalsDir` of a read-only client repo is the
+ * intended place for stubs, so it stays writable.
+ */
+export function writableEvalsDir(rawProject: string): { dir: string } | { error: string; status: number } {
+  const allowed = existingAllowedProject(rawProject);
+  if (!allowed) return { error: 'Not an allowlisted project directory', status: 400 };
+  const dir = projectEvalsDir(allowed);
+  const protectedByEnv = readOnlyPathPrefixes().some((p) => underPrefix(dir, p));
+  if (protectedByEnv || (isInsideProject(dir, allowed) && isReadOnlyProject(allowed))) {
+    return { error: `Project is read-only for the dashboard (readOnly in agent-eval.projects.json or AGENT_EVAL_READONLY_PATHS); set "evalsDir" outside the repo in agent-eval.projects.json to generate stubs there`, status: 403 };
   }
+  return { dir };
 }
 
 /** Allowlisted, existing project that the dashboard is allowed to write into (not read-only). */

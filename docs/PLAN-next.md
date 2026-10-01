@@ -11,9 +11,9 @@ dziennik) → brief strumienia w `docs/tasks/`. Zasady pracy: `docs/tasks/README
 | | |
 |---|---|
 | Repo | `https://github.com/FizbanTheCoder/opencode-atlas` (prywatne), lokalnie `C:/Users/lzie2/src/fizban_open_code_visualization` |
-| Ostatni stabilny stan | tag **`v0.7.0`** (main, 2026-10-01) — S1–S13 zmergowane; CI zielone na `main` (Actions → `CI`); better-sqlite3 13; brak `@opencode-ai/sdk` |
+| Ostatni stabilny stan | tag **`v0.8.0`** (main, 2026-10-01) — S1–S13 + S17 zmergowane; CI zielone na `main`; evale weles-js w `C:/Users/lzie2/src/weles-evals` (osobne repo git, lokalne) |
 | Pakiety | `packages/atlas` (CLI `atlas`), `packages/agent-eval` (CLI `agent-eval` + dashboard Next.js), `packages/llm-providers` (biblioteka) |
-| Testy na `v0.7.0` | llm-providers 55 · atlas 212 · agent-eval 654 (+4 skipped na Windows, +3 na Linuksie) · dashboard `tsc` czysty · `next build` OK — to samo liczy CI na Ubuntu i Windows |
+| Testy na `v0.8.0` | llm-providers 55 · atlas 212 · agent-eval 656 (+4 skipped na Windows, +3 na Linuksie) · dashboard `tsc` czysty · `next build` OK — to samo liczy CI na Ubuntu i Windows |
 | Tożsamość commitów | **tylko** `Leszek Zieliński <leszek.zielinski@aol.com>` (FizbanTheCoder); repo-lokalny `git config` już ustawiony; w nowym klonie ustaw ręcznie |
 | Zakazane | `C:/Users/lzie2/src/1und1` (weles-js) — tylko odczyt; dashboard uruchamiać z `AGENT_EVAL_READONLY_PATHS=C:/Users/lzie2/src/1und1` |
 | Poświadczenia LLM | domyślnie: atlas `enrich` → Anthropic (klucz **nieustawiony**), agent-eval `runner/judge/generate` → OpenCode (harness, `auth.json`); `providers list` pokazuje stan; od S13 `generate` też idzie przez bibliotekę (bez `opencode serve`) |
@@ -50,11 +50,13 @@ Nie uruchamiaj więcej niż 3 workerów naraz (pamięć; wczoraj 3 Claude + dash
 | **S14** | Walidacja renderów: Mermaid parserem (`@mermaid-js/mermaid-cli` lub `mermaid` + jsdom w teście), instalacja `d2` (`scoop install d2`) i test SVG, otwarcie vaultu Obsidian + Dataview | rendery sprawdzone tylko strukturalnie | S | do napisania |
 | **S15** | Pamięć dashboardu/watchera: profil `next dev` przy długim SSE na weles-js (wczoraj 6,5 GB), limit historii watchera, `close()` po rozłączeniu klienta, test obciążeniowy | ryzyko dla codziennego użycia | M | do napisania |
 | **S16** | Live-testy dostawców z kluczami: Anthropic, OpenRouter, OpenCode Zen (po ustawieniu kluczy przez Ciebie); keyring systemowy (Windows Credential Manager) jako źródło `credential.kind: "keyring"` | dziś tylko mocki; keyring odłożony w S11 | M | do napisania |
-| **S17** | Pokrycie weles-js evalami: na podstawie `atlas coverage` (28 węzłów bez speca) wygenerować stuby **poza** weles-js (np. `C:/Users/lzie2/src/weles-evals/`, `--evals-dir`), uruchomić przez OpenCode, nałożyć overlay, ocenić `declared-never-invoked` i `runtime-undeclared-call` na realnych runach | to jest właściwy cel narzędzia; dziś runtime dla weles-js pochodzi tylko ze starej bazy | M | do napisania |
+| ~~S17~~ | ✅ **zmergowane 2026-10-01 (v0.8.0)** — `C:/Users/lzie2/src/weles-evals` (15 stubów + kopia 10 speców), 23 runy w kopiach, overlay: 23/23 (stuby!), 5 delegacji zaobserwowanych, 0 undeclared, 2 failing; dashboard `evalsDir` per projekt | wnioski w `docs/tasks/weles-evals.md` → S22, S23 | M | `docs/tasks/weles-evals.md` |
 | **S18** | Grupy weles-js: `atlas.config.*` poza repo klienta (`--config`) z `groups: { openspec: ["opsx-*"] }`, decyzja o `gauge-*` (sygnały `group-mismatch` z S9) | zamyka 4 sygnały lintu realnym działaniem architekta | S | do napisania |
 | **S19** | Budżety i alerty kosztów (kafelek usage → progi per narzędzie/rola, `providers usage --since`, ostrzeżenie w CLI przy przekroczeniu) | naturalne rozwinięcie rejestru użycia z S11 | M | do napisania |
 | **S20** | Publikacja: `CHANGELOG.md` z tagów, wersje pakietów (`0.6.0`), `npm pack`/`npx` dla `atlas`, decyzja o upublicznieniu repo | wygoda użycia poza tą maszyną | S | do napisania |
 | S21 | Faza 5 z planu produktu: overlay runtime z sesji OpenCode (nie tylko z runów agent-eval) — research `~/.local/share/opencode` / `opencode serve` API | poszerza prawdę runtime o codzienną pracę, nie tylko evale | L | research najpierw |
+| **S22** | Stan `stub` w pokryciu: spec, którego wszystkie przypadki mają tag `stub` (albo `level: smoke`), liczy się osobno (jak `indirect`): kolumna/kolor `stub`, procent z realnych speców, `declared-never-invoked` dla węzła z samym stubem = info nie warning | S17: po stubach mapa pokazuje 100 % i 26 „dead declarations”, które są artefaktem promptu stubów | S | do napisania |
+| **S23** | `declared-never-invoked` tylko dla źródeł agent/skill/command (krawędzie skrypt→skrypt i instruction-file→skrypt pomijane albo zebrane w jeden info) + opcja kilku `--db` / import starych runów w `export-atlas` | S17: 36 z 44 info to `tests/gauge-ts/**`, których żaden eval nie wywoła; stare runy weles-js zostały w drugiej bazie | S | do napisania |
 
 Drobne (bez strumienia, 15–30 min każde): `RenderOptions` + `svg`/`fence` (uwaga S1); wspólny helper `readInstructionPatterns`
 (scanner vs watcher, uwaga S2/S4); próg confidence dla `group-mismatch` (uwaga S9); `atlas lint <graph.json>` powinien
