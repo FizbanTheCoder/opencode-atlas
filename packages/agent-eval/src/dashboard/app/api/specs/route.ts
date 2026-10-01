@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join, basename, relative, isAbsolute } from 'node:path';
-import { validateSpecContent, specFileName, isValidSpecName } from '../../../lib/spec-validate';
+import { buildGraph, loadConfig } from 'opencode-atlas';
+import { validateSpecContent, specFileName, isValidSpecName, knownTargetsFromGraph, type KnownTargets } from '../../../lib/spec-validate';
 import { existingAllowedProject } from '../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,16 @@ export const dynamic = 'force-dynamic';
 /** Resolve the evals directory for a project (defaults to <project>/evals). */
 function evalsDirFor(project: string): string {
   return join(resolve(project), 'evals');
+}
+
+/** Agents / skills / commands the project declares (atlas graph) — lets the editor flag unknown targets. */
+async function knownTargetsFor(project: string | null): Promise<KnownTargets | undefined> {
+  if (!project) return undefined;
+  try {
+    return knownTargetsFromGraph(await buildGraph(project, await loadConfig(project)));
+  } catch {
+    return undefined;
+  }
 }
 
 /** GET /api/specs?project=<path>            -> { specs: string[] }
@@ -59,8 +70,9 @@ export async function POST(request: NextRequest) {
   const content = body.content ?? '';
   // Dry-run validation for the editor's "Validate" button (no file written).
   if (body.validateOnly) {
-    const v = validateSpecContent(content);
-    return NextResponse.json({ ok: v.ok, errors: v.errors });
+    const known = await knownTargetsFor(body.project ? existingAllowedProject(body.project.trim()) : null);
+    const v = validateSpecContent(content, known);
+    return NextResponse.json({ ok: v.ok, errors: v.errors, warnings: v.warnings });
   }
 
   const project = (body.project ?? '').trim();
@@ -73,9 +85,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid project directory' }, { status: 400 });
   }
 
-  const validation = validateSpecContent(content);
+  const validation = validateSpecContent(content, await knownTargetsFor(projAbs));
   if (!validation.ok) {
-    return NextResponse.json({ error: 'Invalid spec', errors: validation.errors }, { status: 400 });
+    return NextResponse.json({ error: 'Invalid spec', errors: validation.errors, warnings: validation.warnings }, { status: 400 });
   }
 
   const fileName = specFileName(rawName);
@@ -90,7 +102,7 @@ export async function POST(request: NextRequest) {
   try {
     mkdirSync(dir, { recursive: true });
     writeFileSync(target, content, 'utf-8');
-    return NextResponse.json({ ok: true, name: fileName, path: target }, { status: 201 });
+    return NextResponse.json({ ok: true, name: fileName, path: target, warnings: validation.warnings }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }

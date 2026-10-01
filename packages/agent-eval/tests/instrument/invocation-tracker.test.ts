@@ -155,3 +155,25 @@ describe('buildInvocationReport', () => {
     expect(report.agentName).toBe('my-agent');
   });
 });
+
+describe('buildInvocationReport on Windows paths', () => {
+  it('detects skill and command loads when the trace uses backslashes or absolute Windows paths', () => {
+    const trace: TraceEntry[] = [
+      entry('file_read', 'read', 'C:\\Users\\dev\\proj\\.opencode\\skills\\gauge-spec-guard\\SKILL.md'),
+      entry('file_read', 'read', '.opencode\\commands\\opsx-apply.md'),
+      entry('file_read', 'read', 'C:/Users/dev/proj/.opencode/skills/typescript/SKILL.md'),
+    ];
+
+    const report = buildInvocationReport(trace, 'test-wizard', ['gauge-spec-guard'], [], ['opsx-apply']);
+
+    expect(report.skillsLoaded.sort()).toEqual(['gauge-spec-guard', 'typescript']);
+    expect(report.commandsLoaded).toEqual(['opsx-apply']);
+    expect(report.skillsMissing).toEqual([]);
+    expect(report.commandsMissing).toEqual([]);
+  });
+
+  it('does not treat a nested path segment as the skill name', () => {
+    const trace: TraceEntry[] = [entry('file_read', 'read', 'C:\\proj\\.opencode\\skills\\a\\b\\SKILL.md')];
+    expect(buildInvocationReport(trace, 'x', [], []).skillsLoaded).toEqual([]);
+  });
+});

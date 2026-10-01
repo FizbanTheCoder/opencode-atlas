@@ -234,6 +234,7 @@ grupę dostaje z `permission.task` (większość dzieci w jednej grupie).
 | D15 | literały `.opencode/…`, `artifacts/…`, `*.state`, `*-state.json`, `checkpoint.json` w backtickach lub w kodzie (`path.join`) | → `state-file` `mentions` (kierunek nieznany) | treść + kod |
 | D16 | nagłówki `Where you may write` / `must NEVER write` → ścieżki pod nimi | → `state-file`/ścieżka `writes` (allow) / meta `deniedWrites` | treść |
 | D17 | placeholdery komend: `@<ścieżka-z-kropką-lub-slashem>` = include pliku (NIE agent), `` !`…` `` = shell | command → file `reads`; command → external | treść |
+| D18 | `skill://<nazwa>` (URI, konwencja agent-eval) — nazwa lub katalog skilla | agent/command → skill `uses-skill` (poza promptem agenta/komendy: `mentions`); nieznana nazwa → `external` | treść |
 
 Lint deterministyczny: brak `description`; SKILL.md bez frontmatteru; `name` ≠ katalog; `name` łamie regex;
 `permission.task` wskazuje nieistniejącego agenta; `@x` do nieistniejącego agenta; skrypt/plik z D7/D13/D15 nie istnieje

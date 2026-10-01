@@ -6,6 +6,7 @@ import { initCommand } from './init.js';
 import { dashboardCommand } from './dashboard.js';
 import { generateCommand } from './generate.js';
 import { mapCommand } from './map.js';
+import { exportAtlasCommand } from './export-atlas.js';
 
 const program = new Command()
   .name('agent-eval')
@@ -19,5 +20,6 @@ program.addCommand(initCommand);
 program.addCommand(dashboardCommand);
 program.addCommand(generateCommand);
 program.addCommand(mapCommand);
+program.addCommand(exportAtlasCommand);
 
 await program.parseAsync(process.argv);

@@ -1,7 +1,7 @@
 import type { EdgeKind } from "../model.js";
 
 /**
- * Deterministic reference patterns D2–D9, D13, D15–D17 from docs/conventions.md §6.
+ * Deterministic reference patterns D2–D9, D13, D15–D18 from docs/conventions.md §6.
  * Everything here is line-based so that every hit carries a file line as evidence.
  * D1 (permission.task), D10 (command `agent:`), D11 (opencode.json), D12 (prompt include) live in graph.ts
  * because they read frontmatter/JSON rather than prose.
@@ -51,6 +51,8 @@ const KEBAB = /^(?:[a-z0-9][a-z0-9-]*\/)?[a-z0-9][a-z0-9-]*$/;
 const AT_MENTION = /(^|[^\w@./-])@((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?![\w/])/g;
 // D4 — explicit SKILL.md path. Captures the directory name.
 const SKILL_PATH = /\.opencode\/[A-Za-z0-9._-]+\/([A-Za-z0-9._-]+)\/SKILL\.md/g;
+// D18 — `skill://<name>` URI (agent-eval prompt convention). Skill name or directory name; unknown names become externals.
+const SKILL_URI = /\bskill:\/\/([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)/g;
 // D6 — backticked token
 const BACKTICK = /`([^`\n]+)`/g;
 // D7 — script invocation
@@ -116,6 +118,13 @@ export function extractReferences(text: string, opts: ExtractOptions): RawRef[] 
       const dir = m[1]!;
       const name = registry.skillDirs.get(dir) ?? dir;
       add({ ...base, rule: "D4", target: "skill", name, edge: skillEdgeFor(source) });
+    }
+
+    // D18 skill:// URI
+    for (const m of line.matchAll(SKILL_URI)) {
+      const raw = m[1]!;
+      const name = registry.skills.has(raw) ? raw : (registry.skillDirs.get(raw) ?? raw);
+      add({ ...base, rule: "D18", target: "skill", name, edge: skillEdgeFor(source), ...(name !== raw ? { via: raw } : {}) });
     }
 
     // D5 rule-card heading

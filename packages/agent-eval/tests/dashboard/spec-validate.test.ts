@@ -3,6 +3,7 @@ import {
   validateSpecContent,
   specFileName,
   isValidSpecName,
+  knownTargetsFromGraph,
 } from '../../src/dashboard/lib/spec-validate.js';
 
 const VALID = `agent: greeter
@@ -117,5 +118,65 @@ describe('isValidSpecName', () => {
   it('rejects traversal / unsafe names', () => {
     expect(isValidSpecName('../evil')).toBe(false);
     expect(isValidSpecName('a/b')).toBe(false);
+  });
+});
+
+describe('validateSpecContent with known targets (atlas graph)', () => {
+  const graph = {
+    nodes: [
+      { id: 'agent:test-wizard', kind: 'agent', name: 'test-wizard', meta: {} },
+      { id: 'agent:test-wizard/test-wizard-qualify', kind: 'agent', name: 'test-wizard/test-wizard-qualify', meta: { shortName: 'test-wizard-qualify' } },
+      { id: 'agent:greeter', kind: 'agent', name: 'greeter', meta: {} },
+      { id: 'skill:gauge-code-guard', kind: 'skill', name: 'gauge-code-guard', meta: { dirName: 'gauge-code-guard' } },
+      { id: 'skill:conventions', kind: 'skill', name: 'conventions', meta: { dirName: 'dir-vs-name' } },
+      { id: 'command:greet', kind: 'command', name: 'greet', meta: { agent: 'greeter' } },
+    ],
+    edges: [
+      { from: 'agent:test-wizard', to: 'agent:test-wizard/test-wizard-qualify', kind: 'delegates-to' },
+      { from: 'agent:test-wizard', to: 'skill:gauge-code-guard', kind: 'uses-skill' },
+      { from: 'command:greet', to: 'agent:greeter', kind: 'delegates-to' },
+    ],
+  };
+  const known = knownTargetsFromGraph(graph);
+
+  it('knownTargetsFromGraph collects names, aliases and static edges', () => {
+    expect(known.agents).toEqual(['greeter', 'test-wizard', 'test-wizard/test-wizard-qualify']);
+    expect(known.aliases).toEqual({ 'test-wizard-qualify': 'test-wizard/test-wizard-qualify', 'dir-vs-name': 'conventions' });
+    expect(known.delegates).toEqual({ 'test-wizard': ['test-wizard/test-wizard-qualify'] });
+    expect(known.usesSkills).toEqual({ 'test-wizard': ['gauge-code-guard'] });
+    expect(known.commands).toEqual(['greet']);
+  });
+
+  it('accepts existing targets, short names and skill directory names', () => {
+    expect(validateSpecContent(`agent: test-wizard-qualify\nparent: test-wizard\nmode: subagent\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`, known)).toEqual({ ok: true, errors: [], warnings: [] });
+    expect(validateSpecContent(`mode: skill\nskill: dir-vs-name\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`, known).ok).toBe(true);
+  });
+
+  it('rejects unknown agent / skill / command / parent with did-you-mean hints', () => {
+    const r = validateSpecContent(`agent: test-wizrd\nparent: wizard-parent\nmode: subagent\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`, known);
+    expect(r.ok).toBe(false);
+    expect(r.errors).toEqual([
+      'agent "test-wizrd" does not exist in this project (did you mean "test-wizard"?).',
+      'parent agent "wizard-parent" does not exist in this project.',
+    ]);
+    expect(validateSpecContent(`mode: skill\nskill: gauge-guard\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`, known).errors[0]).toBe('skill "gauge-guard" does not exist in this project (did you mean "gauge-code-guard"?).');
+    expect(validateSpecContent(`mode: command\ncommand: deploy\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`, known).errors[0]).toBe('command "deploy" does not exist in this project.');
+  });
+
+  it('warns about statically unreachable expectations and parent delegation', () => {
+    const r = validateSpecContent(`agent: greeter\nparent: test-wizard\nmode: subagent\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: invocation\n        expect_subagents: [test-wizard-qualify]\n        expect_skills: [gauge-code-guard]\n        expect_commands: [nope]\n`, known);
+    expect(r.ok).toBe(false);
+    expect(r.errors).toEqual(['test_cases[0].assert[0].expect_commands: command "nope" does not exist in this project.']);
+    expect(r.warnings).toEqual([
+      'parent "test-wizard" never delegates to "greeter" according to the static graph (no @mention / permission.task) — the delegation will probably not happen.',
+      'test_cases[0].assert[0].expect_subagents: "test-wizard-qualify" is not reachable from "greeter" in the static graph (no @mention / permission.task delegates-to edge).',
+      'test_cases[0].assert[0].expect_skills: "gauge-code-guard" is not referenced by "greeter" in the static graph (no uses-skill edge).',
+    ]);
+  });
+
+  it('without known targets behaves as before (no existence checks) and reports parent outside subagent mode', () => {
+    const r = validateSpecContent(`agent: anything\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`);
+    expect(r).toEqual({ ok: true, errors: [], warnings: [] });
+    expect(validateSpecContent(`agent: greeter\nparent: test-wizard\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`).errors).toEqual(['`parent` is only valid when mode is "subagent".']);
   });
 });

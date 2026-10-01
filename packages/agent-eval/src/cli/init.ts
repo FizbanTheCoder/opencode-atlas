@@ -38,14 +38,16 @@ metrics:
 `;
 
 /** Write one eval stub per discovered agent/skill. Returns created filenames. */
-export function generateOpencodeEvalStubs(cwd: string, evalsDir: string): string[] {
+export async function generateOpencodeEvalStubs(cwd: string, evalsDir: string): Promise<string[]> {
   const created: string[] = [];
-  const map = scanProject(cwd);
+  const map = await scanProject(cwd);
   for (const agent of map.agents) {
-    const file = `${agent.name}.eval.yaml`;
+    // Nested agents (`folder/name`) get their short name — the form eval specs and @mentions use.
+    const name = agent.shortName ?? agent.name;
+    const file = `${name}.eval.yaml`;
     const dest = join(evalsDir, file);
     if (existsSync(dest)) continue;
-    writeFileSync(dest, agentStubYaml(agent.name), 'utf-8');
+    writeFileSync(dest, agentStubYaml(name), 'utf-8');
     created.push(file);
   }
   for (const skill of map.skills) {
@@ -101,7 +103,7 @@ test_cases:
 export const initCommand = new Command('init')
   .description('Initialize agent-eval project structure')
   .option('--from-opencode', 'Generate eval stubs from OpenCode project')
-  .action((opts: { fromOpencode?: boolean }) => {
+  .action(async (opts: { fromOpencode?: boolean }) => {
     const cwd = process.cwd();
     const evalsDir = join(cwd, 'evals');
     const configPath = join(cwd, 'agent-eval.config.yaml');
@@ -135,7 +137,7 @@ export const initCommand = new Command('init')
       console.log('\n  --from-opencode: Scanning for agents and skills...');
       const opencodeDir = join(cwd, '.opencode');
       if (existsSync(opencodeDir)) {
-        const created = generateOpencodeEvalStubs(cwd, evalsDir);
+        const created = await generateOpencodeEvalStubs(cwd, evalsDir);
         if (created.length === 0) {
           console.log('  Found .opencode/ — stubs already exist or nothing to generate.');
         } else {

@@ -247,13 +247,59 @@ Try it against the bundled fixtures in `examples/greeter-project` and `examples/
 
 Open a run's detail page to review each test case with its **input (prompt)**, output, and assertions in view. If the automated verdict is wrong, use **Mark pass / Mark fail / Clear override** (with an optional note) to set the saved verdict. The automated result is kept for the audit trail, while the **effective** status (manual override when present) drives the run status and all statistics.
 
-## Project Discovery
+## Static map & atlas export
 
-Scan a project to discover agents, skills, and eval coverage:
+agent-eval has **one** static scanner: [opencode-atlas](../atlas/README.md) (`buildGraph`, workspace
+dependency). `map`, the dashboard `/api/map` route, `init --from-opencode` and the spec validation all read the same
+`AtlasGraph`, so they agree with `atlas scan` / `atlas lint` / `atlas render`. Nested agents are named the way OpenCode
+registers them (`test-wizard/test-wizard-qualify`); eval specs may keep using the short name — it resolves through the
+atlas alias (`meta.shortName`), ambiguous short names are reported.
 
 ```bash
-agent-eval map --dir .
+agent-eval map --dir <project>              # agents (mode, delegations, skills), skills, commands, scripts, lint summary
+agent-eval map --dir <project> --lint       # every atlas lint issue; exit code 1 when there are errors
+agent-eval map --dir <project> --graph      # Mermaid — byte-identical to `atlas render <project> --format mermaid --fence`
+agent-eval map --dir <project> --json       # ProjectMap (agents/skills/commands/scripts/dependencies/issues)
+agent-eval map --dir <project> --atlas-json # raw graph.json
 ```
+
+### `export-atlas` — runtime + eval coverage for the atlas map
+
+```bash
+agent-eval export-atlas --project <path|name> [--branch <name>|all] [--since <iso>] \
+                        [--evals-dir <dir>] [--db <sqlite>] [--out atlas-runtime.json|-]
+# then, in packages/atlas:
+atlas scan <project> --out g.json && atlas overlay g.json atlas-runtime.json --out g.rt.json && atlas coverage g.rt.json
+```
+
+Writes `atlas-runtime.json` (contract in `docs/tasks/overlay-coverage.md`):
+
+- `nodes[<atlas id>].runtime` — `{ invocations, lastSeen, runIds }`: runs in the window in which the agent / skill /
+  command was used (`runs.used_*` plus traces: subtask parts, `task` tool payloads, `SKILL.md` / command reads).
+- `edges["<from>-><to>"]` — calls observed in traces: primary agent → subagent / skill / command (the primary is the
+  spec's `parent` for subagent specs and the command's frontmatter agent for command specs).
+- `nodes[<id>].evals` — `{ specs, cases, lastRun: { runId, status, passRate, timestamp, cases, passed, spec } }` for the
+  spec's declared target. Nodes reached only through `parent`, `expect_subagents` / `expect_skills` / `expect_commands`
+  or a command's agent get `indirect: true` + `indirectSpecs`. `passRate` honours manual review overrides.
+- `unmatched[]` — names from runs or specs that do not exist in the graph (`{ name, kind, invocations, source, specs }`).
+- `window` — `{ runs, from, to, branch?, since? }`. Default window: all active runs of the project **on the project's
+  current git branch**; when that is empty the command lists the branches that do have runs. `--branch all` disables
+  the filter. `--project` accepts a directory or a project name recorded in the DB (path matching is separator- and
+  case-tolerant). Evals directory: `--evals-dir` → `<project>/evals` → config `evals_dir`. Missing DB, missing evals
+  dir, invalid specs and unmatched names are printed, never swallowed.
+
+### Spec validation
+
+`run` (via `filterSpecsForProject`) and the dashboard editor (`/api/specs`, `validateSpecContent(content, known)`)
+check specs against the graph: an `agent` / `skill` / `command` / `parent` that does not exist is an error with a
+*did you mean …?* hint; a `parent` that never delegates to the agent, or `expect_subagents` / `expect_skills` /
+`expect_commands` the agent's prompt and `permission.task` never reference, are warnings (the run proceeds, the
+assertion will most likely fail).
+
+### Dashboard `/api/map`
+
+`GET /api/map?project=<path>[&branch=<name>|all]` → `{ graph: AtlasGraph, runtime: AtlasRuntime, summary, warnings }`
+(`summary` = runs, covered / indirect / failing / uncovered nodes, unmatched names). The map page (S6) renders it.
 
 ## Budgets
 
