@@ -74,3 +74,17 @@ Testy na wszystkich czterech kombinacjach: llm-providers 55, atlas 212, agent-ev
 - Cache pnpm na Windows nie skraca `install` istotnie (better-sqlite3/esbuild/sharp i tak są pobierane jako prebuilt);
   job Windows jest ~1,5× wolniejszy od Ubuntu.
 
+### Dogrywka po v0.6.1 (branch `fix/ci-sqlite-teardown`)
+Bieg CI na tagu `v0.6.1` (ten sam commit, który przeszedł na `main`) padł na **windows/Node 24**: natywny abort workera vitest
+w `agent-eval` — „Assertion failed: (env) != nullptr" w `node::RemoveEnvironmentCleanupHook` ze stosu
+`Statement::scalar deleting destructor` (better-sqlite3 11.10), potem `ERR_IPC_CHANNEL_CLOSED`. Przyczyna: trzy pliki testowe
+otwierały `initDatabase(':memory:')` w `beforeEach` i nigdy nie zamykały uchwytu (`tests/runner/opencode-cli-runner.integration`,
+`tests/storage/session-log-recorder`, `tests/storage/session-logs`) — przy wyjściu procesu destruktory `Statement` biegną po
+rozbiórce środowiska Node. Poprawka: `afterEach(() => db.close())` w tych plikach; pozostałe 12 plików z bazą zamykały ją już
+wcześniej. Abort **wrócił** w biegu PR #2 mimo zamkniętych baz (to samo miejsce stosu), więc przyczyna leży w bibliotece: Node
+24.19 zmienił `node::ObjectWrap` tak, że destruktor zdejmuje hook sprzątający środowiska, a przy GC po rozbiórce
+środowiska to abortuje proces — dotyczy better-sqlite3 11/12 (`node::ObjectWrap`), nie 13 (N-API; wiele projektów
+zrobiło ten sam ruch w 2026). Lokalny Node 24.18 nie ma tej zmiany, dlatego lokalnie nigdy nie wystąpiło.
+**better-sqlite3 podniesione do `^13.0.3`** w `agent-eval` i dashboardzie (jedyne miejsca), bez zmian w kodzie; lockfile
+−240 linii (13 ma binarkę w pakiecie, bez `prebuild-install`). Lokalnie: build, typecheck, dashboard `tsc`, 643 testy OK.
+

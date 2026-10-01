@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import type Database from 'better-sqlite3';
 import { initDatabase } from '../../src/storage/database.js';
 import { insertSessionLog, getSessionLog, getSessionLogsForRun } from '../../src/storage/session-logs.js';
@@ -18,6 +18,13 @@ describe('session-logs storage', () => {
       INSERT INTO test_cases (id, run_id, case_id, status, output)
       VALUES ('tc-1', 'run-1', 'case-1', 'pass', 'output')
     `).run();
+  });
+
+  // Close the handle after every test: a Database left open when the vitest worker exits makes better-sqlite3 run
+  // Statement destructors during Node's environment teardown — seen as a native abort ("Assertion failed: (env) !=
+  // nullptr", ERR_IPC_CHANNEL_CLOSED) on Windows / Node 24 in CI, 2026-10-01.
+  afterEach(() => {
+    db.close();
   });
 
   test('inserts session log', () => {
