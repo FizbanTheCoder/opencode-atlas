@@ -20,8 +20,8 @@ describe('generateOpencodeEvalStubs', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('writes one stub per discovered agent and skill instead of a hardcoded opencode-default', () => {
-    const created = generateOpencodeEvalStubs(dir, join(dir, 'evals'));
+  it('writes one stub per discovered agent and skill instead of a hardcoded opencode-default', async () => {
+    const created = await generateOpencodeEvalStubs(dir, join(dir, 'evals'));
     expect(created.sort()).toEqual(['demo-skill.eval.yaml', 'greeter.eval.yaml']);
     const greeter = readFileSync(join(dir, 'evals', 'greeter.eval.yaml'), 'utf-8');
     expect(greeter).toContain('agent: greeter');

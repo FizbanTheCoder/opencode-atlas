@@ -299,29 +299,68 @@ export interface ComplianceReport {
 }
 
 // --- Project Discovery ---
+// Produced by src/discovery/atlas-adapter.ts from an opencode-atlas graph (one scanner for CLI, dashboard and evals).
 
 /** Info about a discovered agent. */
 export interface AgentInfo {
+  /** Atlas node id (`agent:<name>`). */
+  id: string;
+  /**
+   * Canonical OpenCode name: path inside `.opencode/agents/` without `.md`
+   * (`test-wizard/test-wizard-qualify` for a nested file).
+   */
   name: string;
+  /** File basename when the agent lives in a sub-directory — what prompts and eval specs usually write. */
+  shortName?: string;
+  /** Absolute path of the agent markdown (or of opencode.json for inline agents). */
   filepath: string;
   description: string;
+  /** Canonical names of agents this one delegates to (`delegates-to` edges; unresolved targets keep the raw name). */
   subagents: string[];
+  /** Skill names this agent uses (`uses-skill` edges). */
   skills: string[];
+  /** Flattened OpenCode `permission` frontmatter (nested objects are JSON-encoded). */
   permissions: Record<string, string>;
+  /** Frontmatter `mode` (`primary` | `subagent` | `all`) when declared. */
+  mode?: string;
+  /** Frontmatter `model` when declared. */
+  model?: string;
+  /** Group assigned by atlas (dash-prefix heuristic or atlas.config groups). */
+  group?: string;
 }
 
 /** Info about a discovered skill. */
 export interface SkillInfo {
+  id: string;
   name: string;
   filepath: string;
   description: string;
+  /** Kept for backwards compatibility; `triggers` is not an OpenCode field and atlas does not parse it. */
   triggers: string[];
+  group?: string;
 }
 
 /** Info about a discovered command. */
 export interface CommandInfo {
+  id: string;
   name: string;
   filepath: string;
+  description?: string;
+  /** Frontmatter `agent` the command runs as. */
+  agent?: string;
+  group?: string;
+}
+
+/** Info about a discovered script / custom tool (`.opencode/scripts`, `.opencode/tools`, skill scripts). */
+export interface ScriptInfo {
+  id: string;
+  /** Project-relative posix path (atlas node name). */
+  name: string;
+  filepath: string;
+  /** `script` | `tool` */
+  role: string;
+  /** False when a prompt references the script but the file does not exist. */
+  exists: boolean;
 }
 
 /** Parsed AGENTS.md data. */
@@ -332,11 +371,27 @@ export interface AgentsMdInfo {
   architecture: string;
 }
 
-/** Dependency edge between agents/skills. */
+/** Dependency edge between agents/skills/commands/scripts (atlas edge, names as OpenCode knows them). */
 export interface Dependency {
   from: string;
   to: string;
-  type: 'subagent' | 'skill';
+  type: 'subagent' | 'skill' | 'command' | 'script';
+  /** `static` (parsed from files) or `llm` (atlas enrich). */
+  source?: string;
+  /** `<path>:<line>: <matched line>` — where the reference was found. */
+  evidence?: string;
+  /** Atlas detection rule (D1..D18). */
+  rule?: string;
+}
+
+/** Lint issue reported by atlas for the scanned project. */
+export interface ProjectIssue {
+  rule: string;
+  severity: 'error' | 'warning' | 'info';
+  message: string;
+  nodeId?: string;
+  path?: string;
+  line?: number;
 }
 
 /** Complete project map from discovery scan. */
@@ -344,8 +399,16 @@ export interface ProjectMap {
   agents: AgentInfo[];
   skills: SkillInfo[];
   commands: CommandInfo[];
+  scripts: ScriptInfo[];
   agentsMd: AgentsMdInfo | null;
   dependencies: Dependency[];
+  /** Atlas lint issues (errors first). */
+  issues: ProjectIssue[];
+  /**
+   * The full atlas graph the map was derived from (`AtlasGraph` from opencode-atlas).
+   * Typed loosely so that types.ts stays dependency-free; cast at the call site.
+   */
+  graph: unknown;
 }
 
 // --- Invocation Tracking ---
