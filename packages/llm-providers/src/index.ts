@@ -1,0 +1,14 @@
+export * from "./settings.js";
+export { resolveSettings, findProvider, formatOrigin, LAYERS, type Layer, type Origin, type ResolvedProvider, type ResolvedRole, type ResolvedSettings, type SettingsFile, type CliOverrides, type ExtraLayer, type ResolveOptions } from "./resolve.js";
+export { resolveCredential, credentialStatus, readOpenCodeAuth, openCodeAuthPath, findExecutable, type CredentialStatus, type ResolvedCredential, type CredentialEnv, type OpenCodeAuthEntry } from "./credentials.js";
+export { maskSecret, redact, isSecretKey, looksLikeSecret } from "./mask.js";
+export { LlmError, extractJson, jsonInstruction, systemBlocks, systemText, type LlmClient, type CompleteRequest, type CompleteResult, type ChatMessage, type SystemBlock, type Effort, type StopReason } from "./clients/types.js";
+export { AnthropicClient, describeAnthropicError, type AnthropicClientOptions } from "./clients/anthropic.js";
+export { OpenAICompatibleClient, type OpenAICompatibleOptions, type FetchLike } from "./clients/openai-compatible.js";
+export { HarnessClient, parseOpenCodeRun, parseClaudeResult, defaultHarnessExec, type HarnessClientOptions, type HarnessExec, type HarnessExecResult, type ParsedHarnessOutput } from "./clients/harness.js";
+export { createClient, createClientFor, withUsageLog, testProvider, type CreateClientOptions, type LoggedLlmClient, type ProviderTestResult } from "./client-factory.js";
+export { listModels, CLAUDE_CODE_MODELS, type ListModelsOptions, type ModelList } from "./models.js";
+export { recordUsage, readUsage, summarizeUsage, addUsage, computeCost, formatUsage, UsageRecorder, EMPTY_USAGE, type Usage, type UsageRecord, type UsageBucket, type UsageGroupKey, type RecordUsageOptions, type ReadUsageOptions } from "./usage.js";
+export { doctor, type DoctorFinding, type DoctorOptions } from "./doctor.js";
+export { setRoleBinding, setProvider, removeProvider, setUsageLog, settingsFileFor, type EditTarget, type Scope, type SetRoleResult } from "./edit.js";
+export { attachProvidersCli, formatProviderList, formatDoctor, parseCredentialSpec, credentialLabel, publicView, type ProvidersCliOptions, type PublicSettingsView } from "./cli.js";

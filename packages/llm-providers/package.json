@@ -1,0 +1,38 @@
+{
+  "name": "llm-providers",
+  "version": "0.1.0",
+  "description": "Shared LLM provider/credential/model settings for opencode-atlas and agent-eval: per-tool layered settings (defaults → user → project → env → CLI) with origin tracking, Anthropic / OpenAI-compatible (OpenRouter, OpenCode Zen) / harness (opencode, claude-code) clients, model listing, usage registry.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.129.0",
+    "commander": "^13.1.0",
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}
