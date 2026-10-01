@@ -81,6 +81,10 @@ w `agent-eval` — „Assertion failed: (env) != nullptr" w `node::RemoveEnviron
 otwierały `initDatabase(':memory:')` w `beforeEach` i nigdy nie zamykały uchwytu (`tests/runner/opencode-cli-runner.integration`,
 `tests/storage/session-log-recorder`, `tests/storage/session-logs`) — przy wyjściu procesu destruktory `Statement` biegną po
 rozbiórce środowiska Node. Poprawka: `afterEach(() => db.close())` w tych plikach; pozostałe 12 plików z bazą zamykały ją już
-wcześniej. Jeśli abort wróci na Node 24, następny krok to podniesienie `better-sqlite3` do 12/13 (osobny, mały strumień —
-dotyka też dashboardu).
+wcześniej. Abort **wrócił** w biegu PR #2 mimo zamkniętych baz (to samo miejsce stosu), więc przyczyna leży w bibliotece: Node
+24.19 zmienił `node::ObjectWrap` tak, że destruktor zdejmuje hook sprzątający środowiska, a przy GC po rozbiórce
+środowiska to abortuje proces — dotyczy better-sqlite3 11/12 (`node::ObjectWrap`), nie 13 (N-API; wiele projektów
+zrobiło ten sam ruch w 2026). Lokalny Node 24.18 nie ma tej zmiany, dlatego lokalnie nigdy nie wystąpiło.
+**better-sqlite3 podniesione do `^13.0.3`** w `agent-eval` i dashboardzie (jedyne miejsca), bez zmian w kodzie; lockfile
+−240 linii (13 ma binarkę w pakiecie, bez `prebuild-install`). Lokalnie: build, typecheck, dashboard `tsc`, 643 testy OK.
 
