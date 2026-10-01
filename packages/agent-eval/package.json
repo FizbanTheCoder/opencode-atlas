@@ -27,7 +27,6 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@opencode-ai/sdk": "1.18.19",
     "better-sqlite3": "^13.0.3",
     "commander": "^13.0.0",
     "llm-providers": "workspace:*",

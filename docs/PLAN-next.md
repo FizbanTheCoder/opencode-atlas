@@ -11,12 +11,12 @@ dziennik) → brief strumienia w `docs/tasks/`. Zasady pracy: `docs/tasks/README
 | | |
 |---|---|
 | Repo | `https://github.com/FizbanTheCoder/opencode-atlas` (prywatne), lokalnie `C:/Users/lzie2/src/fizban_open_code_visualization` |
-| Ostatni stabilny stan | tag **`v0.6.2`** (main, 2026-10-01) — S1–S12 zmergowane; CI zielone na `main` (Actions → `CI`); better-sqlite3 13 |
+| Ostatni stabilny stan | tag **`v0.7.0`** (main, 2026-10-01) — S1–S13 zmergowane; CI zielone na `main` (Actions → `CI`); better-sqlite3 13; brak `@opencode-ai/sdk` |
 | Pakiety | `packages/atlas` (CLI `atlas`), `packages/agent-eval` (CLI `agent-eval` + dashboard Next.js), `packages/llm-providers` (biblioteka) |
-| Testy na `v0.6.2` | llm-providers 55 · atlas 212 · agent-eval 643 (+4 skipped na Windows, +3 na Linuksie) · dashboard `tsc` czysty · `next build` OK — to samo liczy CI na Ubuntu i Windows |
+| Testy na `v0.7.0` | llm-providers 55 · atlas 212 · agent-eval 654 (+4 skipped na Windows, +3 na Linuksie) · dashboard `tsc` czysty · `next build` OK — to samo liczy CI na Ubuntu i Windows |
 | Tożsamość commitów | **tylko** `Leszek Zieliński <leszek.zielinski@aol.com>` (FizbanTheCoder); repo-lokalny `git config` już ustawiony; w nowym klonie ustaw ręcznie |
 | Zakazane | `C:/Users/lzie2/src/1und1` (weles-js) — tylko odczyt; dashboard uruchamiać z `AGENT_EVAL_READONLY_PATHS=C:/Users/lzie2/src/1und1` |
-| Poświadczenia LLM | domyślnie: atlas `enrich` → Anthropic (klucz **nieustawiony**), agent-eval `runner/judge/generate` → OpenCode (harness, `auth.json`); `providers list` pokazuje stan |
+| Poświadczenia LLM | domyślnie: atlas `enrich` → Anthropic (klucz **nieustawiony**), agent-eval `runner/judge/generate` → OpenCode (harness, `auth.json`); `providers list` pokazuje stan; od S13 `generate` też idzie przez bibliotekę (bez `opencode serve`) |
 
 Projekty testowe: `packages/agent-eval/examples/*-project` (greeter, orchestrator, calculator, writer, gauge-skill),
 `packages/atlas/fixtures/{gauge-wizard,synthetic}`, realny: weles-js (odczyt). Baza runów: `packages/agent-eval/agent-eval.db`
@@ -46,7 +46,7 @@ Nie uruchamiaj więcej niż 3 workerów naraz (pamięć; wczoraj 3 Claude + dash
 | ID | Zadanie | Dlaczego teraz | Rozmiar | Brief |
 |---|---|---|---|---|
 | ~~S12~~ | ✅ **zmergowane 2026-10-01 (v0.6.1, dogrywka v0.6.2: better-sqlite3 13 — Node 24.19+ abortował workera vitest)** — CI: Ubuntu+Windows × Node **22/24** (nie 20: pnpm 11 wymaga ≥ 22.13), `next build`, smoke CLI; `map-perf` budżety tylko lokalnie, `db-schema` z `mkdtemp`+`close` | PR #1; 3 biegi do zielonego | S | `docs/tasks/ci.md` |
-| **S13** | Generator przypadków (`packages/agent-eval/src/generator/case-generator.ts`) na `llm-providers` (rola `generate`), usunięcie zależności `@opencode-ai/sdk` jeśli nic innego jej nie używa | ostatnia ścieżka LLM poza biblioteką; blokuje wybór dostawcy dla `generate` | S | do napisania |
+| ~~S13~~ | ✅ **zmergowane 2026-10-01 (v0.7.0)** — generator na `llm-providers` (`--provider/--model`, schemat JSON, raport odrzuconych elementów), `@opencode-ai/sdk` usunięte | żywy test: greeter, 7 przypadków, 0,05 USD | S | `docs/tasks/generator-providers.md` |
 | **S14** | Walidacja renderów: Mermaid parserem (`@mermaid-js/mermaid-cli` lub `mermaid` + jsdom w teście), instalacja `d2` (`scoop install d2`) i test SVG, otwarcie vaultu Obsidian + Dataview | rendery sprawdzone tylko strukturalnie | S | do napisania |
 | **S15** | Pamięć dashboardu/watchera: profil `next dev` przy długim SSE na weles-js (wczoraj 6,5 GB), limit historii watchera, `close()` po rozłączeniu klienta, test obciążeniowy | ryzyko dla codziennego użycia | M | do napisania |
 | **S16** | Live-testy dostawców z kluczami: Anthropic, OpenRouter, OpenCode Zen (po ustawieniu kluczy przez Ciebie); keyring systemowy (Windows Credential Manager) jako źródło `credential.kind: "keyring"` | dziś tylko mocki; keyring odłożony w S11 | M | do napisania |

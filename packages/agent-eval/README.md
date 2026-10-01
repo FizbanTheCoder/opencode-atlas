@@ -40,7 +40,7 @@ agent-eval is cross-platform (portable filesystem copies, `git`/`git worktree` v
 | `history` | List previous eval runs | `--agent`, `--limit <n>` |
 | `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
 | `init` | Initialize project structure | `--from-opencode` |
-| `generate` | Generate eval specs from project analysis | `--agent` |
+| `generate` | Generate eval specs from agent definitions with the LLM bound to the `generate` role (no `opencode serve`) | `--agent`, `--all`, `--append`, `--provider`, `--model` |
 | `map` | Discover and map project agents and skills | `--dir <path>` |
 | `dashboard` | Launch the eval results dashboard | `--port <port>` |
 
@@ -257,6 +257,13 @@ Layers, weakest first: built-in (everything on the OpenCode harness — no key, 
 `~/.config/agent-eval/agent-eval.llm.yaml` → `<project>/.agent-eval/agent-eval.llm.yaml` or the `llm:` section of
 `agent-eval.config.yaml` (legacy `runner.model` still works and is shown with its origin) → `AGENT_EVAL_LLM_PROVIDER`,
 `AGENT_EVAL_LLM_JUDGE_MODEL`, `AGENT_EVAL_LLM_<PROVIDER>_API_KEY`, … → `--runner-model`, `--judge-provider`, `--judge-model`.
+
+`agent-eval generate` (S13) uses the `generate` role the same way: `--provider` / `--model` override the binding for one
+run, the reply is requested as JSON (schema-enforced where the provider supports it, otherwise extracted from the text),
+each file header records `# Model: <provider>/<model>`, and every call is usage-logged under `agent-eval generate`.
+The legacy `runner.model` is **not** used for generation — it describes the agent under test, not the model writing its
+tests. Items the model returns without a `prompt` are reported and skipped; a credential/model error stops the run
+instead of failing once per agent.
 
 ```yaml
 # agent-eval.config.yaml
