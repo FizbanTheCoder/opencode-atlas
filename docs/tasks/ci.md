@@ -7,7 +7,7 @@ status badge w README. Od 2026-09-30 repo nie miało CI (workflow z git-subtree 
 
 ## Zakres
 1. `.github/workflows/ci.yml`:
-   - job `packages`: macierz `ubuntu-latest` × `windows-latest` × Node `20` / `22` (`fail-fast: false`), pnpm z pola
+   - job `packages`: macierz `ubuntu-latest` × `windows-latest` × Node `22` / `24` (`fail-fast: false`), pnpm z pola
      `packageManager` (`pnpm/action-setup@v4`), cache pnpm, `pnpm install --frozen-lockfile`, `pnpm build`,
      `pnpm typecheck`, `tsc --noEmit` dashboardu, `pnpm test`, smoke na zbudowanym CLI (`atlas scan` + `atlas lint --json`
      na `fixtures/gauge-wizard`, `atlas --help`, `agent-eval --help`, `atlas providers list` — bez kluczy LLM i bez
@@ -25,6 +25,12 @@ status badge w README. Od 2026-09-30 repo nie miało CI (workflow z git-subtree 
 4. Usunięcie martwego `packages/agent-eval/.github/workflows/ci.yml` (npm, `master`, ścieżki sprzed monorepo).
 
 ## Decyzje
+- **Node 22/24 zamiast 20/22** (plan zakładał 20/22): `pnpm@11.1.1` z `packageManager` wymaga Node ≥ 22.13 — pierwszy bieg
+  CI padł na `setup-node` z „This version of pnpm requires at least Node.js v22.13". Root `engines.node` podniesiony do
+  `>=22.13` (dotyczy tylko developmentu monorepo); pakiety publikowane zostają na `>=20` (nie jest to sprawdzane przez CI).
+- Test `llm-providers/tests/edit-doctor.test.ts` („gitignored key file is fine…") pisał plik klucza bez trybu — na Linuksie
+  dostaje 644 i `doctor` słusznie ostrzega „chmod 600", przez co asercja `ok` padała (pierwszy bieg CI, Ubuntu). Test pisze
+  teraz plik z `mode: 0o600`; zachowanie produktu bez zmian. Pierwszy raz ten test biegł na Linuksie.
 - `next build` tylko na Ubuntu: `output: 'standalone'` kopiuje drzewo z symlinkami pnpm, co na Windows jest wolne i
   zawodne; typecheck dashboardu (`tsc --noEmit`) leci na obu systemach.
 - Testy live (`*-live.smoke.test.ts`, `copilot-runner` na Windows, `weles-js` w `map-perf`) pozostają `skipIf` — na CI nie
