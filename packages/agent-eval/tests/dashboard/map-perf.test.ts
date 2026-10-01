@@ -91,7 +91,7 @@ describe('synthetic graph (300 nodes)', () => {
     console.log(`[map-perf] synthetic 300: elements ${r.elementsMs.toFixed(1)} ms, dagre layout ${r.layoutMs.toFixed(0)} ms (${r.nodes} nodes, ${r.edges} edges)`);
     expect(r.nodes).toBe(300);
     expect(r.elementsMs).toBeLessThan(100);
-    expect(r.layoutMs).toBeLessThan(2500); // measured ~300 ms alone, up to ~1.3 s with the whole suite in parallel
+    expect(r.layoutMs).toBeLessThan(6000); // measured ~300 ms alone, ~1.3 s with the suite in parallel, >2.5 s with other workloads on the machine (2026-10-01)
   });
 });
 
@@ -104,6 +104,6 @@ describe.skipIf(!existsSync(WELES))('weles-js (real project, read-only)', () => 
     const r = await headlessLayout(graph);
     console.log(`[map-perf] weles-js: scan ${scanMs.toFixed(0)} ms, elements ${r.elementsMs.toFixed(1)} ms, dagre layout ${r.layoutMs.toFixed(0)} ms (${r.nodes} nodes, ${r.edges} edges, ${graph.issues.length} issues)`);
     expect(r.nodes).toBe(graph.nodes.length);
-    expect(r.layoutMs).toBeLessThan(2500);
+    expect(r.layoutMs).toBeLessThan(6000);
   }, 30_000);
 });
