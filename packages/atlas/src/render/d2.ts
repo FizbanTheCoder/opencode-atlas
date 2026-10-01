@@ -1,8 +1,9 @@
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import type { AtlasGraph, AtlasNode, NodeKind } from "../core/model.js";
+import type { AtlasEdge, AtlasGraph, AtlasNode, EdgeRuntimeMeta, NodeKind } from "../core/model.js";
 import type { Renderer, RenderOptions, RenderedFile } from "./types.js";
 import { filterGraph } from "./json.js";
+import { hasOverlay, nodeEvalStatus, nodeInvocations } from "../core/overlay.js";
 
 /**
  * D2 renderer (https://d2lang.com). Reads ONLY the AtlasGraph.
@@ -10,6 +11,9 @@ import { filterGraph } from "./json.js";
  *  - shape + colour per NodeKind via `classes`, label = name, tooltip = summary (≤ 60 chars)
  *  - edge label = EdgeKind; LLM edges dashed (`class: llm`); nodes with an `error` issue outlined in red (`class: error`)
  *  - if the `d2` binary is on PATH, an `.svg` is rendered next to the `.d2` (via stdin/stdout — no temp files)
+ *  - overlay (only when the graph went through `atlas overlay`): node class `covered` (green outline) / `uncovered`
+ *    (grey dashed) / `failing` (red fill); `×N` label + bold for invoked nodes; runtime-only edges orange dotted
+ *    (`class: runtime`), declared-but-never-invoked edges greyed (`class: never_invoked`); a `legend` container
  */
 export interface D2RenderOptions extends RenderOptions {
   /** Also render `<out>.svg` when the `d2` binary is available. Default true. */
@@ -39,6 +43,15 @@ export const D2_KIND_STYLES: Record<NodeKind, KindStyle> = {
 const ERROR_STROKE = "#DC2626";
 const UNGROUPED = "_ungrouped";
 
+/** Overlay styling (S5b). Emitted only when `hasOverlay(graph)`. */
+export const D2_OVERLAY_STYLES = {
+  covered: { stroke: "#16A34A" },
+  uncovered: { stroke: "#9CA3AF" },
+  failing: { fill: "#FECACA", stroke: "#DC2626" },
+  runtimeEdge: { stroke: "#EA580C" },
+  neverInvokedEdge: { stroke: "#D1D5DB" },
+} as const;
+
 const quote = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`;
 
 export const truncate = (s: string, max = 60): string => (s.length <= max ? s : s.slice(0, max - 1).trimEnd() + "…");
@@ -63,10 +76,13 @@ export function d2IdMap(nodes: readonly AtlasNode[]): Map<string, string> {
   return map;
 }
 
+const edgeRuntime = (e: AtlasEdge): EdgeRuntimeMeta | undefined => e.meta?.runtime as EdgeRuntimeMeta | undefined;
+
 export function renderD2(graph: AtlasGraph, options: RenderOptions): string {
   const g = filterGraph(graph, options);
   const ids = d2IdMap(g.nodes);
   const errorNodes = new Set(g.issues.filter((i) => i.severity === "error" && i.nodeId).map((i) => i.nodeId as string));
+  const overlay = hasOverlay(g);
 
   const groups = new Map<string, AtlasNode[]>();
   for (const n of g.nodes) {
@@ -103,13 +119,32 @@ export function renderD2(graph: AtlasGraph, options: RenderOptions): string {
   }
   out.push("  llm: { style.stroke-dash: 3 }");
   out.push(`  error: { style.stroke: ${quote(ERROR_STROKE)}; style.stroke-width: 3 }`);
+  if (overlay) {
+    const o = D2_OVERLAY_STYLES;
+    out.push(`  covered: { style.stroke: ${quote(o.covered.stroke)}; style.stroke-width: 3 }`);
+    out.push(`  uncovered: { style.stroke: ${quote(o.uncovered.stroke)}; style.stroke-dash: 4; style.stroke-width: 2 }`);
+    out.push(`  failing: { style.fill: ${quote(o.failing.fill)}; style.stroke: ${quote(o.failing.stroke)}; style.stroke-width: 3 }`);
+    out.push("  invoked: { style.bold: true }");
+    out.push(`  runtime: { style.stroke: ${quote(o.runtimeEdge.stroke)}; style.stroke-dash: 2; style.stroke-width: 2 }`);
+    out.push(`  never_invoked: { style.stroke: ${quote(o.neverInvokedEdge.stroke)}; style.opacity: 0.6 }`);
+  }
   out.push("}");
   out.push("");
 
   const nodeBlock = (n: AtlasNode, indent: string): void => {
     const classes = [kindPrefix(n.kind)];
     if (errorNodes.has(n.id)) classes.push("error");
-    out.push(`${indent}${ids.get(n.id)}: ${quote(n.name)} {`);
+    let labelText = n.name;
+    if (overlay) {
+      const status = nodeEvalStatus(g, n);
+      if (status !== "none") classes.push(status);
+      const inv = nodeInvocations(n);
+      if (inv > 0) {
+        classes.push("invoked");
+        labelText = `${n.name} ×${inv}`;
+      }
+    }
+    out.push(`${indent}${ids.get(n.id)}: ${quote(labelText)} {`);
     out.push(`${indent}  class: ${classes.length === 1 ? classes[0] : `[${classes.join("; ")}]`}`);
     if (n.summary) out.push(`${indent}  tooltip: ${quote(truncate(n.summary))}`);
     out.push(`${indent}}`);
@@ -128,8 +163,36 @@ export function renderD2(graph: AtlasGraph, options: RenderOptions): string {
     const from = byId.get(e.from);
     const to = byId.get(e.to);
     if (!from || !to) continue;
-    const suffix = e.source === "llm" ? " { class: llm }" : "";
-    out.push(`${ref(from)} -> ${ref(to)}: ${e.kind}${suffix}`);
+    const classes: string[] = [];
+    if (e.source === "llm") classes.push("llm");
+    let edgeLabel: string = e.kind;
+    if (overlay) {
+      const rt = edgeRuntime(e);
+      if (e.source === "runtime") classes.push("runtime");
+      else if (e.meta?.declaredNeverInvoked === true) classes.push("never_invoked");
+      if (rt && rt.invocations > 0) edgeLabel = `${e.kind} ×${rt.invocations}`;
+    }
+    const suffix = classes.length === 0 ? "" : classes.length === 1 ? ` { class: ${classes[0]} }` : ` { class: [${classes.join("; ")}] }`;
+    out.push(`${ref(from)} -> ${ref(to)}: ${edgeLabel}${suffix}`);
+  }
+
+  if (overlay) {
+    const rt = g.meta.runtime!;
+    const pct = rt.coverage.total === 0 ? "n/a" : `${Math.round((rt.coverage.covered / rt.coverage.total) * 100)}%`;
+    out.push("");
+    out.push(`legend: ${quote(`Legend — evals ${rt.coverage.covered}/${rt.coverage.total} (${pct}), ${rt.window.runs} runs (${rt.source})`)} {`);
+    out.push("  near: bottom-left");
+    out.push(`  covered: ${quote("covered by eval (last run passed)")} { class: [agent; covered] }`);
+    out.push(`  failing: ${quote("eval FAILING")} { class: [agent; failing] }`);
+    out.push(`  uncovered: ${quote("no eval spec")} { class: [agent; uncovered] }`);
+    out.push(`  invoked: ${quote("invoked ×N in runs")} { class: [agent; invoked] }`);
+    out.push(`  declared: ${quote("declared")} { class: skill }`);
+    out.push(`  hidden: ${quote("seen in runs")} { class: skill }`);
+    out.push(`  dead: ${quote("declared, never ran")} { class: skill }`);
+    out.push(`  invoked -> declared: ${quote("declared + observed ×N")}`);
+    out.push(`  invoked -> hidden: ${quote("runtime only (undeclared)")} { class: runtime }`);
+    out.push(`  invoked -> dead: ${quote("declared, never invoked")} { class: never_invoked }`);
+    out.push("}");
   }
   return out.join("\n") + "\n";
 }

@@ -1,12 +1,16 @@
-import type { AtlasGraph, AtlasNode, NodeKind } from "../core/model.js";
+import type { AtlasEdge, AtlasGraph, AtlasNode, EdgeRuntimeMeta, NodeKind } from "../core/model.js";
 import type { Renderer, RenderOptions } from "./types.js";
 import { filterGraph } from "./json.js";
+import { hasOverlay, nodeEvalStatus, nodeInvocations, type NodeEvalStatus } from "../core/overlay.js";
 
 /**
  * Mermaid renderer — `flowchart LR` ready to paste into a README / PR description. Reads ONLY the AtlasGraph.
  *  - `subgraph` per group, ungrouped nodes at top level
  *  - node shape + `classDef` per NodeKind, label = name
  *  - static edge `-->|kind|`, LLM edge `-.->|kind|`; nodes with an `error` issue get a red outline via `style`
+ *  - overlay (only after `atlas overlay`): `classDef covered|uncovered|failing` per eval status, `×N` in labels of
+ *    invoked nodes, runtime-only edges orange dotted via `linkStyle`, declared-but-never-invoked edges greyed, legend
+ *    as `%%` comments
  * No ``` fence by default; `fence: true` (CLI `--fence`) wraps the output in ```mermaid … ```.
  */
 export interface MermaidRenderOptions extends RenderOptions {
@@ -37,6 +41,17 @@ export const MERMAID_KIND_STYLES: Record<NodeKind, KindStyle> = {
 const ERROR_STROKE = "#DC2626";
 const UNGROUPED = "_ungrouped";
 
+/** Overlay styling (S5b). Emitted only when `hasOverlay(graph)`. */
+export const MERMAID_OVERLAY_STYLES: Record<Exclude<NodeEvalStatus, "none">, string> = {
+  covered: "stroke:#16A34A,stroke-width:3px",
+  uncovered: "stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4",
+  failing: "fill:#FECACA,stroke:#DC2626,stroke-width:3px",
+};
+const RUNTIME_EDGE_STYLE = "stroke:#EA580C,stroke-width:2px,stroke-dasharray:2 2";
+const NEVER_INVOKED_EDGE_STYLE = "stroke:#D1D5DB,stroke-width:1px";
+
+const edgeRuntime = (e: AtlasEdge): EdgeRuntimeMeta | undefined => e.meta?.runtime as EdgeRuntimeMeta | undefined;
+
 /** Mermaid labels go in double quotes; `"` becomes the `#quot;` entity. */
 const label = (s: string): string => `"${s.replace(/"/g, "#quot;").replace(/\r?\n/g, " ")}"`;
 
@@ -63,6 +78,7 @@ export function renderMermaid(graph: AtlasGraph, options: RenderOptions): string
   const g = filterGraph(graph, options);
   const ids = mermaidIdMap(g.nodes);
   const errorNodes = new Set(g.issues.filter((i) => i.severity === "error" && i.nodeId).map((i) => i.nodeId as string));
+  const overlay = hasOverlay(g);
 
   const groups = new Map<string, AtlasNode[]>();
   for (const n of g.nodes) {
@@ -85,11 +101,20 @@ export function renderMermaid(graph: AtlasGraph, options: RenderOptions): string
   const out: string[] = [];
   out.push(`%% opencode-atlas — ${g.projectRoot} (${g.generatedAt})`);
   out.push(`%% nodes: ${g.nodes.length}, edges: ${g.edges.length}, issues: ${g.issues.length}`);
+  if (overlay) {
+    const rt = g.meta.runtime!;
+    const pct = rt.coverage.total === 0 ? "n/a" : `${Math.round((rt.coverage.covered / rt.coverage.total) * 100)}%`;
+    out.push(`%% overlay: ${rt.source}, ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""}; evals ${rt.coverage.covered}/${rt.coverage.total} (${pct}) of ${rt.coverage.kinds.join("+")}`);
+    out.push("%% legend: green outline = covered by eval (last run passed) | red fill = eval FAILING | grey dashed = no eval spec");
+    out.push("%%         \"name ×N\" = invoked N times in runs | -->|kind ×N| declared + observed | orange dotted -.-> = runtime call nobody declared");
+    out.push("%%         light grey --> = declared but never invoked (with the caller running)");
+  }
   out.push("flowchart LR");
 
   const nodeLine = (n: AtlasNode, indent: string): void => {
     const [open, close] = MERMAID_KIND_STYLES[n.kind].shape;
-    out.push(`${indent}${ids.get(n.id)}${open}${label(n.name)}${close}`);
+    const inv = overlay ? nodeInvocations(n) : 0;
+    out.push(`${indent}${ids.get(n.id)}${open}${label(inv > 0 ? `${n.name} ×${inv}` : n.name)}${close}`);
   };
 
   for (const name of groupNames) {
@@ -101,10 +126,20 @@ export function renderMermaid(graph: AtlasGraph, options: RenderOptions): string
 
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   if (g.edges.length) out.push("");
+  const linkStyles: string[] = [];
+  let linkIndex = 0;
   for (const e of g.edges) {
     if (!byId.has(e.from) || !byId.has(e.to)) continue;
-    const arrow = e.source === "llm" ? "-.->" : "-->";
-    out.push(`  ${ids.get(e.from)} ${arrow}|${e.kind}| ${ids.get(e.to)}`);
+    const arrow = e.source === "llm" || e.source === "runtime" ? "-.->" : "-->";
+    let edgeLabel: string = e.kind;
+    if (overlay) {
+      const rt = edgeRuntime(e);
+      if (rt && rt.invocations > 0) edgeLabel = `${e.kind} ×${rt.invocations}`;
+      if (e.source === "runtime") linkStyles.push(`  linkStyle ${linkIndex} ${RUNTIME_EDGE_STYLE}`);
+      else if (e.meta?.declaredNeverInvoked === true) linkStyles.push(`  linkStyle ${linkIndex} ${NEVER_INVOKED_EDGE_STYLE}`);
+    }
+    out.push(`  ${ids.get(e.from)} ${arrow}|${edgeLabel}| ${ids.get(e.to)}`);
+    linkIndex++;
   }
 
   out.push("");
@@ -119,6 +154,15 @@ export function renderMermaid(graph: AtlasGraph, options: RenderOptions): string
   }
   for (const n of g.nodes) {
     if (errorNodes.has(n.id)) out.push(`  style ${ids.get(n.id)} stroke:${ERROR_STROKE},stroke-width:3px`);
+  }
+  if (overlay) {
+    for (const status of Object.keys(MERMAID_OVERLAY_STYLES) as (keyof typeof MERMAID_OVERLAY_STYLES)[]) {
+      const members = g.nodes.filter((n) => nodeEvalStatus(g, n) === status).map((n) => ids.get(n.id)!);
+      if (!members.length) continue;
+      out.push(`  classDef ${status} ${MERMAID_OVERLAY_STYLES[status]}`);
+      out.push(`  class ${members.join(",")} ${status}`);
+    }
+    out.push(...linkStyles);
   }
 
   const body = out.join("\n") + "\n";

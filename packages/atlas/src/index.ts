@@ -11,3 +11,5 @@ export { getRenderer, listRenderers, registerRenderer, renderToDisk, type Render
 export { filterGraph } from "./render/json.js";
 export { watchProject, type AtlasWatcher, type WatchOptions } from "./watch/watcher.js";
 export { diffGraphs, formatDiff, type GraphDiff } from "./core/diff.js";
+export { applyOverlay, hasOverlay, nodeEvalStatus, nodeInvocations, type OverlayOptions } from "./core/overlay.js";
+export { coverageReport, formatCoverage } from "./core/coverage.js";

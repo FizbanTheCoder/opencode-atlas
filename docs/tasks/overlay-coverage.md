@@ -67,4 +67,69 @@ nierozwiązane lądują w `unmatched`, a atlas robi z nich issue.
 i `atlas render out/g.rt.json --format mermaid`. Jeśli S5a nie jest gotowe, użyj `tests/fixtures/runtime.small.json`.
 
 ## Status
-_(uzupełnia wykonawca)_
+
+**Wykonane 2026-09-30 → 2026-10-01 (Claude Code, worktree `atlas-wt/overlay-coverage`, branch `feat/overlay-coverage`).
+Zakres 1–5 zrealizowany w całości; DoD spełniony w `packages/atlas`.** Ostatni commit kodu: `850328d` (docs README);
+ten Status = kolejny commit na branchu. Sesja była przerwana limitem 2026-09-30 18:49 i wznowiona 2026-10-01 bez utraty pracy.
+
+### Co zrobiono (commity w kolejności)
+1. `8fbe0c9` — `src/core/model.ts` **addytywnie**: `EdgeSource` += `"runtime"`, `AtlasEdge.meta?`, `ProjectMeta.runtime?`,
+   typy `RuntimeOverlay`, `NodeRuntimeMeta`, `EdgeRuntimeMeta`, `NodeEvalMeta`, `EvalLastRun`, `RuntimeWindow`,
+   `RuntimeUnmatched`, `RuntimeProjectMeta`, `CoverageReport` (+ `CoverageRow`, `CoverageUncoveredNode`, …).
+   `src/core/overlay.ts`: `applyOverlay(graph, runtime, {coverageKinds?})` — czysta, idempotentna (zdejmuje poprzedni
+   overlay), rozwiązuje `meta.shortName` jak D2, akceptuje też starszy kształt z PLAN §2.6. Pięć reguł z briefu, każda z
+   komunikatem „co to znaczy dla architekta" (ukryte sprzężenie / martwa deklaracja / nic nie weryfikuje / …).
+   `src/core/coverage.ts`: `coverageReport`, `formatCoverage(table|md|json, by group|kind)`; graf bez overlayu →
+   `hasOverlay:false`, 0 % i głośna nota „NO RUNTIME OVERLAY" (brak danych ≠ wszystko dobrze).
+   Fixture `tests/fixtures/runtime.small.json` wyzwala **każdą regułę ≥ 1 raz** (w tym `declared-never-invoked` w obu
+   poziomach: warning dla skilla, który działał, info dla test-summonera bez danych). `tests/overlay.test.ts` (17).
+2. `ec50777` — `tests/coverage.test.ts` (10): liczniki per grupa/kind, 3 formaty, raport bez overlayu, 100 % pokrycia.
+3. `4eac07c` — `src/cli/commands/overlay.ts` (`--out` domyślnie nadpisuje wejście, `--kinds`, `--json`; podsumowanie:
+   pokrycie %, failing, uncovered, undeclared, never-invoked, unmatched) i `src/cli/commands/coverage.ts` (`--runtime`,
+   `--format`, `--by`, `--kinds`, `--out`, `--config`, `--no-exit-code`; katalog = skan; **exit 1 przy `eval-failing`**).
+   `tests/overlay-cli.test.ts` (10, spawn bez shella — Windows OK).
+4. `1d0ba87` — renderery, **tylko gdy `graph.meta.runtime` istnieje** (stare snapshoty bez zmian, sprawdzone):
+   D2 klasy `covered`/`uncovered`/`failing`/`invoked` + etykieta `×N`, krawędzie `runtime` (pomarańczowa kropkowana) i
+   `never_invoked` (wyszarzona), kontener `legend`; Mermaid `classDef` + `linkStyle` per indeks krawędzi + legenda w `%%`;
+   Obsidian frontmatter `eval_covered`/`eval_status`/`runtime_invocations`, sekcja **Evals**, adnotacje krawędzi, sekcja
+   **Eval coverage** w `_atlas.md` i `<grupa>/_index.md`. Nowe snapshoty `render-{d2,mermaid,obsidian}-overlay.test.ts.snap`.
+5. `850328d` — README `packages/atlas`: sekcja „Overlay i pokrycie evalami" (komendy, pola, tabela reguł, klasy renderów).
+
+### Weryfikacja
+- `packages/atlas`: **`pnpm test` 19 plików / 169 testów zielone, `pnpm typecheck` i `pnpm build` zielone.**
+- Z korzenia: `pnpm typecheck` i `pnpm build` zielone dla obu pakietów. `pnpm test` w **`packages/agent-eval`**: 9 testów
+  pada (`copilot-runner.test.ts`, `run-paths.test.ts`, `spawn EFTYPE` — spawn binarki `.cmd` bez shella na Node 24 /
+  Windows). **Nie mój pakiet i nie mój branch**: `git log main..HEAD -- packages/agent-eval` jest pusty, a `main` ma już
+  zmiany w tych dwóch plikach testowych (po punkcie odgałęzienia) — po merge do `main` problem nie powinien istnieć.
+- Test ręczny na `C:/Users/lzie2/src/1und1/weles-js` (**tylko odczyt**; wszystkie pliki wyjściowe w katalogu
+  tymczasowym): `atlas scan` → 76 węzłów / 119 krawędzi / 23 issues (bez zmian vs. faza 1). `agent-eval export-atlas`
+  (S5a) **nie istnieje w tym worktree** (inny branch), więc zgodnie z briefem użyłem zapasowej ścieżki: syntetyczny
+  `atlas-runtime.json` zbudowany na **realnych id** z grafu weles-js (okno 25 runów; 2 krawędzie delegacji test-wizarda
+  zaobserwowane, 1 z użyciem krótkiej nazwy `agent:test-wizard-composer`; 1 niezadeklarowane `test-wizard → gauge-spec-guard`;
+  1 failing eval; 1 unmatched). Wynik `atlas overlay`: pokrycie 3/33 (9,1 %), 1 failing, 30 uncovered, 1 undeclared,
+  **12 `declared-never-invoked` warning** (pozostałe delegacje wizarda, które w „runach" nie wystąpiły) + 48 info bez danych,
+  alias krótkiej nazwy rozwiązany, exit 0; `atlas coverage --format md` → tabela per grupa (test-wizard 2/8, test-summoner
+  1/5, opsx/openspec/gauge 0 %), exit 1 z powodu failing; `atlas render` mermaid (13 `linkStyle`, 3 `classDef` pokrycia),
+  d2 (13 krawędzi `never_invoked`, legenda) i obsidian (83 pliki, sekcja Eval coverage) — poprawne. `atlas lint weles-js`
+  po zmianach: identyczny wynik (23 issues) — brak regresji.
+
+### Pominięte / odstępstwa (świadome)
+- **`src/index.ts` nie eksportuje** `applyOverlay`/`coverageReport` — plik poza listą własności. Dla S6 (dashboard) i S5a
+  jedna linia do dodania przez integratora:
+  `export { applyOverlay, hasOverlay, nodeEvalStatus, nodeInvocations, type OverlayOptions } from "./core/overlay.js"; export { coverageReport, formatCoverage } from "./core/coverage.js";`
+- `kinds` dla `no-eval-coverage` jest konfigurowalne przez opcję funkcji / `--kinds`, **nie przez `atlas.config.ts`**
+  (`src/config.ts` poza własnością). Jeśli ma być w configu: jedno pole `overlay.coverageKinds` + przekazanie w CLI.
+- `atlas overlay` **nie** ustawia exit 1 przy failing (żeby `overlay && coverage` działało w pipeline); bramką jest `coverage`.
+- Brak binarki `d2` na maszynie — składnia D2 (`class: [a; b]`, `style.bold`, `style.opacity`, `near: bottom-left`)
+  sprawdzona tylko względem dokumentacji, nie przez render SVG.
+- Kontrakt: akceptuję dodatkowo `evals.indirect` (S5a go emituje) — pokazywane w Obsidianie jako „indirect", liczone jako
+  pokryte. Jeśli architekt chce traktować pokrycie pośrednie słabiej (np. osobna klasa), to decyzja do podjęcia.
+
+### Otwarte pytania do integratora / S5a
+1. Czy S5a emituje w `edges` tylko pary agent→agent (z `trace.subagent`), czy też agent→skill / agent→command? Overlay
+   obsługuje wszystkie (rodzaj krawędzi runtime wnioskowany z celu), ale `declared-never-invoked` dla `uses-skill` /
+   `runs-script` będzie ostrzegał fałszywie, jeśli agent-eval tych par **nie rejestruje**. Jeśli tak — sugeruję, by S5a
+   dodało do `window` pole `observedEdgeKinds: ["delegates-to"]`, a overlay ograniczał regułę do tych rodzajów (łatwe, addytywne).
+2. `window.runs === 0` → wszystkie `declared-never-invoked` są info (dużo szumu na dużym grafie, ale filtrowalne
+   `--min-severity`). Alternatywa: w ogóle nie emitować przy 0 runów — zostawiam zgodnie z briefem („widoczne > ciche").
+
