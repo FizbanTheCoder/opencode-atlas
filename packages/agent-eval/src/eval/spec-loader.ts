@@ -15,6 +15,16 @@ function requireNonEmpty(
   }
 }
 
+/** `{from?, to, min?, max?}` for the `delegation` assertion. */
+const DelegationRuleSchema = z
+  .object({
+    from: z.string().optional(),
+    to: z.string().min(1),
+    min: z.number().int().nonnegative().optional(),
+    max: z.number().int().nonnegative().optional(),
+  })
+  .refine((r) => r.min == null || r.max == null || r.min <= r.max, { message: 'min must be <= max', path: ['min'] });
+
 /** Zod schema for a single assertion definition. */
 const AssertionDefSchema = z.object({
   type: z.enum([
@@ -30,6 +40,10 @@ const AssertionDefSchema = z.object({
     'file_exists',
     'file_contains',
     'custom',
+    'trajectory-judge',
+    'delegation',
+    'no-forbidden-writes',
+    'atlas-consistency',
   ]),
   value: z.string().optional(),
   pattern: z.string().optional(),
@@ -46,6 +60,19 @@ const AssertionDefSchema = z.object({
   source: z.string().optional(),
   sections: z.array(z.string()).optional(),
   file: z.string().optional(),
+  // trajectory-judge
+  reference: z.array(z.string()).optional(),
+  criteria: z.enum(['accuracy', 'correctness', 'plan-adherence', 'laziness']).optional(),
+  threshold: z.number().min(0).max(1).optional(),
+  max_chars: z.number().int().positive().optional(),
+  // delegation
+  expect_delegations: z.array(DelegationRuleSchema).optional(),
+  forbid_delegations: z.array(DelegationRuleSchema).optional(),
+  // no-forbidden-writes
+  forbid_paths: z.array(z.string()).optional(),
+  // atlas-consistency
+  check: z.array(z.enum(['subagents', 'skills', 'scripts'])).min(1).optional(),
+  allow_mentions: z.boolean().optional(),
 }).superRefine((def, ctx) => {
   switch (def.type) {
     case 'contains':
@@ -89,6 +116,20 @@ const AssertionDefSchema = z.object({
         });
       }
       break;
+    case 'trajectory-judge':
+      requireNonEmpty(ctx, def.rubric, 'rubric', 'trajectory-judge requires rubric');
+      break;
+    case 'delegation':
+      if ((def.expect_delegations?.length ?? 0) === 0 && (def.forbid_delegations?.length ?? 0) === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'delegation requires expect_delegations or forbid_delegations',
+          path: ['expect_delegations'],
+        });
+      }
+      break;
+    // no-forbidden-writes: `forbid_paths` optional (falls back to atlas deniedWrites)
+    // atlas-consistency: no required fields
     default:
       break;
   }
@@ -115,6 +156,8 @@ const RunnerDefSchema = z.object({
   parallel: z.number().int().positive().optional(),
   continue_on_checkpoint: z.boolean().optional(),
   max_continues: z.number().int().nonnegative().optional(),
+  allowed_tools: z.array(z.string()).optional(),
+  permission_mode: z.string().optional(),
 });
 
 /** Zod schema for metrics budgets. */
@@ -136,7 +179,7 @@ const EvalSpecSchema = z
     repeats: z.number().optional(),
     pass_threshold: z.number().optional(),
     /** Restrict which backends may run this spec; omit = all backends. */
-    runners: z.array(z.enum(['opencode', 'copilot'])).min(1).optional(),
+    runners: z.array(z.enum(['opencode', 'copilot', 'claude'])).min(1).optional(),
     runner: RunnerDefSchema.optional(),
     test_cases: z.array(TestCaseDefSchema).min(1),
     metrics: MetricsDefSchema.optional(),
@@ -283,12 +326,13 @@ export function filterByCase(specs: EvalSpec[], caseId: string): EvalSpec[] {
  */
 export function filterByBackend(
   specs: EvalSpec[],
-  backend: 'opencode' | 'copilot',
+  backend: 'opencode' | 'copilot' | 'claude',
 ): EvalSpec[] {
   return specs.filter((s) => {
     if (!s.runners || s.runners.length === 0) {
       // Parent/subagent evals require OpenCode `task` delegation unless the
-      // spec explicitly opts into Copilot.
+      // spec explicitly opts into Copilot. Claude Code delegates natively
+      // (`.opencode/agents` are passed as `--agents`), so it keeps them.
       if (backend === 'copilot' && s.parent) return false;
       return true;
     }

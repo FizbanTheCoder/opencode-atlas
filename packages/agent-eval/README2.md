@@ -251,9 +251,11 @@ Point the dashboard at the same database (start it from the same cwd, or set `AG
 
 ---
 
-## 5. Assertion types (all 12)
+## 5. Assertion types (all 16)
 
 Each case needs at least one `assert` item. Unknown `type` values fail Zod before the run starts.
+Types 13–16 (`trajectory-judge`, `delegation`, `no-forbidden-writes`, `atlas-consistency`) were added in S7 and work
+with every runner (OpenCode, Copilot, Claude Code); the two that need the static graph read it from `--project-dir`.
 
 ### `contains`
 
@@ -382,6 +384,77 @@ Load a module at `file` whose **default export** is `(output: string) => Asserti
 - type: custom
   file: "./evals/helpers/assert-json-keys.mjs"
 ```
+
+### `trajectory-judge`
+
+An LLM grades the **whole trajectory** — tool calls, file reads/writes, subagent delegations (with caller and callee),
+plus the final output — against `rubric` and an optional `reference` list of expected steps. Verdict
+`{score 0–1, pass, reason, violations[]}` is stored in `actual`. Needs the OpenCode judge (`runner.server`), like
+`llm-judge`; works for runs produced by any runner.
+
+- `criteria` picks the prompt family (modelled on openevals, no LangChain dependency): `accuracy` (default),
+  `correctness`, `plan-adherence`, `laziness`.
+- `threshold` (0–1): when set, `score >= threshold` decides; otherwise the judge's own `pass`.
+- `max_chars` (default 48 000 ≈ 12k tokens): transcript budget. Inputs are **not** cut at 200 chars like
+  `guideline-check`; when the budget is tight, delegations and file writes keep up to 2 000 chars each and ordinary
+  steps from the middle are elided with an explicit "N steps omitted" marker.
+- `model`: per-assertion judge model.
+
+```yaml
+- type: trajectory-judge
+  criteria: plan-adherence
+  rubric: "Delegates arithmetic to calc-helper, never computes itself, ends with DONE."
+  reference: ["delegate to calc-helper", "receive 42", "report 42 and DONE"]
+  threshold: 0.7
+```
+
+### `delegation`
+
+Structural check of **who delegated to whom**, from `subagent` trace entries (`from` = the entry's `parentAgent` when
+the runner knows it — Claude runner — otherwise the run's primary agent; OpenCode's stream does not expose nested
+callers). `from` omitted = any caller; `min` defaults to 1, `max` to unlimited. The failure message prints the actual
+pairs (`orchestrator → calc-helper ×2`) so a wrong name is obvious.
+
+```yaml
+- type: delegation
+  expect_delegations:
+    - { from: orchestrator, to: calc-helper, min: 1, max: 2 }
+    - { to: validator }
+  forbid_delegations:
+    - { from: orchestrator, to: deployer }
+```
+
+### `no-forbidden-writes`
+
+No `file_write` in the trace may match a forbidden glob (`**`, `*`, `?`, `{a,b}`; a pattern without `/` matches the
+basename, like gitignore). Paths are made project-relative against the run cwd. `forbid_paths` from the spec wins;
+when omitted, the primary agent's atlas `meta.deniedWrites` (its "Never write to…" section, atlas rule D16) is used,
+so the eval enforces the rule the map shows. Writes done through a shell (`bash` heredocs) are not `file_write`
+entries and are not seen.
+
+```yaml
+- type: no-forbidden-writes
+  forbid_paths: ["src/core/**", "*.lock"]
+- type: no-forbidden-writes        # ← falls back to atlas deniedWrites of the agent
+```
+
+### `atlas-consistency`
+
+Every subagent / skill / script call observed at runtime must have a **static edge** from the calling agent in the
+atlas graph (`delegates-to` / `uses-skill` / `runs-script`). This is `runtime-undeclared-call` at the level of one
+test case: the failure lists the undeclared pairs with the step number. A callee the atlas does not know is
+`unknown-target`; a call declared only by a prose `@mention` (atlas decision D-2, no `permission.task`) is
+`prose-only` and fails unless `allow_mentions: true`. Skill loads are detected from `SKILL.md` reads
+(`.opencode/skills` or `.claude/skills`) or a `skill` tool call; script runs from shell commands that name a script
+the atlas knows. Needs `--project-dir` (the graph is built once per test case).
+
+```yaml
+- type: atlas-consistency
+  check: [subagents, skills]      # default: subagents, skills, scripts
+  allow_mentions: false
+```
+
+Runnable example of the four: `examples/orchestrator-project/evals/orchestrator-delegation.eval.yaml`.
 
 ---
 

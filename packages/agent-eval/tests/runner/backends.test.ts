@@ -17,11 +17,19 @@ function spec(partial: Partial<EvalSpec> & { agent: string }): EvalSpec {
 }
 
 describe('resolveBackends', () => {
-  it('maps opencode / copilot / all / cli', () => {
+  it('maps opencode / copilot / claude / all / cli', () => {
     expect(resolveBackends('opencode')).toEqual(['opencode']);
     expect(resolveBackends('copilot')).toEqual(['copilot']);
+    expect(resolveBackends('claude')).toEqual(['claude']);
     expect(resolveBackends('all')).toEqual(['opencode', 'copilot']);
     expect(resolveBackends('cli')).toBe('cli');
+  });
+
+  it('adds claude to "all" only when the binary is available', () => {
+    expect(resolveBackends('all', { claudeAvailable: true })).toEqual(['opencode', 'copilot', 'claude']);
+    expect(resolveBackends('all', { claudeAvailable: false })).toEqual(['opencode', 'copilot']);
+    // explicit selection never depends on availability (the runner reports the missing binary)
+    expect(resolveBackends('claude', { claudeAvailable: false })).toEqual(['claude']);
   });
 
   it('rejects unknown selections', () => {

@@ -9,14 +9,43 @@ import { assertGuidelineCheck, assertAgentsMdCheck } from './guideline-check.js'
 import { assertInvocation } from './invocation.js';
 import { assertFileExists } from './file-exists.js';
 import { assertFileContains } from './file-contains.js';
+import { assertTrajectoryJudge } from './trajectory-judge.js';
+import { assertDelegation } from './delegation.js';
+import { assertNoForbiddenWrites } from './no-forbidden-writes.js';
+import { assertAtlasConsistency } from './atlas-consistency.js';
 import type { Judge } from './judge.js';
+import type { AtlasGraph } from 'opencode-atlas';
+import { buildProjectGraph } from '../discovery/atlas-adapter.js';
 
 /** Context available to assertions that call an LLM or read project files. */
 export interface AssertionContext {
-  /** Judge used by llm-judge / guideline-check / agents-md-check. */
+  /** Judge used by llm-judge / guideline-check / agents-md-check / trajectory-judge. */
   judge?: Judge;
   /** Project directory to resolve relative guideline/AGENTS.md paths against. */
   cwd?: string;
+  /** Primary agent of the run (caller of top-level delegations; owner of atlas `deniedWrites`). */
+  agent?: string;
+  /**
+   * Atlas graph of the project for `no-forbidden-writes` / `atlas-consistency`.
+   * When omitted it is built from `cwd` on first use (once per `runAssertions` call).
+   */
+  graph?: AtlasGraph;
+}
+
+/** Assertion types that need the static atlas graph. */
+const GRAPH_TYPES: ReadonlySet<string> = new Set(['atlas-consistency', 'no-forbidden-writes']);
+
+async function loadGraph(ctx: AssertionContext, def: AssertionDef): Promise<AtlasGraph | undefined> {
+  if (ctx.graph) return ctx.graph;
+  // `no-forbidden-writes` with explicit globs does not need the graph at all.
+  if (def.type === 'no-forbidden-writes' && def.forbid_paths?.length) return undefined;
+  if (!ctx.cwd) return undefined;
+  try {
+    ctx.graph = await buildProjectGraph(ctx.cwd);
+  } catch {
+    return undefined;
+  }
+  return ctx.graph;
 }
 
 /**
@@ -38,8 +67,11 @@ export async function runAssertions(
   ctx: AssertionContext = {},
 ): Promise<AssertionResult[]> {
   const results: AssertionResult[] = [];
+  // A graph passed in by the caller is shared; one built here is scoped to this call.
+  ctx = ctx.graph ? ctx : { ...ctx };
 
   for (const def of defs) {
+    const graph = GRAPH_TYPES.has(def.type) ? await loadGraph(ctx, def) : undefined;
     switch (def.type) {
       case 'contains':
         results.push(assertContains(output, def.value ?? ''));
@@ -113,6 +145,41 @@ export async function runAssertions(
       case 'file_contains':
         results.push(
           assertFileContains(def.file ?? '', def.value, def.pattern, ctx.cwd),
+        );
+        break;
+
+      case 'trajectory-judge':
+        results.push(
+          await assertTrajectoryJudge(output, trace, def, { judge: ctx.judge, rootAgent: ctx.agent }),
+        );
+        break;
+
+      case 'delegation':
+        results.push(
+          assertDelegation(
+            trace,
+            { expect_delegations: def.expect_delegations, forbid_delegations: def.forbid_delegations },
+            ctx.agent,
+          ),
+        );
+        break;
+
+      case 'no-forbidden-writes':
+        results.push(
+          assertNoForbiddenWrites(trace, { forbid_paths: def.forbid_paths }, {
+            cwd: ctx.cwd,
+            rootAgent: ctx.agent,
+            graph,
+          }),
+        );
+        break;
+
+      case 'atlas-consistency':
+        results.push(
+          assertAtlasConsistency(trace, { check: def.check, allow_mentions: def.allow_mentions }, {
+            graph,
+            rootAgent: ctx.agent,
+          }),
         );
         break;
 

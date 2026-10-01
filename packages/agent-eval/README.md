@@ -125,7 +125,7 @@ Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode
 
 On Windows, `opencode run` is invoked as `opencode.cmd` (Node cannot spawn the extensionless npm shim). Override with `AGENT_EVAL_OPENCODE_BIN`. Specs whose agent or skill is missing from `--project-dir/.opencode` are skipped, so stubs like `example-agent` never run against a real project.
 
-## Runner backends (OpenCode vs Copilot)
+## Runner backends (OpenCode, Copilot, Claude Code)
 
 Choose the agent harness with `--runner` / `--backend` (or `runner.type` in `agent-eval.config.yaml`):
 
@@ -133,12 +133,14 @@ Choose the agent harness with `--runner` / `--backend` (or `runner.type` in `age
 |-----------|----------|
 | `opencode` (default) | Existing OpenCode CLI/server path |
 | `copilot` | GitHub Copilot CLI (`copilot -p … --allow-all-tools`) |
-| `all` | Run matching specs once per backend; each stored run records `runner` |
+| `claude` | Claude Code (`claude -p … --output-format stream-json --verbose`) |
+| `all` | Run matching specs once per backend; `claude` is included only when the binary is on PATH; each stored run records `runner` |
 | `cli` | Deterministic stub path (no live model) |
 
 ```bash
 agent-eval run --runner opencode --project-dir <path> --evals-dir ./evals
 agent-eval run --runner copilot  --project-dir <path> --evals-dir ./evals
+agent-eval run --runner claude   --project-dir <path> --evals-dir ./evals
 agent-eval run --runner all      --project-dir <path> --evals-dir ./evals
 ```
 
@@ -148,7 +150,46 @@ Mark a spec for specific backends with top-level `runners:` (omit = every backen
 agent: my-agent
 runners: [copilot]          # Copilot-only
 # runners: [opencode]       # OpenCode-only
-# runners: [opencode, copilot]
+# runners: [claude]         # Claude Code only
+# runners: [opencode, copilot, claude]
+```
+
+### Claude Code runner
+
+`--runner claude` spawns `claude -p <prompt> --output-format stream-json --verbose --no-session-persistence
+--permission-mode <mode> [--allowedTools …] [--model …] [--agents <json>] [--agent <name>]` **in the run cwd**
+(Claude Code has no cwd flag; isolation `worktree`/`copy` works as with the other runners). Verified against
+Claude Code 2.1.286 (`claude --help`, 2026-10-01).
+
+- **Agents.** Claude Code does not read `.opencode/`. The runner converts every `.opencode/agents/**.md`
+  (frontmatter `description`, body = prompt, `model` only when it is a Claude model) into the `--agents` JSON and
+  selects the primary with `--agent <name>`; orchestrators then delegate natively through the `Task`/`Agent` tool,
+  so `mode: subagent` + `parent:` specs work (unlike Copilot). If the project ships `.claude/agents/<name>.md`,
+  Claude loads it itself and only `--agent` is passed. Skill and command modes inline the markdown like the other
+  runners.
+- **Trace.** `tool_use` blocks become trace entries: `Task`/`Agent` → `subagent` (name = `subagent_type`, prompt,
+  `task_notification` summary and duration; `parentAgent` = the caller from the `parent_tool_use_id` chain),
+  `Read` → `file_read`, `Write`/`Edit`/`MultiEdit`/`NotebookEdit` → `file_write` (input = path), everything else
+  `tool_call` (Bash input = the command). One `model_call` per assistant message with the model id and tokens;
+  cost is spread from the final `result.modelUsage`.
+- **Tokens & cost.** From the last `result` event: `input = input_tokens + cache_creation_input_tokens` (cache
+  *reads* are excluded, matching OpenCode's `tokens.input`), `output = output_tokens`, cost = `total_cost_usd`.
+- **Permissions.** Evals are unattended, so the default is `--permission-mode bypassPermissions`. Override per spec
+  (`runner.permission_mode: acceptEdits`, `runner.allowed_tools: [Read, "Bash(git *)"]`) or globally with
+  `AGENT_EVAL_CLAUDE_PERMISSION_MODE`.
+- **Model.** `runner.model` / config `runner.model` is passed to `--model` when it is a Claude alias or id
+  (`haiku`, `anthropic/claude-sonnet-5-5` → `claude-sonnet-5-5`); another provider's id (`opencode/gpt-5.5`) is
+  dropped so the Claude Code default applies.
+- **Auth & binary.** Whatever `claude` is logged in with (OAuth or `ANTHROPIC_API_KEY`); no keys are added. The
+  binary is found on PATH (`claude.exe`/`claude.cmd` on Windows), then `~/.local/bin/claude`; override with
+  `AGENT_EVAL_CLAUDE_BIN`.
+- **LLM-backed assertions** (`llm-judge`, `guideline-check`, `agents-md-check`, `trajectory-judge`) still use the
+  OpenCode judge: set `runner.server` and start `opencode serve`.
+- Live smoke (spends a few cents): `AGENT_EVAL_LIVE=1 pnpm test -- tests/runner/claude-live.smoke.test.ts`.
+
+```bash
+node bin/agent-eval.js run --runner claude --project-dir examples/greeter-project --evals-dir examples/greeter-project/evals --isolation none
+node bin/agent-eval.js run --runner claude --project-dir examples/orchestrator-project --evals-dir examples/orchestrator-project/evals --spec orchestrator-delegation --isolation none
 ```
 
 ### Copilot Pro auth (no completions API key)
@@ -200,6 +241,12 @@ Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <p
 | `file_exists` | Path exists and is a file (resolved against project cwd) | `file` |
 | `file_contains` | File contains a substring or matches a regex | `file`, `value` and/or `pattern` |
 | `custom` | User-defined assertion via external module (default export) | `file` |
+| `trajectory-judge` | LLM grades the whole trajectory (tools, writes, delegations) against a rubric and optional reference steps; openevals-style prompts (`accuracy`, `correctness`, `plan-adherence`, `laziness`) | `rubric`, `reference`, `criteria`, `threshold`, `max_chars`, `model` |
+| `delegation` | Who delegated to whom, with min/max counts; message prints the actual pairs | `expect_delegations`, `forbid_delegations` |
+| `no-forbidden-writes` | No `file_write` matches a forbidden glob; defaults to the agent's atlas `deniedWrites` | `forbid_paths` |
+| `atlas-consistency` | Every runtime subagent/skill/script call has a static atlas edge from its caller (`runtime-undeclared-call` per test) | `check`, `allow_mentions` |
+
+Details and YAML for every type: `README2.md` §5.
 
 ## Dashboard
 

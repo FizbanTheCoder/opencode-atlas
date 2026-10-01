@@ -25,6 +25,11 @@ export interface TraceEntry {
   model?: string;
   /** Agent or subagent that produced this entry (orchestrator vs nested task). */
   agent?: string;
+  /**
+   * For `subagent` entries: the agent that issued the delegation (the caller), when the
+   * runner knows it (Claude runner: `parent_tool_use_id` chain). `agent` stays the callee.
+   */
+  parentAgent?: string;
   /** OpenCode/Copilot session id when the event stream includes one. */
   sessionId?: string;
 }
@@ -66,8 +71,8 @@ export interface GitInfo {
   dirty: boolean;
 }
 
-/** Agent execution backend that produced a run (`opencode` | `copilot` | `cli`). */
-export type RunBackend = 'opencode' | 'copilot' | 'cli';
+/** Agent execution backend that produced a run (`opencode` | `copilot` | `claude` | `cli`). */
+export type RunBackend = 'opencode' | 'copilot' | 'claude' | 'cli';
 
 /** Complete result of an evaluation run. */
 export interface RunResult {
@@ -118,7 +123,11 @@ export interface AssertionDef {
     | 'invocation'
     | 'file_exists'
     | 'file_contains'
-    | 'custom';
+    | 'custom'
+    | 'trajectory-judge'
+    | 'delegation'
+    | 'no-forbidden-writes'
+    | 'atlas-consistency';
   value?: string;
   pattern?: string;
   schema?: Record<string, unknown>;
@@ -134,6 +143,52 @@ export interface AssertionDef {
   source?: string;
   sections?: string[];
   file?: string;
+  // --- trajectory-judge ---
+  /** Expected steps (free text, in order) the judge compares the trajectory against. */
+  reference?: string[];
+  /** Prompt family (openevals pattern): accuracy (default) | correctness | plan-adherence | laziness. */
+  criteria?: TrajectoryCriteria;
+  /** Minimum judge score (0–1) to pass; when omitted the judge's own `pass` verdict decides. */
+  threshold?: number;
+  /** Transcript budget in characters (default 48 000 ≈ 12k tokens); subagent + file_write entries are kept first. */
+  max_chars?: number;
+  // --- delegation ---
+  expect_delegations?: DelegationRule[];
+  forbid_delegations?: DelegationRule[];
+  // --- no-forbidden-writes ---
+  /** Globs (project-relative, posix) that `file_write` entries must not touch; defaults to atlas `meta.deniedWrites`. */
+  forbid_paths?: string[];
+  // --- atlas-consistency ---
+  /** Which runtime calls to verify against the static graph (default: all three). */
+  check?: AtlasCallKind[];
+  /** Accept a prose `@mention` edge (atlas D-2, direction unknown) as a declaration. Default false: surfaces the gap. */
+  allow_mentions?: boolean;
+}
+
+/** Prompt family for `trajectory-judge` (modelled on openevals' TRAJECTORY_ACCURACY / CORRECTNESS / PLAN_ADHERENCE / LAZINESS). */
+export type TrajectoryCriteria = 'accuracy' | 'correctness' | 'plan-adherence' | 'laziness';
+
+/** One expected / forbidden delegation in a `delegation` assertion. */
+export interface DelegationRule {
+  /** Calling agent; defaults to the run's primary agent. */
+  from?: string;
+  /** Called subagent (short name, as prompts write it). */
+  to: string;
+  /** Minimum number of calls (default 1 for expect_*). */
+  min?: number;
+  /** Maximum number of calls (default unlimited). */
+  max?: number;
+}
+
+/** Runtime call kinds `atlas-consistency` checks against static edges. */
+export type AtlasCallKind = 'subagents' | 'skills' | 'scripts';
+
+/** Structured verdict returned by `trajectory-judge`. */
+export interface TrajectoryJudgeResult {
+  score: number;
+  pass: boolean;
+  reason: string;
+  violations: string[];
 }
 
 /** Single test case in an eval spec. */
@@ -168,6 +223,10 @@ export interface RunnerDef {
   continue_on_checkpoint?: boolean;
   /** Max session continues after checkpoints (default 5). */
   max_continues?: number;
+  /** Claude Code runner: `--allowedTools` list (e.g. `[Read, "Bash(git *)"]`). */
+  allowed_tools?: string[];
+  /** Claude Code runner: `--permission-mode` (default `bypassPermissions`). */
+  permission_mode?: string;
 }
 
 /** Metrics budgets in an eval spec. */
@@ -198,10 +257,10 @@ export interface EvalSpec {
   repeats?: number;
   pass_threshold?: number;
   /**
-   * Which runner backends this spec applies to (`opencode`, `copilot`).
+   * Which runner backends this spec applies to (`opencode`, `copilot`, `claude`).
    * When omitted, the spec runs on every selected backend.
    */
-  runners?: Array<'opencode' | 'copilot'>;
+  runners?: Array<'opencode' | 'copilot' | 'claude'>;
   runner?: RunnerDef;
   test_cases: TestCaseDef[];
   metrics?: MetricsDef;
@@ -237,6 +296,10 @@ export interface RunConfig {
   testCaseId?: string;
   /** Abort the spawned agent process (SIGINT/SIGTERM on the CLI run). */
   signal?: AbortSignal;
+  /** Claude Code runner: tools passed to `--allowedTools`. */
+  allowedTools?: string[];
+  /** Claude Code runner: `--permission-mode` override. */
+  permissionMode?: string;
 }
 
 /** Application configuration (agent-eval.config.yaml). */
@@ -465,7 +528,7 @@ export interface SessionLogData {
   id?: string;
   /** Test case this log belongs to */
   testCaseId: string;
-  /** Runner backend: 'opencode' | 'copilot' | 'cli' */
+  /** Runner backend: 'opencode' | 'copilot' | 'claude' | 'cli' */
   runner: string;
   /** OpenCode session ID (if available) */
   sessionId?: string;
