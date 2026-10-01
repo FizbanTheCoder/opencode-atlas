@@ -21,7 +21,9 @@ import type { AgentRunner } from '../runner/interface.js';
 import { resolveBackends, type EvalBackend } from '../runner/backends.js';
 import { prepareWorkspace } from '../runner/isolation.js';
 import { runAssertions } from '../assertions/engine.js';
-import { OpenCodeJudge } from '../assertions/judge.js';
+import { ClientJudge, OpenCodeJudge } from '../assertions/judge.js';
+import type { ResolvedSettings } from 'llm-providers';
+import { resolveAgentEvalLlm } from './providers.js';
 import type { Judge } from '../assertions/judge.js';
 import { aggregateMetrics } from '../instrument/metrics.js';
 import { getGitInfo } from '../instrument/git-info.js';
@@ -243,21 +245,36 @@ async function runTestCase(
   }
 }
 
+/**
+ * Judge for LLM-backed assertions (S11). The default binding (role `judge` → opencode harness) keeps today's path when a
+ * server is configured (`OpenCodeJudge` over `opencode serve`); otherwise — or whenever the role is bound to another
+ * provider/model — the judge goes through llm-providers (`opencode run`, Anthropic, OpenRouter, …) and is usage-logged.
+ */
+export function createJudge(config: Config, llm?: ResolvedSettings, project?: string): Judge | undefined {
+  if (!llm) return config.runner.server ? new OpenCodeJudge(config.runner.server) : undefined;
+  const judge = llm.roles.judge;
+  if (judge.provider === 'opencode' && !judge.model && config.runner.server) return new OpenCodeJudge(config.runner.server);
+  return new ClientJudge(llm, { caller: 'agent-eval run', ...(project ? { project } : {}) });
+}
+
 function createAgentRunner(
   backend: EvalBackend | 'cli',
   config: Config,
   recorder?: SessionLogRecorder,
+  llm?: ResolvedSettings,
+  project?: string,
 ): { runner: AgentRunner; judge?: Judge; label: RunBackend } {
   if (backend === 'cli') {
     return { runner: new CliRunner(recorder), label: 'cli' };
   }
+  const judge = createJudge(config, llm, project);
   if (backend === 'copilot') {
     return {
       runner: new CopilotCliRunner({
         executable: process.env['AGENT_EVAL_COPILOT_BIN'],
         recorder,
       }),
-      judge: config.runner.server ? new OpenCodeJudge(config.runner.server) : undefined,
+      judge,
       label: 'copilot',
     };
   }
@@ -277,7 +294,7 @@ function createAgentRunner(
   if (config.runner.exec === 'server') {
     return {
       runner: new OpenCodeRunner(config.runner.server),
-      judge: new OpenCodeJudge(config.runner.server),
+      judge,
       label: 'opencode',
     };
   }
@@ -287,7 +304,7 @@ function createAgentRunner(
       executable: process.env['AGENT_EVAL_OPENCODE_BIN'],
       recorder,
     }),
-    judge: new OpenCodeJudge(config.runner.server),
+    judge,
     label: 'opencode',
   };
 }
@@ -530,6 +547,10 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
 }
 
 interface RunOptions {
+  /** S11: role bindings from the LLM settings, CLI layer (`agent-eval providers list`). */
+  runnerModel?: string;
+  judgeProvider?: string;
+  judgeModel?: string;
   agent?: string;
   tag?: string;
   level?: string;
@@ -572,6 +593,9 @@ export const runCommand = new Command('run')
   .option('--cwd <path>', 'Alias for --project-dir')
   .option('--project-name <name>', 'Human-readable project name to attribute runs to (defaults to the project dir name)')
   .option('--evals-dir <path>', 'Directory containing *.eval.yaml specs (overrides config evals_dir)')
+  .option('--runner-model <id>', 'Model for the runner (provider/model); overrides llm.roles.runner / runner.model')
+  .option('--judge-provider <id>', 'Provider for llm-judge / guideline-check assertions (see agent-eval providers list)')
+  .option('--judge-model <id>', 'Model for the judge provider')
   .action(async (opts: RunOptions) => {
     const config = loadConfig();
 
@@ -685,6 +709,18 @@ export const runCommand = new Command('run')
       return;
     }
 
+    // S11: provider/model per role — files, agent-eval.config.yaml (llm: / legacy runner.model), AGENT_EVAL_LLM_*, flags.
+    const llm = resolveAgentEvalLlm({
+      config,
+      projectRoot: runProjectPath ?? process.cwd(),
+      cli: {
+        roles: {
+          ...(opts.runnerModel ? { runner: { model: opts.runnerModel } } : {}),
+          ...(opts.judgeProvider || opts.judgeModel ? { judge: { ...(opts.judgeProvider ? { provider: opts.judgeProvider } : {}), ...(opts.judgeModel ? { model: opts.judgeModel } : {}) } } : {}),
+        },
+      },
+    });
+    for (const w of llm.warnings) console.warn(`  warning (llm settings): ${w}`);
     const git = await getGitInfo(runProjectPath ?? process.cwd());
     const db = initDatabase(resolveDbPath({ configStorage: config.storage }));
     const recorder = new SessionLogRecorder(db);
@@ -710,7 +746,7 @@ export const runCommand = new Command('run')
         console.log(`\n▶ runner: ${backend} (${String(backendSpecs.length)} spec(s))\n`);
       }
 
-      const { runner, judge, label } = createAgentRunner(backend, config, recorder);
+      const { runner, judge, label } = createAgentRunner(backend, config, recorder, llm, runProjectPath);
       try {
         const results = await executeSpecsForBackend({
           specs: backendSpecs,
@@ -727,7 +763,7 @@ export const runCommand = new Command('run')
           budgetTokens: opts.budgetTokens,
           ciBudgetTokens: config.ci.budget_tokens,
           json: opts.json,
-          defaultModel: config.runner.model,
+          defaultModel: llm.roles.runner.model || config.runner.model,
           configTimeout: config.runner.timeout,
           db,
           git,

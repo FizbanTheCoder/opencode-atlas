@@ -1,0 +1,95 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { recordUsage } from 'llm-providers';
+import { HttpError, agentEvalConfigLayers, applySettingsUpdate, parseProject, parseTool, settingsPayload, usagePayload } from '../../src/dashboard/app/api/settings/lib.js';
+
+describe('dashboard settings lib', () => {
+  let tmp: string;
+  let project: string;
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'dash-settings-'));
+    project = join(tmp, 'proj');
+    mkdirSync(project);
+    const projectsFile = join(tmp, 'agent-eval.projects.json');
+    writeFileSync(projectsFile, JSON.stringify([{ id: '1', name: 'p', path: project }]));
+    for (const [k, v] of Object.entries({ AGENT_EVAL_PROJECTS: projectsFile, AGENT_EVAL_ROOT: tmp, XDG_CONFIG_HOME: join(tmp, 'cfg'), ANTHROPIC_API_KEY: 'sk-ant-SECRET0123456789abcd', AGENT_EVAL_LLM_PROVIDER: '', ATLAS_LLM_PROVIDER: '', ATLAS_MODEL: '' })) {
+      saved[k] = process.env[k];
+      process.env[k] = v;
+    }
+  });
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('parseTool / parseProject validate query params', () => {
+    expect(parseTool('atlas')).toBe('atlas');
+    expect(() => parseTool('x')).toThrow(HttpError);
+    expect(parseProject(null)).toBe(tmp);
+    expect(parseProject(project)).toBe(project);
+    expect(() => parseProject(join(tmp, 'elsewhere'))).toThrow(/Invalid project/);
+  });
+
+  it('settingsPayload masks keys, lists the tool roles and doctor findings', () => {
+    const atlas = settingsPayload('atlas', project, tmp);
+    expect(atlas.roles).toEqual(['enrich', 'group-suggest']);
+    const anth = atlas.settings.providers.find((p) => p.id === 'anthropic')!;
+    expect(anth.status).toMatchObject({ available: true, masked: 'sk-…abcd' });
+    expect(JSON.stringify(atlas)).not.toContain('SECRET');
+    expect(atlas.settings.files.project.path).toBe(join(project, '.opencode-atlas', 'atlas.llm.yaml'));
+    expect(atlas.doctor.some((d) => d.level === 'error')).toBe(false);
+
+    const ae = settingsPayload('agent-eval', project, tmp);
+    expect(ae.roles).toEqual(['runner', 'judge', 'generate']);
+    expect(ae.settings.roles.judge).toMatchObject({ provider: 'opencode', origin: { layer: 'default' } });
+  });
+
+  it('agent-eval.config.yaml llm: section and legacy runner.model are project layers', () => {
+    writeFileSync(join(tmp, 'agent-eval.config.yaml'), ['runner:', '  type: opencode', '  model: opencode/gpt-5.5', 'llm:', '  roles:', '    judge: { provider: anthropic, model: claude-haiku-4-5 }', ''].join('\n'));
+    const layers = agentEvalConfigLayers(tmp);
+    expect(layers.map((l) => l.source)).toEqual([expect.stringContaining('runner.model (legacy'), expect.stringContaining('agent-eval.config.yaml#llm')]);
+    const ae = settingsPayload('agent-eval', project, tmp);
+    expect(ae.settings.roles.runner).toMatchObject({ model: 'opencode/gpt-5.5', origin: { layer: 'project' } });
+    expect(ae.settings.roles.judge).toMatchObject({ provider: 'anthropic', model: 'claude-haiku-4-5' });
+    expect(agentEvalConfigLayers(join(tmp, 'nowhere'))).toEqual([]);
+    writeFileSync(join(tmp, 'agent-eval.config.yaml'), 'runner: [\n');
+    expect(agentEvalConfigLayers(tmp)).toEqual([]);
+  });
+
+  it('applySettingsUpdate writes roles and providers to the chosen scope and rejects masked inline keys / bad roles', () => {
+    const r = applySettingsUpdate('agent-eval', project, { scope: 'project', roles: { judge: { provider: 'anthropic', model: 'claude-haiku-4-5' } } });
+    expect(r).toEqual({ file: join(project, '.agent-eval', 'agent-eval.llm.yaml'), changed: ['role judge'] });
+    expect(readFileSync(r.file!, 'utf-8')).toContain('claude-haiku-4-5');
+    expect(settingsPayload('agent-eval', project, tmp).settings.roles.judge).toMatchObject({ provider: 'anthropic', model: 'claude-haiku-4-5', origin: { layer: 'project' } });
+
+    const u = applySettingsUpdate('atlas', project, { scope: 'user', providers: [{ id: 'lab', type: 'openai-compatible', baseUrl: 'http://lab/v1', credential: { kind: 'env', name: 'LAB_KEY' } }] });
+    expect(u.file).toBe(join(tmp, 'cfg', 'opencode-atlas', 'atlas.llm.yaml'));
+    expect(settingsPayload('atlas', project, tmp).settings.providers.find((p) => p.id === 'lab')).toMatchObject({ origin: { layer: 'user' } });
+
+    expect(() => applySettingsUpdate('atlas', project, { providers: [{ id: 'x', type: 'anthropic', credential: { kind: 'inline', value: 'sk-…abcd' } }] })).toThrow(/looks masked/);
+    expect(() => applySettingsUpdate('atlas', project, { roles: { judge: { provider: 'anthropic' } } })).toThrow(/role judge is not one of enrich, group-suggest/);
+    expect(() => applySettingsUpdate('atlas', project, { scope: 'global' as 'user' })).toThrow(/scope/);
+    expect(() => applySettingsUpdate('atlas', project, { providers: [{ id: 'bad', type: 'nope' } as never] })).toThrow(HttpError);
+  });
+
+  it('usagePayload sums the shared log for the window, split by tool', () => {
+    const logFile = join(tmp, 'usage.jsonl');
+    const now = new Date('2026-10-01T12:00:00Z');
+    recordUsage({ ts: '2026-09-30T10:00:00Z', tool: 'atlas', role: 'enrich', provider: 'anthropic', model: 'm', caller: 'atlas enrich', usage: { input: 100, output: 10, cost: 0.1 } }, { logFile });
+    recordUsage({ ts: '2026-09-30T11:00:00Z', tool: 'agent-eval', role: 'judge', provider: 'opencode', model: 'o/x', caller: 'agent-eval run', usage: { input: 5, output: 5 } }, { logFile });
+    recordUsage({ ts: '2026-09-01T11:00:00Z', tool: 'agent-eval', role: 'judge', provider: 'opencode', model: 'o/x', caller: 'old', usage: { input: 999, output: 999, cost: 9 } }, { logFile });
+    const u = usagePayload({ days: 7, logFile, now });
+    expect(u.total).toMatchObject({ calls: 2, usage: { input: 105, output: 15 }, cost: 0.1, unknownCostCalls: 1 });
+    expect(u.byTool.map((b) => [b.tool, b.calls])).toEqual([['atlas', 1], ['agent-eval', 1]]);
+    expect(u.buckets).toHaveLength(2);
+    expect(usagePayload({ days: 7, logFile, now, tool: 'atlas' }).total.calls).toBe(1);
+    expect(usagePayload({ days: 60, logFile, now }).total.calls).toBe(3);
+    expect(usagePayload({ days: NaN, logFile, now }).days).toBe(7);
+  });
+});

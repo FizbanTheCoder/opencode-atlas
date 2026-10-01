@@ -12,6 +12,7 @@
     "cytoscape": "^3.30.0",
     "cytoscape-dagre": "^2.5.0",
     "next": "^15.0.0",
+    "llm-providers": "workspace:*",
     "opencode-atlas": "workspace:*",
     "react": "^19.0.0",
     "react-chartjs-2": "^5.0.0",

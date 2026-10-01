@@ -39,6 +39,27 @@ cd ../agent-eval && node bin/agent-eval.js dashboard --port 3003
 
 Requirements: Node ≥ 20, pnpm. Windows, Linux and macOS.
 
+## Credentials & models
+
+Every LLM call made by atlas (`enrich`) or agent-eval (`runner`, `judge`, `generate`) goes through
+[`packages/llm-providers`](packages/llm-providers/README.md): one library, **separate settings per tool**. Credentials can
+come from the harness you already use (OpenCode's `auth.json`, Claude Code's login — no API key at all), an env var, a
+key file, or (discouraged) an inline value; providers: `anthropic`, `opencode`, `claude-code`, `openrouter`, `opencode-zen`,
+any OpenAI-compatible endpoint. Settings are layered (built-in → `~/.config/<tool>/…llm.yaml` → `<project>/.<tool>/…llm.yaml`
+→ env → flags) and every value shows where it came from.
+
+```bash
+node packages/atlas/bin/atlas.js providers list          # atlas: roles enrich, group-suggest
+node packages/agent-eval/bin/agent-eval.js providers list  # agent-eval: roles runner, judge, generate
+node packages/atlas/bin/atlas.js providers set --role enrich --provider opencode --scope user   # enrich on OpenCode tokens
+node packages/atlas/bin/atlas.js providers test
+node packages/atlas/bin/atlas.js providers usage --all-tools   # tokens + cost per tool/role/provider/model
+```
+
+Dashboard: `/settings/providers` (sections Atlas / Agent-eval: credential status, test, model dropdown, save to the
+project or user file) and the "LLM usage (7 days)" tile on the overview. Keys are masked everywhere (`sk-…abcd`) and
+never written to graphs, exports or logs — `providers doctor --scan graph.json` checks.
+
 ## How work is organised
 
 - `docs/PLAN-parallel.md` — decisions (D-1..D-12), work streams (S1..S9), contracts between packages, merge order.

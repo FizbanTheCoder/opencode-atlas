@@ -51,5 +51,6 @@ function mergeConfig(defaults: Config, overrides: Partial<Config>): Config {
     runner: { ...defaults.runner, ...overrides.runner },
     dashboard: { ...defaults.dashboard, ...overrides.dashboard },
     ci: { ...defaults.ci, ...overrides.ci },
+    ...(overrides.llm ? { llm: overrides.llm } : {}),
   };
 }

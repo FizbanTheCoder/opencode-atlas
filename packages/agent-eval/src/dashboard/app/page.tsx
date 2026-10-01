@@ -127,6 +127,51 @@ function AtlasCoverageCard({ atlas, project }: { atlas: AtlasTile | 'none' | 'lo
   );
 }
 
+/** LLM usage tile (S11): calls/tokens/cost from the shared usage log (`/api/usage`), split per tool; links to /settings/providers. */
+interface UsageTile {
+  days: number;
+  calls: number;
+  input: number;
+  output: number;
+  cost: number;
+  unknownCostCalls: number;
+  byTool: { tool: string; calls: number; cost: number }[];
+}
+
+function LlmUsageCard({ usage }: { usage: UsageTile | 'loading' | { error: string } }) {
+  const link: React.CSSProperties = { ...cardStyle, textDecoration: 'none', display: 'block', border: '1px solid transparent' };
+  if (usage === 'loading') {
+    return (
+      <a href="/settings/providers" style={link}>
+        <div style={labelStyle}>LLM usage (7 days)</div>
+        <div style={{ ...valueStyle, color: '#94a3b8' }}>…</div>
+      </a>
+    );
+  }
+  if ('error' in usage) {
+    return (
+      <a href="/settings/providers" style={{ ...link, borderColor: '#ef4444' }}>
+        <div style={labelStyle}>LLM usage (7 days)</div>
+        <div style={{ color: '#f87171', fontSize: '0.85rem' }}>{usage.error}</div>
+      </a>
+    );
+  }
+  return (
+    <a href="/settings/providers" style={link} title="Open LLM provider & model settings">
+      <div style={labelStyle}>LLM usage ({usage.days} days)</div>
+      <div style={valueStyle}>${usage.cost.toFixed(2)}</div>
+      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
+        {usage.calls.toLocaleString()} calls · in {usage.input.toLocaleString()} / out {usage.output.toLocaleString()} tokens
+        {usage.unknownCostCalls > 0 && <span style={{ color: '#fbbf24' }}> · {usage.unknownCostCalls} without cost</span>}
+        {usage.byTool.length > 0 && (
+          <div>{usage.byTool.map((t) => `${t.tool}: ${t.calls} calls, $${t.cost.toFixed(2)}`).join(' · ')}</div>
+        )}
+        {usage.calls === 0 && <div>no LLM calls logged yet — providers &amp; models →</div>}
+      </div>
+    </a>
+  );
+}
+
 export default function OverviewPage() {
   const router = useRouter();
   const [suites, setSuites] = useState<SuiteSummary[]>([]);
@@ -134,6 +179,17 @@ export default function OverviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [atlas, setAtlas] = useState<AtlasTile | 'none' | 'loading' | { error: string }>('loading');
   const [atlasProject, setAtlasProject] = useState<string>('');
+  const [usage, setUsage] = useState<UsageTile | 'loading' | { error: string }>('loading');
+
+  useEffect(() => {
+    fetch('/api/usage?days=7')
+      .then(async (res) => {
+        const data = (await res.json()) as { error?: string; days: number; total: { calls: number; usage: { input: number; output: number }; cost: number; unknownCostCalls: number }; byTool: { tool?: string; calls: number; cost: number }[] };
+        if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
+        setUsage({ days: data.days, calls: data.total.calls, input: data.total.usage.input, output: data.total.usage.output, cost: data.total.cost, unknownCostCalls: data.total.unknownCostCalls, byTool: data.byTool.map((t) => ({ tool: t.tool ?? '?', calls: t.calls, cost: t.cost })) });
+      })
+      .catch((err: Error) => setUsage({ error: err.message }));
+  }, []);
 
   useEffect(() => {
     const project = getCurrentProject();
@@ -243,6 +299,7 @@ export default function OverviewPage() {
           <div style={valueStyle}>${totalCost.toFixed(2)}</div>
         </div>
         <AtlasCoverageCard atlas={atlas} project={atlasProject} />
+        <LlmUsageCard usage={usage} />
       </div>
 
       <div style={{ backgroundColor: '#1e293b', borderRadius: '0.5rem', overflow: 'hidden' }}>

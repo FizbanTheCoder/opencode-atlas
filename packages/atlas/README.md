@@ -224,15 +224,42 @@ inaczej `meta.llmSummary`), `group` (tylko gdy węzeł nie ma grupy — D-6; ina
 `meta.checkpoints` (gdzie agent czeka na decyzję człowieka) i `meta.risks`.
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-…                 # albo ANTHROPIC_AUTH_TOKEN / profil `ant auth login`
+pnpm atlas providers list                                           # skąd idą poświadczenia i jaki model ma rola enrich
 pnpm atlas enrich C:/sciezka/do/projektu --dry-run                 # „N files need an API call, M from cache" — bez klucza
+pnpm atlas enrich C:/sciezka/do/projektu --provider opencode       # bez klucza Anthropic: tokeny OpenCode (auth.json), `opencode run`
+export ANTHROPIC_API_KEY=sk-ant-…                                   # albo ANTHROPIC_AUTH_TOKEN / profil `ant auth login`
 pnpm atlas enrich C:/sciezka/do/projektu --out out/enriched.json   # wywołania API, merge, zapis grafu
 pnpm atlas enrich C:/sciezka/do/projektu --dry-run                 # 0 files — wszystko w cache
 ```
 
 Opcje: `--out <plik>` (domyślnie `graph.json`), `--force` (ignoruj cache przy odczycie, ale zapisuj), `--dry-run`,
-`--cache-dir <katalog>`, `--model <id>` (domyślnie `$ATLAS_MODEL` albo `claude-sonnet-5-5`), `--concurrency <n>` (4),
+`--cache-dir <katalog>`, `--provider <id>` i `--model <id>` (warstwa CLI ustawień LLM — patrz niżej), `--concurrency <n>` (4),
 `--kinds agent,skill,command`, `--quiet`, `--config`.
+
+### Dostawcy, poświadczenia i model (`atlas providers …`)
+
+Atlas ma **własne** ustawienia LLM (niezależne od agent-eval), wspólna jest tylko biblioteka
+[`packages/llm-providers`](../llm-providers/README.md). Role: `enrich`, `group-suggest`. Warstwy od najsłabszej:
+wbudowane → `~/.config/opencode-atlas/atlas.llm.yaml` → `<projekt>/.opencode-atlas/atlas.llm.yaml` →
+`ATLAS_LLM_PROVIDER` / `ATLAS_LLM_MODEL` / `ATLAS_LLM_ENRICH_MODEL` / `ATLAS_LLM_<DOSTAWCA>_API_KEY` (+ stare `ATLAS_MODEL`) →
+`--provider --model`. `atlas providers list` pokazuje każdą wartość z jej pochodzeniem (`default | user | project | env | cli`).
+
+| komenda | efekt |
+|---|---|
+| `atlas providers list [--json]` | dostawcy (typ, źródło poświadczeń, status, zamaskowany klucz `sk-…abcd`), role i pochodzenie |
+| `atlas providers doctor [--scan graph.json]` | klucze inline, pliki z kluczem w repo, brak poświadczeń dla przypiętej roli, surowe klucze w plikach wyjściowych |
+| `atlas providers models [dostawca]` | lista modeli (Anthropic `/v1/models`, OpenAI-compatible `/models`, `opencode models`) |
+| `atlas providers set --role enrich --provider opencode [--model opencode/gpt-5-nano] [--scope user\|project]` | zapis do YAML użytkownika lub projektu |
+| `atlas providers set --type openai-compatible --provider lab --credential env:LAB_KEY --base-url http://host/v1` | definicja dostawcy (`env:` / `file:` / `harness:opencode` / `inline:`) |
+| `atlas providers test [dostawca]` | jedno tanie wywołanie „pong" — sprawdza klucz i model |
+| `atlas providers usage [--days 7]` | tokeny i koszt z `~/.config/opencode-atlas/usage.jsonl` |
+
+Dostawcy wbudowani: `anthropic` (klucz, structured outputs), `opencode` (harness: tokeny z `~/.local/share/opencode/auth.json`,
+model `provider/model` jak w OpenCode, pusty = domyślny model OpenCode), `claude-code` (harness `claude -p`),
+`openrouter`, `opencode-zen` (klucz z wpisu `opencode` w auth.json), dowolny `openai-compatible`. Każde wywołanie trafia do
+`usage.jsonl` (narzędzie, rola, dostawca, model, tokeny, koszt), a `graph.meta.llm` zapisuje dostawcę/model/sumę biegu.
+Klucz cache zawiera dostawcę (`opencode:…`), więc wyniki z różnych dostawców się nie mieszają. Klucze nigdy nie trafiają do
+grafu ani logów (`providers doctor --scan`).
 
 Zasady:
 
@@ -251,10 +278,12 @@ Zasady:
   (prompt caching między plikami jednego biegu). Podsumowanie po biegu: `llm edges: +K, rejected: R, unresolved: U,
   api calls: C` i zużyte tokeny.
 - **Renderery** rysują krawędzie `source: "llm"` linią przerywaną; `--no-llm` je pomija.
-- **Testy** nigdy nie wołają sieci: `Enricher` jest mockowany (`tests/enrich-*.test.ts`), klient SDK — fałszywy.
+- **Testy** nigdy nie wołają sieci: `Enricher` jest mockowany (`tests/enrich-*.test.ts`), klient LLM — fałszywy.
 
 Programowo: `enrichGraph(graph, { enricher, model, cache, kinds, force, concurrency })` z `src/enrich/index.ts`;
-własny `Enricher` (inny dostawca, offline) to obiekt `{ promptVersion, analyze(input) }`.
+`new ClientEnricher(createClient("enrich", resolveSettings({ tool: "atlas", projectRoot })))` (`src/enrich/llm.ts`,
+`llm-providers`) daje enricher dla skonfigurowanego dostawcy; `AnthropicEnricher` zostaje jako nakładka Anthropic-only;
+własny `Enricher` (offline) to obiekt `{ promptVersion, analyze(input) }`.
 
 ## Overlay i pokrycie evalami
 

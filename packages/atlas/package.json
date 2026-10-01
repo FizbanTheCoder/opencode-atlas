@@ -27,6 +27,7 @@
     "graphology-communities-louvain": "^2.0.2",
     "graphology-types": "^0.24.8",
     "gray-matter": "^4.0.3",
+    "llm-providers": "workspace:*",
     "picomatch": "^4.0.2"
   },
   "devDependencies": {

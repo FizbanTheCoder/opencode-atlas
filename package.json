@@ -11,9 +11,9 @@
   "scripts": {
     "atlas": "pnpm --filter opencode-atlas atlas",
     "agent-eval": "pnpm --filter agent-eval start",
-    "build": "pnpm -r --filter opencode-atlas --filter agent-eval build",
-    "test": "pnpm -r --filter opencode-atlas --filter agent-eval test",
-    "typecheck": "pnpm -r --filter opencode-atlas --filter agent-eval typecheck",
+    "build": "pnpm -r --filter llm-providers --filter opencode-atlas --filter agent-eval build",
+    "test": "pnpm -r --filter llm-providers --filter opencode-atlas --filter agent-eval test",
+    "typecheck": "pnpm -r --filter llm-providers --filter opencode-atlas --filter agent-eval typecheck",
     "dashboard": "pnpm --filter agent-eval dashboard"
   },
   "packageManager": "pnpm@11.1.1"

@@ -93,7 +93,7 @@ describe("AnthropicEnricher", () => {
 
   it("translates SDK errors into actionable messages", async () => {
     const auth = new Anthropic.AuthenticationError(401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, "invalid x-api-key", new Headers());
-    await expect(new AnthropicEnricher({ client: fakeClient(auth).client }).analyze(input)).rejects.toThrow(/credentials \(401\).*ANTHROPIC_API_KEY/);
+    await expect(new AnthropicEnricher({ client: fakeClient(auth).client }).analyze(input)).rejects.toThrow(/rejected the credentials \(401\)/);
     const rate = new Anthropic.RateLimitError(429, {}, "slow down", new Headers());
     await expect(new AnthropicEnricher({ client: fakeClient(rate).client }).analyze(input)).rejects.toThrow(/rate limited \(429\).*--concurrency/);
     const notFound = new Anthropic.NotFoundError(404, {}, "model: nope", new Headers());

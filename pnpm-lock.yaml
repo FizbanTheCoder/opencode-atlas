@@ -19,6 +19,9 @@ importers:
       commander:
         specifier: ^13.0.0
         version: 13.1.0
+      llm-providers:
+        specifier: workspace:*
+        version: link:../llm-providers
       opencode-atlas:
         specifier: workspace:*
         version: link:../atlas
@@ -59,6 +62,9 @@ importers:
       cytoscape-dagre:
         specifier: ^2.5.0
         version: 2.5.0(cytoscape@3.34.3)
+      llm-providers:
+        specifier: workspace:*
+        version: link:../../../llm-providers
       next:
         specifier: ^15.0.0
         version: 15.5.26(@types/node@22.20.4)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -123,6 +129,9 @@ importers:
       gray-matter:
         specifier: ^4.0.3
         version: 4.0.3
+      llm-providers:
+        specifier: workspace:*
+        version: link:../llm-providers
       picomatch:
         specifier: ^4.0.2
         version: 4.0.7
@@ -136,6 +145,28 @@ importers:
       tsx:
         specifier: ^4.19.4
         version: 4.23.15
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.1.4
+        version: 3.2.7(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.1)
+
+  packages/llm-providers:
+    dependencies:
+      '@anthropic-ai/sdk':
+        specifier: ^0.129.0
+        version: 0.129.0(zod@3.25.76)
+      commander:
+        specifier: ^13.1.0
+        version: 13.1.0
+      yaml:
+        specifier: ^2.8.0
+        version: 2.9.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.0
+        version: 22.20.4
       typescript:
         specifier: ^5.8.3
         version: 5.9.3

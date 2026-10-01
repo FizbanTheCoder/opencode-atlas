@@ -35,7 +35,8 @@ agent-eval is cross-platform (portable filesystem copies, `git`/`git worktree` v
 
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
-| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--spec <name>`, `--case <id>`, `--runner` / `--backend` (`opencode`, `copilot`, `all`, `cli`), `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `run` | Run eval specs against agents | `--agent`, `--tag`, `--level`, `--spec <name>`, `--case <id>`, `--runner` / `--backend` (`opencode`, `copilot`, `all`, `cli`), `--runner-model <id>`, `--judge-provider <id>`, `--judge-model <id>`, `--project-dir <path>` / `--cwd <path>`, `--project-name <name>`, `--evals-dir <path>`, `--isolation <mode>`, `--parallel <n>`, `--ci`, `--junit <path>`, `--threshold <pct>`, `--repeats <n>`, `--budget-tokens <n>`, `--json` |
+| `providers` | LLM providers, credentials and model per role (`runner`, `judge`, `generate`) — see [Credentials & models](#credentials--models) | `list`, `doctor`, `models`, `set`, `test`, `usage` |
 | `history` | List previous eval runs | `--agent`, `--limit <n>` |
 | `compare` | Compare two runs side-by-side | `<runId1> <runId2>` |
 | `init` | Initialize project structure | `--from-opencode` |
@@ -233,7 +234,7 @@ Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <p
 | `not_contains` | Output does not contain a substring | `value` |
 | `regex` | Output matches a regular expression (inline `(?i)` only) | `pattern` |
 | `schema` | Output conforms to a JSON schema | `schema` |
-| `llm-judge` | LLM evaluates output against a rubric (real, via the OpenCode judge) | `rubric`, `model` |
+| `llm-judge` | LLM evaluates output against a rubric (judge = role `judge` of the LLM settings: OpenCode harness by default, or Anthropic / OpenRouter / OpenCode Zen) | `rubric`, `model` |
 | `trajectory` | Ordered subsequence of tool names in the trace | `expect_tools` |
 | `guideline-check` | Checks adherence to project guidelines | `source`, `sections` |
 | `agents-md-check` | Validates AGENTS.md compliance | `file`, `sections` |
@@ -247,6 +248,39 @@ Use `--repeats <n>` on the CLI to override the repeat count, and `--threshold <p
 | `atlas-consistency` | Every runtime subagent/skill/script call has a static atlas edge from its caller (`runtime-undeclared-call` per test) | `check`, `allow_mentions` |
 
 Details and YAML for every type: `README2.md` §5.
+
+## Credentials & models
+
+agent-eval has its **own** LLM settings (independent of atlas — only the library [`packages/llm-providers`](../llm-providers/README.md)
+is shared). Roles: `runner` (the agent under test), `judge` (`llm-judge`, `guideline-check`, `agents-md-check`), `generate`.
+Layers, weakest first: built-in (everything on the OpenCode harness — no key, the tokens `opencode run` already uses) →
+`~/.config/agent-eval/agent-eval.llm.yaml` → `<project>/.agent-eval/agent-eval.llm.yaml` or the `llm:` section of
+`agent-eval.config.yaml` (legacy `runner.model` still works and is shown with its origin) → `AGENT_EVAL_LLM_PROVIDER`,
+`AGENT_EVAL_LLM_JUDGE_MODEL`, `AGENT_EVAL_LLM_<PROVIDER>_API_KEY`, … → `--runner-model`, `--judge-provider`, `--judge-model`.
+
+```yaml
+# agent-eval.config.yaml
+llm:
+  providers:
+    - { id: openrouter, type: openrouter, credential: { kind: env, name: OPENROUTER_API_KEY } }
+  roles:
+    runner: { provider: opencode, model: opencode/gpt-5.5 }          # == runner.model, passed as `opencode run --model`
+    judge:  { provider: openrouter, model: anthropic/claude-haiku-4.5 } # judge through OpenRouter instead of the harness
+```
+
+```bash
+agent-eval providers list            # providers, credential source/status (masked keys), role bindings and their origin
+agent-eval providers doctor          # inline keys, key files in the repo, missing credentials for bound roles
+agent-eval providers set --role judge --provider anthropic --model claude-haiku-4-5 --scope user
+agent-eval providers test            # one "pong" completion per bound provider
+agent-eval providers usage --days 7  # tokens and cost from ~/.config/opencode-atlas/usage.jsonl (shared log with atlas)
+```
+
+Judge selection: the default binding (`opencode`, no explicit model) with `runner.server` configured keeps today's path
+(`OpenCodeJudge` over `opencode serve`); otherwise the judge is a `ClientJudge` from the library — `opencode run` for
+the harness, or the provider's API — and every call is appended to the usage log. The dashboard page
+`/settings/providers` edits the same files (sections Atlas / Agent-eval), tests a provider and lists models; the overview
+shows an "LLM usage (7 days)" tile from `/api/usage`.
 
 ## Dashboard
 

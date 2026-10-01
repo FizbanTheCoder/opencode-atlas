@@ -2,6 +2,7 @@ packages:
   - packages/atlas
   - packages/agent-eval
   - packages/agent-eval/src/dashboard
+  - packages/llm-providers
 
 allowBuilds:
   esbuild: true
