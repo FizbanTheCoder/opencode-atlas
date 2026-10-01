@@ -1,5 +1,7 @@
 # Plan pracy równoległej — opencode-atlas × agent-eval
 
+> **Wznowienie pracy: zacznij od `docs/PLAN-next.md`** (stan na 2026-10-01, backlog S12+, decyzje D-13..D-17, checklisty).
+
 > **2026-09-30 19:00 — S8 wykonane.** Repo jest monorepo `github.com/FizbanTheCoder/opencode-atlas` (prywatne): `packages/atlas` (dawny korzeń; `pnpm --filter opencode-atlas atlas …`), `packages/agent-eval` (subtree z historią; stare repo nietknięte), `packages/agent-eval/src/dashboard`. Root: `pnpm install && pnpm build && pnpm test`. Tag `v0.3.0-monorepo`. Ścieżki `src/…` w briefach S1–S4 czytaj jako `packages/atlas/src/…`. Worktree S1–S3 zmergowane (tag `v0.2.0-rc1`).
 
 Stan na 2026-09-30. Ten dokument jest **źródłem prawdy o podziale pracy**: kto (który agent/worktree) robi co, w jakich

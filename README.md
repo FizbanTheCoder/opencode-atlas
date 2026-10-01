@@ -62,7 +62,8 @@ never written to graphs, exports or logs — `providers doctor --scan graph.json
 
 ## How work is organised
 
-- `docs/PLAN-parallel.md` — decisions (D-1..D-12), work streams (S1..S9), contracts between packages, merge order.
+- **`docs/PLAN-next.md` — start here to resume work**: current state, resume checklist, prioritised backlog (S12+), pending decisions, verification checklist, known pitfalls.
+- `docs/PLAN-parallel.md` — decisions (D-1..D-12), work streams (S1..S11) with statuses, contracts between packages, merge order.
 - `docs/tasks/*.md` — self-contained briefs for each stream; the worker's **Status** section is the report.
 - `docs/REPORT-*.md` — session reports with verified facts and restore points (git tags).
 - `docs/research/` — evaluations of third-party tools (openevals, graphify).
