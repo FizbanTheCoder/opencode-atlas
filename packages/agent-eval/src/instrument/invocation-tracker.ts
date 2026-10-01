@@ -1,10 +1,10 @@
 import type { TraceEntry, InvocationReport } from '../types.js';
 
-/** Pattern matching `.opencode/skills/<name>/SKILL.md` file reads. */
-const SKILL_PATH_RE = /\.opencode\/skills\/([^/]+)\/SKILL\.md$/;
+/** Pattern matching `.opencode/skills/<name>/SKILL.md` file reads (posix or Windows separators). */
+const SKILL_PATH_RE = /\.opencode[\\/]skills[\\/]([^\\/]+)[\\/]SKILL\.md$/;
 
-/** Pattern matching `.opencode/commands/<name>.md` file reads. */
-const COMMAND_PATH_RE = /\.opencode\/commands\/([^/]+)\.md$/;
+/** Pattern matching `.opencode/commands/<name>.md` file reads (posix or Windows separators). */
+const COMMAND_PATH_RE = /\.opencode[\\/]commands[\\/]([^\\/]+)\.md$/;
 
 const TASK_AGENT_KEYS = ['subagent_type', 'subagent', 'agent', 'name'];
 
