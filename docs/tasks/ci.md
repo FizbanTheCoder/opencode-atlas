@@ -74,3 +74,13 @@ Testy na wszystkich czterech kombinacjach: llm-providers 55, atlas 212, agent-ev
 - Cache pnpm na Windows nie skraca `install` istotnie (better-sqlite3/esbuild/sharp i tak są pobierane jako prebuilt);
   job Windows jest ~1,5× wolniejszy od Ubuntu.
 
+### Dogrywka po v0.6.1 (branch `fix/ci-sqlite-teardown`)
+Bieg CI na tagu `v0.6.1` (ten sam commit, który przeszedł na `main`) padł na **windows/Node 24**: natywny abort workera vitest
+w `agent-eval` — „Assertion failed: (env) != nullptr" w `node::RemoveEnvironmentCleanupHook` ze stosu
+`Statement::scalar deleting destructor` (better-sqlite3 11.10), potem `ERR_IPC_CHANNEL_CLOSED`. Przyczyna: trzy pliki testowe
+otwierały `initDatabase(':memory:')` w `beforeEach` i nigdy nie zamykały uchwytu (`tests/runner/opencode-cli-runner.integration`,
+`tests/storage/session-log-recorder`, `tests/storage/session-logs`) — przy wyjściu procesu destruktory `Statement` biegną po
+rozbiórce środowiska Node. Poprawka: `afterEach(() => db.close())` w tych plikach; pozostałe 12 plików z bazą zamykały ją już
+wcześniej. Jeśli abort wróci na Node 24, następny krok to podniesienie `better-sqlite3` do 12/13 (osobny, mały strumień —
+dotyka też dashboardu).
+
