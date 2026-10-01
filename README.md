@@ -1,0 +1,49 @@
+# opencode-atlas
+
+Monorepo for understanding and hardening [OpenCode](https://opencode.ai) agent configurations. Built for the solution
+architect who designs multi-agent workflows (`.opencode/agents`, `skills`, `commands`) and needs to see, on one map:
+
+- **what the prompts declare** — static dependency graph with evidence per edge and a lint of structural problems
+  (`packages/atlas`),
+- **what really happens** — runtime invocations and eval results recorded by `agent-eval` (`packages/agent-eval`),
+- **what is (not) covered by evals** — coverage overlay, `eval-failing` / `declared-never-invoked` /
+  `runtime-undeclared-call` signals, an interactive dashboard map.
+
+| Package | Role | Docs |
+|---|---|---|
+| `packages/atlas` | `atlas scan \| lint \| render (d2, mermaid, obsidian, json) \| diff \| watch \| enrich (LLM) \| overlay \| coverage` | [README](packages/atlas/README.md), [conventions](docs/conventions.md) |
+| `packages/agent-eval` | YAML evals for OpenCode / GitHub Copilot agents, SQLite results, `export-atlas` runtime+coverage export, Next.js dashboard with the atlas map | [README](packages/agent-eval/README.md), [YAML cookbook](packages/agent-eval/README2.md) |
+
+## Quick start
+
+```bash
+pnpm install && pnpm build && pnpm test
+
+# static map + lint of any project with .opencode/
+cd packages/atlas
+node bin/atlas.js lint  C:/path/to/project
+node bin/atlas.js render C:/path/to/project --format mermaid --out ../../out/map.mmd
+
+# run evals, export what happened, overlay it on the map
+cd ../agent-eval
+node bin/agent-eval.js run --project-dir examples/orchestrator-project --evals-dir examples/orchestrator-project/evals --runner opencode
+node bin/agent-eval.js export-atlas --project examples/orchestrator-project --out ../../out/atlas-runtime.json
+cd ../atlas
+node bin/atlas.js scan     ../agent-eval/examples/orchestrator-project --out ../../out/g.json
+node bin/atlas.js overlay  ../../out/g.json ../../out/atlas-runtime.json --out ../../out/g.rt.json
+node bin/atlas.js coverage ../../out/g.rt.json --format md
+
+# dashboard with the interactive map (http://localhost:3003/map)
+cd ../agent-eval && node bin/agent-eval.js dashboard --port 3003
+```
+
+Requirements: Node ≥ 20, pnpm. Windows, Linux and macOS.
+
+## How work is organised
+
+- `docs/PLAN-parallel.md` — decisions (D-1..D-12), work streams (S1..S9), contracts between packages, merge order.
+- `docs/tasks/*.md` — self-contained briefs for each stream; the worker's **Status** section is the report.
+- `docs/REPORT-*.md` — session reports with verified facts and restore points (git tags).
+- `docs/research/` — evaluations of third-party tools (openevals, graphify).
+
+License: MIT.
