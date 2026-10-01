@@ -2,8 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { scopeQuery } from '../lib/current-project';
+import { getCurrentProject, isConcreteProject, scopeQuery } from '../lib/current-project';
 import { ChipList, KindChip } from '../components/ChipList';
+import { applyRuntimeLocally, coverageReport, type MapPayload } from '../lib/atlas-client';
+
+/** Atlas coverage tile (S6): coverage % of agents/commands/skills by eval specs, from /api/map. */
+interface AtlasTile {
+  pct: number;
+  uncovered: number;
+  failing: number;
+  errors: number;
+  hasRuntime: boolean;
+}
 
 interface SuiteSummary {
   suite: string;
@@ -64,11 +74,81 @@ function statusColor(status: string | null): string {
   return '#f59e0b';
 }
 
+function AtlasCoverageCard({ atlas, project }: { atlas: AtlasTile | 'none' | 'loading' | { error: string }; project: string }) {
+  const href = project ? `/map?project=${encodeURIComponent(project)}` : '/map';
+  const link: React.CSSProperties = { ...cardStyle, textDecoration: 'none', display: 'block', border: '1px solid transparent' };
+  if (atlas === 'loading') {
+    return (
+      <a href={href} style={link}>
+        <div style={labelStyle}>Atlas coverage</div>
+        <div style={{ ...valueStyle, color: '#94a3b8' }}>…</div>
+      </a>
+    );
+  }
+  if (atlas === 'none') {
+    return (
+      <a href={href} style={link}>
+        <div style={labelStyle}>Atlas coverage</div>
+        <div style={{ color: '#94a3b8', fontSize: '0.9rem' }}>Select a project (top right) to see which agents, commands and skills have evals.</div>
+      </a>
+    );
+  }
+  if ('error' in atlas) {
+    return (
+      <a href={href} style={{ ...link, borderColor: '#ef4444' }}>
+        <div style={labelStyle}>Atlas coverage</div>
+        <div style={{ color: '#f87171', fontSize: '0.85rem' }}>{atlas.error}</div>
+      </a>
+    );
+  }
+  const color = passRateColor(atlas.pct / 100);
+  return (
+    <a href={href} style={{ ...link, borderColor: atlas.failing || atlas.errors ? '#ef4444' : 'transparent' }} title="Open the atlas map">
+      <div style={labelStyle}>Atlas coverage</div>
+      <div style={{ ...valueStyle, color }}>{atlas.pct}%</div>
+      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
+        <span style={{ color: atlas.uncovered ? '#cbd5e1' : '#64748b' }}>{atlas.uncovered} uncovered</span>
+        {' · '}
+        <span style={{ color: atlas.failing ? '#ef4444' : '#64748b' }}>{atlas.failing} failing</span>
+        {' · '}
+        <span style={{ color: atlas.errors ? '#ef4444' : '#64748b' }}>{atlas.errors} lint errors</span>
+        {!atlas.hasRuntime && <div style={{ color: '#fbbf24' }}>no runtime export yet (agent-eval export-atlas)</div>}
+      </div>
+    </a>
+  );
+}
+
 export default function OverviewPage() {
   const router = useRouter();
   const [suites, setSuites] = useState<SuiteSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [atlas, setAtlas] = useState<AtlasTile | 'none' | 'loading' | { error: string }>('loading');
+  const [atlasProject, setAtlasProject] = useState<string>('');
+
+  useEffect(() => {
+    const project = getCurrentProject();
+    if (!isConcreteProject(project)) {
+      setAtlas('none');
+      return;
+    }
+    setAtlasProject(project);
+    fetch(`/api/map?project=${encodeURIComponent(project)}`)
+      .then(async (res) => {
+        const data = (await res.json()) as MapPayload & { error?: string };
+        if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
+        const graph = applyRuntimeLocally(data.graph, data.runtime);
+        const cov = coverageReport(graph);
+        setAtlas({
+          pct: cov.totals.pct,
+          uncovered: cov.totals.uncovered.length,
+          failing: cov.totals.failing,
+          errors: graph.issues.filter((i) => i.severity === 'error').length,
+          hasRuntime: !!(data.runtime || data.overlayApplied),
+        });
+      })
+      .catch((err: Error) => setAtlas({ error: err.message }));
+  }, []);
 
   useEffect(() => {
     fetch(`/api/agents${scopeQuery()}`)
@@ -152,6 +232,7 @@ export default function OverviewPage() {
           <div style={labelStyle}>Total Cost</div>
           <div style={valueStyle}>${totalCost.toFixed(2)}</div>
         </div>
+        <AtlasCoverageCard atlas={atlas} project={atlasProject} />
       </div>
 
       <div style={{ backgroundColor: '#1e293b', borderRadius: '0.5rem', overflow: 'hidden' }}>

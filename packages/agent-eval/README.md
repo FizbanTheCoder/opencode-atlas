@@ -215,7 +215,7 @@ From the dashboard you can also **manage project locations**, **author eval spec
 
 - Open the **Run** page, add one or more project locations (each a folder containing `.opencode/`), select one, and click **Run evals**. The run status and log stream live, and new runs link straight into the Runs list.
 - The **Editor** page lets you author eval specs in the browser (see [Spec editor](#spec-editor) below).
-- The **Map** page uses the same location picker to inspect any project's agents, skills, and dependencies.
+- The **Map** page draws the project's atlas (agents, skills, commands, scripts, files…) as an interactive graph with lint issues, runtime calls and eval coverage (see [Atlas map](#atlas-map) below).
 - Running from the dashboard shells out to `agent-eval run --project-dir <path>` and therefore needs the OpenCode server (`opencode serve`) running, just like the CLI.
 
 ### Spec editor
@@ -227,6 +227,19 @@ The **Editor** page creates and edits eval specs directly in the browser, so you
 - Saved files land in `<project>/evals/<name>.eval.yaml` (filenames are sanitized) and are immediately runnable from the **Run** page or the CLI.
 
 The editor performs a lightweight validation for fast feedback; the CLI still applies the full schema at run time.
+
+### Atlas map
+
+`/map?project=<path>` renders the `opencode-atlas` graph of a saved project location with **cytoscape** (dagre layout, left → right: orchestrators → subagents → skills/scripts), so an architect sees in one place what agents *declare*, what *really happens* in eval runs and what is *covered by evals*:
+
+- **Nodes**: colour + shape per kind (agent, skill, command, script, plugin, MCP server, files), compound boxes per `group`. Border = eval coverage: green solid = covered, grey dashed = no spec, red double = last run not green. A red/amber halo = lint error/warning on the node. Size and the `×N` label = runtime invocations from agent-eval runs.
+- **Edges**: static solid (with `path:line` evidence), `llm` dashed violet, `runtime`-only orange dotted (undeclared call), greyed-out = declared but never invoked in observed runs.
+- **Filters** (kind, group, edge source, *only problems* = nodes with issues + neighbours, *only uncovered*, name search) live in the URL, so a view can be linked; `node=<id>` preselects a node.
+- **Node panel**: frontmatter (`mode`, `model`, `permission`…), summary, issues, incoming/outgoing relations with evidence links (`vscode://file/<root>/<path>:<line>`), runtime invocations with run links, eval specs with the last run status, **Run evals for this node** (`/api/run` with `--spec`/`--agent`) or **Generate eval stub** (writes `evals/<name>.eval.yaml`, same stub as `agent-eval init --from-opencode`, via `POST /api/map/stub`).
+- **Issues panel**: every lint/overlay issue, most severe first, filter by rule; click centres the node. **Coverage panel**: per group / kind `total / covered / % / failing / never-invoked`, lists of failing and uncovered elements.
+- **Live**: `/api/map/events?project=` is an SSE stream fed by `watchProject` of opencode-atlas — editing a prompt in the project redraws the map within ~2 s (one watcher per project, closed 30 s after the last client). The **Overview** page shows an **Atlas coverage** tile for the selected project.
+
+Data sources: `GET /api/map?project=<path>` returns `{ graph, runtime?, overlayApplied }`. The runtime overlay (`atlas-runtime.json`, written by `agent-eval export-atlas`) is looked up in `<project>/atlas-runtime.json`, `<project>/out/atlas-runtime.json`, `<agent-eval root>/out/atlas-runtime.json` or `ATLAS_RUNTIME_FILE`; without it every agent/command/skill counts as uncovered and the Coverage panel says so. `GET /api/map?synthetic=300` serves a deterministic 300-node graph for performance checks.
 
 ### Project & branch scoping
 
