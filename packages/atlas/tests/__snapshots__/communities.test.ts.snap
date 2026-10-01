@@ -1,0 +1,79 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Louvain communities (S9) > gauge-wizard fixture: communities match the snapshot and group-mismatch fires on the cross-family skills 1`] = `
+[
+  {
+    "confidence": 0.63,
+    "members": [
+      "agent:test-summoner",
+      "agent:test-summoner/test-summoner-analyzer",
+      "agent:test-summoner/test-summoner-composer",
+      "agent:test-summoner/test-summoner-matcher",
+      "agent:test-summoner/test-summoner-pathfinder",
+      "agent:test-wizard/test-wizard-tagger",
+      "script:.opencode/skills/building-test-coverage-map/scripts/tag-propose.js",
+      "skill:building-test-coverage-map",
+    ],
+    "name": "test-summoner",
+  },
+  {
+    "confidence": 0.64,
+    "members": [
+      "agent:test-wizard",
+      "agent:test-wizard/test-wizard-builder",
+      "agent:test-wizard/test-wizard-composer",
+      "agent:test-wizard/test-wizard-deep-analyzer",
+      "agent:test-wizard/test-wizard-gauge-validator",
+      "agent:test-wizard/test-wizard-qualify",
+      "agent:test-wizard/test-wizard-runner",
+      "skill:gauge-code-guard",
+      "skill:gauge-spec-guard",
+      "skill:gauge-spec-step-sync",
+      "skill:multiline-parameters",
+    ],
+    "name": "test-wizard",
+  },
+  {
+    "confidence": 0.67,
+    "members": [
+      "command:opsx-apply",
+      "command:opsx-archive",
+      "skill:openspec-apply-change",
+    ],
+    "name": "opsx",
+  },
+  {
+    "confidence": 1,
+    "members": [
+      "command:opsx-explore",
+    ],
+    "name": "opsx",
+  },
+  {
+    "confidence": 1,
+    "members": [
+      "script:.opencode/skills/building-test-coverage-map/scripts/deep-analyze.js",
+      "script:.opencode/skills/building-test-coverage-map/scripts/map-builder.js",
+      "script:.opencode/skills/building-test-coverage-map/scripts/map-lookup.js",
+      "script:.opencode/skills/building-test-coverage-map/scripts/map-search.js",
+      "script:.opencode/skills/building-test-coverage-map/scripts/scenario-similar.js",
+      "script:.opencode/skills/building-test-coverage-map/scripts/signature-builder.js",
+    ],
+    "name": "community-5",
+  },
+  {
+    "confidence": 1,
+    "members": [
+      "skill:ai-safety",
+    ],
+    "name": "community-6",
+  },
+  {
+    "confidence": 1,
+    "members": [
+      "skill:api-testing-patterns",
+    ],
+    "name": "community-7",
+  },
+]
+`;
