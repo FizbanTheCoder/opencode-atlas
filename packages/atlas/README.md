@@ -185,6 +185,71 @@ Zasady:
 Programowo: `enrichGraph(graph, { enricher, model, cache, kinds, force, concurrency })` z `src/enrich/index.ts`;
 własny `Enricher` (inny dostawca, offline) to obiekt `{ promptVersion, analyze(input) }`.
 
+## Overlay i pokrycie evalami
+
+`atlas overlay` nakłada na statyczny graf dane runtime z agent-eval (`atlas-runtime.json`: ile razy coś było wywołane,
+jakie pary caller→callee naprawdę wystąpiły, które specy evalowe istnieją i jak skończył ich ostatni run). `atlas coverage`
+robi z tego raport. Zasada: **widoczne > ciche** — każdy rozjazd między deklaracją, runtime i evalami to osobne issue z
+komunikatem mówiącym, co to znaczy dla architekta.
+
+```bash
+pnpm atlas scan C:/sciezka/do/projektu --out out/g.json
+agent-eval export-atlas --project C:/sciezka/do/projektu --out out/runtime.json      # packages/agent-eval (S5a)
+pnpm atlas overlay out/g.json out/runtime.json --out out/g.rt.json                   # bez --out: nadpisuje g.json
+pnpm atlas coverage out/g.rt.json                                                     # tabela; exit 1 gdy eval-failing
+pnpm atlas coverage out/g.rt.json --format md --by kind > coverage.md                # do wklejenia w PR
+pnpm atlas coverage C:/sciezka/do/projektu --runtime out/runtime.json --format json  # skan + overlay w locie
+pnpm atlas render out/g.rt.json --format mermaid                                      # kolory pokrycia (patrz niżej)
+```
+
+Opcje: `overlay`: `--out`, `--kinds agent,command,skill` (które rodzaje muszą mieć evale; domyślnie te trzy), `--json`.
+`coverage`: `--runtime <plik>`, `--format table|md|json`, `--by group|kind`, `--kinds`, `--out`, `--config` (dla
+katalogu), `--no-exit-code` (tylko raport). Graf bez overlayu daje raport **0 % z wyraźną notą „NO RUNTIME OVERLAY"** i
+ostrzeżeniem na stderr — brak danych nigdy nie wygląda jak „wszystko pokryte".
+
+### Co dopisuje `applyOverlay`
+
+| Gdzie | Pole | Znaczenie |
+|---|---|---|
+| węzeł | `meta.runtime = {invocations, lastSeen, runIds?}` | ile razy element wystąpił w runach z okna |
+| węzeł | `meta.evals = {specs, cases, lastRun: {runId, status, passRate, timestamp}, indirect?}` | specy celujące w węzeł i wynik ostatniego runu |
+| krawędź | `meta.runtime = {invocations, lastSeen}` | zadeklarowana para caller→callee zaobserwowana w runach |
+| krawędź | `meta.declaredNeverInvoked: true/false` | `true` = źródło działało, a wywołanie nie wystąpiło (renderery wyszarzają) |
+| krawędź | nowa, `source: "runtime"`, `confidence: 1`, `evidence: "agent-eval: N runs, last <data>"` | wywołanie widziane w runach, którego nie deklaruje ani prompt, ani `permission.task`; rodzaj krawędzi wnioskowany z celu (agent → `delegates-to`, skill → `uses-skill`, …) |
+| graf | `meta.runtime = {source, generatedAt, window, coverage: {total, covered, kinds, byKind}, unmatched}` | okno runów i liczniki pokrycia |
+
+Klucze w `nodes`/`edges` pliku runtime to **id atlasu** (`agent:test-wizard`, `agent:a->skill:b`); krótkie nazwy agentów
+z podkatalogów (`test-wizard-composer`) są rozwiązywane przez `meta.shortName` tak jak w regule D2. Akceptowany jest też
+starszy kształt z `PLAN-parallel.md` §2.6 (`{invocations}` bezpośrednio w węźle, `unmatched` jako lista stringów).
+Operacja jest czysta i idempotentna: ponowny overlay najpierw zdejmuje poprzedni.
+
+### Reguły overlayu
+
+| Reguła | Poziom | Kiedy | Co to znaczy |
+|---|---|---|---|
+| `no-eval-coverage` | warning | agent/komenda/skill (`--kinds`) bez żadnego speca | nic nie weryfikuje zachowania; komunikat podaje, ile razy element działał w oknie |
+| `eval-failing` | **error** | `lastRun.status !== "pass"` lub `passRate < 1` | element nie robi tego, czego oczekuje spec; `atlas coverage` kończy się kodem 1 |
+| `declared-never-invoked` | warning | statyczna krawędź `delegates-to` / `uses-skill` / `runs-script` bez `runtime`, choć źródło było wywołane w oknie z ≥ 1 runem | martwa deklaracja albo prompt nigdy tam nie prowadzi |
+| `declared-never-invoked` | info | j.w., ale źródło nie ma danych runtime (albo okno ma 0 runów) | brak danych, nie werdykt |
+| `runtime-undeclared-call` | warning | para z `edges` overlayu bez statycznej krawędzi | ukryte sprzężenie — mapa do tej pory kłamała; zadeklaruj albo przerwij wywołanie |
+| `runtime-unmatched-name` | warning | element z `unmatched` lub klucz w `nodes`/`edges`, którego nie da się rozwiązać | agent przemianowany/usunięty, literówka w specu albo alias poza zasięgiem — jego dane runtime nie trafiły na mapę |
+
+### Rendery z overlayem
+
+Nowe klasy pojawiają się **tylko** gdy graf przeszedł przez `atlas overlay` (`graph.meta.runtime`); snapshoty bez overlayu
+nie zmieniają się.
+
+| Format | Węzły | Krawędzie | Legenda |
+|---|---|---|---|
+| `d2` | `covered` zielona obwódka, `uncovered` szara przerywana, `failing` czerwone wypełnienie, `invoked` pogrubienie + etykieta `nazwa ×N` | `runtime` pomarańczowa kropkowana, `never_invoked` wyszarzona, etykieta `kind ×N` dla zaobserwowanych | kontener `legend` (pokrycie, liczba runów, próbki klas) |
+| `mermaid` | `classDef covered\|uncovered\|failing`, etykieta `"nazwa ×N"` | `-.->` + `linkStyle` pomarańczowy dla runtime, `linkStyle` szary dla never-invoked, `\|kind ×N\|` | komentarze `%% overlay:` i `%% legend:` na górze |
+| `obsidian` | frontmatter `eval_covered`, `eval_status` (`pass\|fail\|error\|not-run\|none`), `runtime_invocations` (Dataview: `TABLE runtime_invocations WHERE eval_covered = false SORT runtime_invocations DESC`), sekcja **Evals** | dopiski `_(observed ×N)_`, `⚠️ _(runtime only — undeclared)_`, `⚠️ _(declared, never invoked)_` | sekcja **Eval coverage** w `_atlas.md` (failing, uncovered, undeclared, never-invoked, unmatched) i skrócona w `<grupa>/_index.md` |
+
+API: `applyOverlay(graph, runtime, {coverageKinds?})`, `hasOverlay`, `nodeEvalStatus`, `nodeInvocations` w
+`src/core/overlay.ts`; `coverageReport(graph, {kinds?})`, `formatCoverage(report, "table"|"md"|"json", "group"|"kind")`
+w `src/core/coverage.ts`. Fixture do testów: `tests/fixtures/runtime.small.json` (pasuje do `graph.small.json`, wyzwala
+każdą regułę co najmniej raz).
+
 ## Jak dodać nowy wzorzec referencji
 
 1. Dodaj regex i gałąź w `src/core/parsers/references.ts` (`extractReferences`), zwracając `RawRef` z `rule`, `target`, `edge`, `line`, `text`.
