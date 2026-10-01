@@ -213,7 +213,8 @@ class GraphBuilder {
     let kind: NodeKind = "file";
     if (exists && SCRIPT_EXT.test(rel)) kind = "script";
     else if (this.isStatePath(rel)) kind = "state-file";
-    const n = this.node(kind, rel, { path: rel, meta: { exists } });
+    // Scripts display their basename (id stays kind:relPath); files and state files keep the path as their name.
+    const n = this.node(kind, rel, { path: rel, ...(kind === "script" ? { name: path.basename(rel) } : {}), meta: { exists } });
     if (kind === "script" && n.meta.role === undefined) n.meta.role = "script";
     if (!exists) n.meta.declared = opts.declared;
     return n;
