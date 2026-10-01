@@ -13,3 +13,4 @@ export { watchProject, type AtlasWatcher, type WatchOptions } from "./watch/watc
 export { diffGraphs, formatDiff, type GraphDiff } from "./core/diff.js";
 export { applyOverlay, hasOverlay, nodeEvalStatus, nodeInvocations, type OverlayOptions } from "./core/overlay.js";
 export { coverageReport, formatCoverage } from "./core/coverage.js";
+export { detectCommunities, suggestGroups, type CommunityOptions } from "./core/communities.js";
