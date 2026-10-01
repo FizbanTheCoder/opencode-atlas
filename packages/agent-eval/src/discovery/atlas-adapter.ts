@@ -90,8 +90,17 @@ export function atlasToProjectMap(graph: AtlasGraph, agentsMd: AgentsMdInfo | nu
     list.push(e);
     outgoing.set(e.from, list);
   }
+  /**
+   * Atlas decision D-2: an `@agent` mention in a prompt whose agent declares no `permission.task` is a `mentions`
+   * edge with `meta.direction: "unknown"`, not `delegates-to`. For eval purposes it is still a subagent reference
+   * (the prose may well delegate), so the adapter keeps reporting it as a subagent — with the atlas evidence attached.
+   */
+  const isProseDelegation = (e: AtlasEdge): boolean =>
+    e.kind === 'mentions' && byId.get(e.to)?.kind === 'agent' && (e.meta as { direction?: unknown } | undefined)?.direction === 'unknown';
+  const matchesKind = (e: AtlasEdge, kind: AtlasEdge['kind']): boolean =>
+    e.kind === kind || (kind === 'delegates-to' && isProseDelegation(e));
   const targets = (id: string, kind: AtlasEdge['kind']): string[] =>
-    [...new Set((outgoing.get(id) ?? []).filter((e) => e.kind === kind).map((e) => nodeName(byId, e.to)))];
+    [...new Set((outgoing.get(id) ?? []).filter((e) => matchesKind(e, kind)).map((e) => nodeName(byId, e.to)))];
 
   const agents: AgentInfo[] = [];
   const skills: SkillInfo[] = [];
@@ -162,7 +171,7 @@ export function atlasToProjectMap(graph: AtlasGraph, agentsMd: AgentsMdInfo | nu
 
   const dependencies: Dependency[] = [];
   for (const e of graph.edges) {
-    const type = DEP_TYPE[e.kind];
+    const type = isProseDelegation(e) ? 'subagent' : DEP_TYPE[e.kind];
     if (!type) continue;
     const dep: Dependency = { from: nodeName(byId, e.from), to: nodeName(byId, e.to), type, source: e.source };
     if (e.evidence) dep.evidence = e.evidence;
