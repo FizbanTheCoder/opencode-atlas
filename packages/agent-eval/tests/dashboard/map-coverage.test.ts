@@ -1,0 +1,44 @@
+import { describe, it, expect } from 'vitest';
+import { applyRuntimeLocally, coverageReport, coverageState } from '../../src/dashboard/lib/atlas-client.js';
+import { loadSmall } from './map-fixtures.js';
+
+describe('coverageReport / coverageState', () => {
+  const { graph, runtime } = loadSmall();
+  const overlaid = applyRuntimeLocally(graph, runtime);
+
+  it('classifies nodes: only agent/command/skill are coverable', () => {
+    const byId = new Map(overlaid.nodes.map((n) => [n.id, n]));
+    expect(coverageState(byId.get('agent:test-wizard')!)).toBe('covered');
+    expect(coverageState(byId.get('agent:test-wizard/test-wizard-composer')!)).toBe('failing');
+    expect(coverageState(byId.get('skill:gauge-spec-guard')!)).toBe('uncovered');
+    expect(coverageState(byId.get('command:summon')!)).toBe('uncovered');
+    expect(coverageState(byId.get('plugin:.opencode/plugins/notify.js')!)).toBe('n/a');
+    expect(coverageState(byId.get('external:skill:code-review')!)).toBe('n/a');
+  });
+
+  it('without runtime everything coverable is uncovered (visible, not silent)', () => {
+    const r = coverageReport(graph);
+    expect(r.totals).toMatchObject({ total: 5, covered: 0, pct: 0, failing: 0, neverInvoked: 0 });
+    expect(r.totals.uncovered).toHaveLength(5);
+  });
+
+  it('per group: total / covered / % / failing / never-invoked', () => {
+    const r = coverageReport(overlaid, 'group');
+    expect(r.totals).toMatchObject({ total: 5, covered: 1, pct: 20, failing: 1, neverInvoked: 3 });
+    const rows = Object.fromEntries(r.rows.map((row) => [row.key, row]));
+    expect(rows['test-wizard']).toMatchObject({ total: 3, covered: 1, pct: 33, failing: 1, neverInvoked: 1 });
+    expect(rows['test-wizard']!.uncovered.map((n) => n.id)).toEqual(['skill:gauge-spec-guard']);
+    expect(rows['test-wizard']!.failingNodes.map((n) => n.id)).toEqual(['agent:test-wizard/test-wizard-composer']);
+    expect(rows['test-summoner']).toMatchObject({ total: 2, covered: 0, pct: 0, failing: 0, neverInvoked: 2 });
+    expect(r.rows.map((row) => row.key)).toEqual(['test-summoner', 'test-wizard']);
+  });
+
+  it('per kind', () => {
+    const r = coverageReport(overlaid, 'kind');
+    const rows = Object.fromEntries(r.rows.map((row) => [row.key, row]));
+    expect(rows['agent']).toMatchObject({ total: 3, covered: 1, failing: 1 });
+    expect(rows['skill']).toMatchObject({ total: 1, covered: 0, neverInvoked: 1 });
+    expect(rows['command']).toMatchObject({ total: 1, covered: 0 });
+    expect(r.byKind).toEqual({ agent: { covered: 1, total: 3 }, skill: { covered: 0, total: 1 }, command: { covered: 0, total: 1 } });
+  });
+});
