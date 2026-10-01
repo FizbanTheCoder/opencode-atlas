@@ -515,11 +515,19 @@ export function loadEvalSpecEntries(dir: string, projectRoot: string): LoadSpecs
 // Summary (for the CLI and the dashboard tile)
 // ---------------------------------------------------------------------------
 
+/**
+ * Three eval-coverage states, the same as `atlas coverage` and the dashboard map (S10):
+ * `nodesCovered` = nodes with a spec of their own, `nodesIndirectOnly` = nodes only reached through another spec
+ * (`parent`, `expect_*`, a command's agent), `uncovered` = neither. `nodesCovered` does NOT include indirect nodes.
+ */
 export interface AtlasRuntimeSummary {
   runs: number;
   nodesWithRuntime: number;
+  /** Nodes with ≥ 1 spec whose declared target is the node (own spec). */
   nodesCovered: number;
+  /** Nodes without a spec of their own that another spec expects (`evals.indirect`). */
   nodesIndirectOnly: number;
+  /** Nodes whose newest run is not fully green — own or indirect spec alike. */
   nodesFailing: string[];
   edgesObserved: number;
   unmatched: AtlasRuntimeUnmatched[];
@@ -529,8 +537,10 @@ export interface AtlasRuntimeSummary {
 
 export function summarizeAtlasRuntime(graph: AtlasGraph, runtime: AtlasRuntime): AtlasRuntimeSummary {
   const entries = Object.entries(runtime.nodes);
-  const covered = entries.filter(([, n]) => n.evals);
-  const failing = covered
+  const withEvals = entries.filter(([, n]) => n.evals);
+  const own = withEvals.filter(([, n]) => (n.evals?.specs.length ?? 0) > 0);
+  const indirectOnly = withEvals.filter(([, n]) => n.evals?.indirect === true && n.evals.specs.length === 0);
+  const failing = withEvals
     .filter(([, n]) => n.evals?.lastRun && (n.evals.lastRun.status !== 'pass' || n.evals.lastRun.passRate < 1))
     .map(([id]) => id);
   const testable = graph.nodes.filter((n) => n.kind === 'agent' || n.kind === 'skill' || n.kind === 'command');
@@ -538,8 +548,8 @@ export function summarizeAtlasRuntime(graph: AtlasGraph, runtime: AtlasRuntime):
   return {
     runs: runtime.window.runs,
     nodesWithRuntime: entries.filter(([, n]) => n.runtime).length,
-    nodesCovered: covered.length,
-    nodesIndirectOnly: covered.filter(([, n]) => n.evals?.indirect).length,
+    nodesCovered: own.length,
+    nodesIndirectOnly: indirectOnly.length,
     nodesFailing: failing,
     edgesObserved: Object.keys(runtime.edges).length,
     unmatched: runtime.unmatched,

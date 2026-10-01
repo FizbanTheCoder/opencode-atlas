@@ -91,7 +91,9 @@ describe('export-atlas (runExportAtlas)', () => {
     expect(result.summary.uncovered).toEqual(['agent:lonely', 'skill:guard']);
     expect(result.warnings.some((w) => w.includes('broken.eval.yaml'))).toBe(true);
     expect(lines.some((l) => l.startsWith('unmatched:'))).toBe(true);
-    expect(lines.some((l) => l.includes('1 testable node(s) without any eval') || l.includes('2 testable node(s) without any eval'))).toBe(true);
+    // three states, printed as such: wizard has its own spec, wizard-qualify is only expected by it, lonely + guard have nothing
+    expect(result.summary).toMatchObject({ nodesCovered: 1, nodesIndirectOnly: 1 });
+    expect(lines.some((l) => l.startsWith('coverage:') && l.includes('1 own, 1 indirect, 2 none'))).toBe(true);
   });
 
   it('filters by branch and --since and explains an empty window', async () => {
