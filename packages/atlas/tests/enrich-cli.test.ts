@@ -41,7 +41,8 @@ describe("atlas enrich (runEnrich)", () => {
     const written: { out: string; graph: AtlasGraph }[] = [];
     const log = vi.fn<(line: string) => void>();
     const r = await runEnrich(synthetic, { cacheDir, model: "mock-model", out: "out/enriched.json", quiet: true }, { createEnricher, log, writeGraph: async (out, graph) => void written.push({ out, graph }) });
-    expect(createEnricher).toHaveBeenCalledWith("mock-model");
+    expect(createEnricher).toHaveBeenCalledWith("mock-model", expect.objectContaining({ tool: "atlas" }));
+    expect(written[0]!.graph.meta).not.toHaveProperty("llm"); // the mock enricher reports no usage
     expect(r.apiCalls).toBe(13);
     expect(written).toHaveLength(1);
     expect(written[0]!.out).toBe(path.resolve("out/enriched.json"));
@@ -52,6 +53,24 @@ describe("atlas enrich (runEnrich)", () => {
 
     const again = await runEnrich(synthetic, { dryRun: true, cacheDir, model: "mock-model" }, { createEnricher: vi.fn(), log: vi.fn() });
     expect(again).toEqual({ needed: 0, cached: 13, apiCalls: 0 });
+  });
+
+  it("--provider picks a provider from the atlas LLM settings; the cache key is provider-scoped; unknown provider fails before any call", async () => {
+    const log = vi.fn<(line: string) => void>();
+    const r = await runEnrich(synthetic, { dryRun: true, cacheDir, provider: "opencode", model: "opencode/gpt-5-nano" }, { createEnricher: vi.fn(), log });
+    expect(r.needed).toBe(13);
+    expect(log.mock.calls.map((c) => c[0]).join("\n")).toMatch(/provider opencode \[cli \(--provider --model\)\], model opencode\/gpt-5-nano/);
+    // a result cached under one provider must not be served for another
+    const again = await runEnrich(synthetic, { dryRun: true, cacheDir, provider: "claude-code" }, { createEnricher: vi.fn(), log: vi.fn() });
+    expect(again).toEqual({ needed: 13, cached: 0, apiCalls: 0 });
+    await expect(runEnrich(synthetic, { dryRun: true, cacheDir, provider: "nope" }, { createEnricher: vi.fn(), log: vi.fn() })).rejects.toThrow(/provider "nope" is not configured/);
+  });
+
+  it("the default enricher records provider/model/usage in graph.meta.llm", async () => {
+    const enricher = { promptVersion: PROMPT_VERSION, usage: { calls: 2, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0.01 }, analyze: async (): Promise<EnrichResult> => ({ findings: [], checkpoints: [], risks: [] }) };
+    const written: AtlasGraph[] = [];
+    await runEnrich(synthetic, { cacheDir, provider: "opencode", quiet: true }, { createEnricher: () => enricher, log: vi.fn(), writeGraph: async (_o, g) => void written.push(g) });
+    expect((written[0]!.meta as unknown as { llm: unknown }).llm).toEqual({ provider: "opencode", model: "harness default", usage: { calls: 2, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0.01 } });
   });
 
   it("parseKinds validates the list", () => {

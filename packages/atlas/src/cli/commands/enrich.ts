@@ -1,9 +1,11 @@
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
+import { createClient, formatOrigin, resolveSettings, type ResolvedSettings } from "llm-providers";
 import { loadConfig } from "../../config.js";
 import { buildGraph } from "../../core/graph.js";
 import type { AtlasGraph, NodeKind } from "../../core/model.js";
-import { AnthropicEnricher, DEFAULT_ENRICH_KINDS, DEFAULT_MODEL, EnrichCache, PROMPT_VERSION, defaultCacheDir, enrichGraph, planEnrichment, type Enricher, type TokenUsage } from "../../enrich/index.js";
+import { DEFAULT_ENRICH_KINDS, DEFAULT_MODEL, EnrichCache, PROMPT_VERSION, defaultCacheDir, enrichGraph, planEnrichment, type Enricher, type TokenUsage } from "../../enrich/index.js";
+import { ClientEnricher } from "../../enrich/llm.js";
 import { summarize, type RegisterCommand } from "../shared.js";
 
 export interface EnrichCommandOptions {
@@ -12,6 +14,8 @@ export interface EnrichCommandOptions {
   force?: boolean;
   dryRun?: boolean;
   cacheDir?: string;
+  /** Provider id from the atlas LLM settings (`atlas providers list`); CLI layer. */
+  provider?: string;
   model?: string;
   concurrency?: number | string;
   kinds?: string;
@@ -19,8 +23,8 @@ export interface EnrichCommandOptions {
 }
 
 export interface EnrichCommandDeps {
-  /** Called only when an API call is actually needed — never for `--dry-run`. */
-  createEnricher: (model: string) => Enricher;
+  /** Called only when an API call is actually needed — never for `--dry-run`. `model` is the cache-key model string. */
+  createEnricher: (model: string, settings: ResolvedSettings) => Enricher;
   /** Prompt version used for the cache plan (must equal the created Enricher's). Default: the built-in PROMPT_VERSION. */
   promptVersion?: string;
   log: (line: string) => void;
@@ -47,16 +51,31 @@ export function parseKinds(spec: string | undefined): NodeKind[] {
   return kinds;
 }
 
-const defaultDeps = (): EnrichCommandDeps => ({
-  createEnricher: (model) => new AnthropicEnricher({ model }),
+/**
+ * Cache-key model string: `provider:model`, so results from different providers never collide; an empty model
+ * (harness default) is keyed as `provider:default`. The anthropic default keeps the bare model id (S3 caches stay valid).
+ */
+export function cacheModelKey(settings: ResolvedSettings): string {
+  const role = settings.roles.enrich;
+  if (role.provider === "anthropic") return role.model || DEFAULT_MODEL;
+  return `${role.provider}:${role.model || "default"}`;
+}
+
+const defaultDeps = (root: string): EnrichCommandDeps => ({
+  createEnricher: (_model, settings) => new ClientEnricher(createClient("enrich", settings, { usage: { caller: "atlas enrich", project: root } })),
   log: (line) => console.log(line),
 });
 
-/** Testable body of `atlas enrich`. `--dry-run` never touches `deps.createEnricher`, so no Anthropic client is created. */
+/** Testable body of `atlas enrich`. `--dry-run` never touches `deps.createEnricher`, so no LLM client is created. */
 export async function runEnrich(dir: string, opts: EnrichCommandOptions, partialDeps: Partial<EnrichCommandDeps> = {}): Promise<EnrichCommandResult> {
-  const deps = { ...defaultDeps(), ...partialDeps };
   const root = path.resolve(dir);
-  const model = opts.model ?? (process.env.ATLAS_MODEL || DEFAULT_MODEL);
+  const deps = { ...defaultDeps(root), ...partialDeps };
+  // Provider/model: built-in → ~/.config/opencode-atlas/atlas.llm.yaml → <project>/.opencode-atlas/atlas.llm.yaml → ATLAS_LLM_* / ATLAS_MODEL → flags.
+  const settings = resolveSettings({ tool: "atlas", projectRoot: root, cli: { roles: { enrich: { ...(opts.provider ? { provider: opts.provider } : {}), ...(opts.model ? { model: opts.model } : {}) } } } });
+  for (const w of settings.warnings) deps.log(`warning:  ${w}`);
+  const role = settings.roles.enrich;
+  if (!settings.providers.some((p) => p.id === role.provider)) throw new Error(`enrich: provider "${role.provider}" is not configured (see \`atlas providers list\`)`);
+  const model = cacheModelKey(settings);
   const kinds = parseKinds(opts.kinds);
   const concurrency = Math.max(1, Number(opts.concurrency ?? 4) || 4);
   const cache = new EnrichCache(opts.cacheDir ? path.resolve(opts.cacheDir) : defaultCacheDir(deps.cwd));
@@ -67,10 +86,10 @@ export async function runEnrich(dir: string, opts: EnrichCommandOptions, partial
   const plan = await planEnrichment(graph, { enricher: probe, model, cache, kinds, ...(opts.force ? { force: true } : {}) });
   const needed = plan.misses.length;
   const cached = plan.hits.length;
-  deps.log(`enrich:   ${needed} files need an API call, ${cached} from cache  (model ${model}, prompt v${plan.promptVersion}, cache ${cache.dir})`);
+  deps.log(`enrich:   ${needed} files need an API call, ${cached} from cache  (provider ${role.provider} [${formatOrigin(role.origin)}], model ${role.model || "harness default"}, prompt v${plan.promptVersion}, cache ${cache.dir})`);
   if (opts.dryRun) return { needed, cached, apiCalls: 0 };
 
-  const enricher = deps.createEnricher(model);
+  const enricher = deps.createEnricher(model, settings);
   if (enricher.promptVersion !== probe.promptVersion) throw new Error(`enricher prompt version ${enricher.promptVersion} differs from the planned ${probe.promptVersion}`);
   const started = Date.now();
   const { graph: enriched, stats } = await enrichGraph(graph, {
@@ -82,6 +101,11 @@ export async function runEnrich(dir: string, opts: EnrichCommandOptions, partial
     ...(opts.force ? { force: true } : {}),
     ...(opts.quiet ? {} : { onProgress: ({ node, status, done, total, error }) => deps.log(`  [${done}/${total}] ${status.padEnd(8)} ${node.path}${error ? ` — ${error.message}` : ""}`) }),
   });
+  const usage = (enricher as Partial<{ usage: TokenUsage }>).usage;
+  if (usage && usage.calls > 0) {
+    // Architect's view (brief §1): which provider/model enriched this graph and what it cost. Keys never land here.
+    (enriched.meta as unknown as Record<string, unknown>).llm = { provider: role.provider, model: role.model || "harness default", usage: { ...usage } };
+  }
   const out = path.resolve(opts.out ?? "graph.json");
   if (deps.writeGraph) await deps.writeGraph(out, enriched);
   else {
@@ -90,9 +114,8 @@ export async function runEnrich(dir: string, opts: EnrichCommandOptions, partial
   }
   deps.log(summarize(enriched));
   deps.log(`llm edges: +${stats.llmEdges}, confirmed static: ${stats.confirmed}, rejected: ${stats.rejected}, unresolved: ${stats.unresolved}, failed: ${stats.failed}, api calls: ${stats.apiCalls}, cache hits: ${stats.cacheHits}`);
-  const usage = (enricher as Partial<{ usage: TokenUsage }>).usage;
   if (usage && usage.calls > 0) {
-    deps.log(`tokens:   in ${usage.inputTokens} (cache read ${usage.cacheReadTokens}, cache write ${usage.cacheWriteTokens}), out ${usage.outputTokens}, ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    deps.log(`tokens:   in ${usage.inputTokens} (cache read ${usage.cacheReadTokens}, cache write ${usage.cacheWriteTokens}), out ${usage.outputTokens}${usage.cost !== undefined ? `, $${usage.cost.toFixed(4)}` : ""}, ${((Date.now() - started) / 1000).toFixed(1)}s  (usage log: ${settings.usage.logFile})`);
   }
   deps.log(`graph:    ${out}`);
   return { graph: enriched, needed, cached, apiCalls: stats.apiCalls };
@@ -108,7 +131,8 @@ export const register: RegisterCommand = (program) => {
     .option("--force", "ignore cached results when reading (still writes them)")
     .option("--dry-run", "only report how many files would be sent to the API")
     .option("--cache-dir <path>", "cache directory (default: ./.opencode-atlas/cache in the current directory)")
-    .option("--model <id>", `Anthropic model id (default: $ATLAS_MODEL or ${DEFAULT_MODEL})`)
+    .option("--provider <id>", "LLM provider id from `atlas providers list` (anthropic, opencode, claude-code, openrouter, opencode-zen, …)")
+    .option("--model <id>", `model id for the provider (default: role enrich in atlas.llm.yaml, $ATLAS_MODEL, or ${DEFAULT_MODEL})`)
     .option("--concurrency <n>", "parallel API calls", "4")
     .option("--kinds <list>", "comma-separated node kinds to analyse", DEFAULT_ENRICH_KINDS.join(","))
     .option("-q, --quiet", "no per-file progress lines")

@@ -1,6 +1,9 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { AnthropicClient, LlmError, type CompleteResult, type Effort, type LlmClient, type Usage } from "llm-providers";
 import type { EdgeKind, NodeKind } from "../core/model.js";
 import { EDGE_KINDS, PROMPT_VERSION, RESULT_SCHEMA, SYSTEM_PROMPT, buildUserMessage, formatKnownEntities, type KnownEntities } from "./prompt.js";
+
+export type { Effort };
 
 // ---------- contract (docs/PLAN-parallel.md §2.5) ----------
 
@@ -67,24 +70,10 @@ export function normalizeEnrichResult(raw: unknown): EnrichResult {
   return result;
 }
 
-// ---------- Anthropic implementation ----------
+// ---------- LlmClient-backed implementation (S11: provider/model come from llm-providers settings) ----------
 
-/** Sonnet class on purpose (cost): ~33 prompt files on a real project per run. Override with ATLAS_MODEL / --model. */
+/** Sonnet class on purpose (cost): ~33 prompt files on a real project per run. Override with `atlas providers set` / ATLAS_MODEL / --model. */
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
-
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
-
-export interface AnthropicEnricherOptions {
-  model?: string;
-  /** Defaults to ANTHROPIC_API_KEY (the SDK also accepts ANTHROPIC_AUTH_TOKEN / an `ant auth login` profile). */
-  apiKey?: string;
-  maxTokens?: number;
-  /** Thinking effort; "low" is enough for quote extraction. Not sent for Haiku-class models (they reject it). */
-  effort?: Effort;
-  maxRetries?: number;
-  /** Injected client (tests). When absent the client is created lazily on the first analyze() — never on construction. */
-  client?: Anthropic;
-}
 
 export interface TokenUsage {
   calls: number;
@@ -92,92 +81,100 @@ export interface TokenUsage {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** USD when the provider reported it or pricing is configured (undefined otherwise). */
+  cost?: number;
 }
 
-export class AnthropicEnricher implements Enricher {
-  readonly promptVersion = PROMPT_VERSION;
-  readonly model: string;
-  readonly usage: TokenUsage = { calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-  private client: Anthropic | undefined;
-  private readonly opts: AnthropicEnricherOptions;
+export interface ClientEnricherOptions {
+  maxTokens?: number;
+  /** Thinking effort; "low" is enough for quote extraction. */
+  effort?: Effort;
+}
 
-  constructor(options: AnthropicEnricherOptions = {}) {
-    this.opts = options;
-    this.model = options.model ?? (process.env.ATLAS_MODEL || DEFAULT_MODEL);
-    if (options.client) this.client = options.client;
+/**
+ * Enricher over any `LlmClient` from llm-providers (Anthropic structured outputs, OpenRouter/OpenCode Zen, or the
+ * OpenCode / Claude Code harness — no key). The prompt, schema and result normalisation are unchanged from S3.
+ */
+export class ClientEnricher implements Enricher {
+  readonly promptVersion = PROMPT_VERSION;
+  readonly usage: TokenUsage = { calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+
+  constructor(
+    readonly client: LlmClient,
+    private readonly opts: ClientEnricherOptions = {},
+  ) {}
+
+  get model(): string {
+    return this.client.model;
   }
 
-  /**
-   * Lazy: `--dry-run` never gets here. Credentials are resolved by the SDK (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
-   * `ant auth login` profile); when none exists the first request fails and describeApiError() names the fix.
-   */
-  private getClient(): Anthropic {
-    if (this.client) return this.client;
-    try {
-      this.client = new Anthropic({ ...(this.opts.apiKey ? { apiKey: this.opts.apiKey } : {}), maxRetries: this.opts.maxRetries ?? 3 });
-    } catch (err) {
-      throw new Error(`cannot create Anthropic client: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    return this.client;
+  get provider(): string {
+    return this.client.provider;
   }
 
   async analyze(input: EnrichInput): Promise<EnrichResult> {
-    const client = this.getClient();
-    const system: Anthropic.TextBlockParam[] = [{ type: "text", text: SYSTEM_PROMPT }];
-    // The entity list is identical for every file of a run → one cache breakpoint after it makes the prefix reusable.
-    if (input.known) system.push({ type: "text", text: formatKnownEntities(input.known), cache_control: { type: "ephemeral" } });
-    const useEffort = !/haiku/i.test(this.model);
     const maxTokens = this.opts.maxTokens ?? 16000;
-    let response: Anthropic.Message;
+    let res: CompleteResult;
     try {
-      response = await client.messages.create({
-        model: this.model,
-        max_tokens: maxTokens,
-        system,
+      res = await this.client.complete({
+        // The entity list is identical for every file of a run → one cache breakpoint after it makes the prefix reusable.
+        system: [{ text: SYSTEM_PROMPT }, ...(input.known ? [{ text: formatKnownEntities(input.known), cache: true }] : [])],
         messages: [{ role: "user", content: buildUserMessage(input) }],
-        output_config: {
-          format: { type: "json_schema", schema: RESULT_SCHEMA as unknown as Record<string, unknown> },
-          ...(useEffort ? { effort: this.opts.effort ?? "low" } : {}),
-        },
+        json: RESULT_SCHEMA as unknown as Record<string, unknown>,
+        maxTokens,
+        effort: this.opts.effort ?? "low",
       });
     } catch (err) {
-      throw describeApiError(err, input);
+      throw describeEnrichError(err, input);
     }
     this.usage.calls++;
-    this.usage.inputTokens += response.usage.input_tokens;
-    this.usage.outputTokens += response.usage.output_tokens;
-    this.usage.cacheReadTokens += response.usage.cache_read_input_tokens ?? 0;
-    this.usage.cacheWriteTokens += response.usage.cache_creation_input_tokens ?? 0;
+    this.addUsage(res.usage);
+    if (res.stopReason === "refusal") {
+      return { findings: [], checkpoints: [], risks: [`LLM declined to analyse this file (${res.stopDetail ?? "refusal"})`] };
+    }
+    if (res.stopReason === "max_tokens") throw new Error(`${input.path}: LLM output truncated at max_tokens=${maxTokens}`);
+    if (res.json === undefined) throw new Error(`${input.path}: LLM returned non-JSON output: ${res.text.slice(0, 200)}`);
+    return normalizeEnrichResult(res.json);
+  }
 
-    if (response.stop_reason === "refusal") {
-      return { findings: [], checkpoints: [], risks: [`LLM declined to analyse this file (${response.stop_details?.category ?? "refusal"})`] };
-    }
-    if (response.stop_reason === "max_tokens") throw new Error(`${input.path}: LLM output truncated at max_tokens=${maxTokens}`);
-    const text = response.content
-      .filter((b): b is Anthropic.TextBlock => b.type === "text")
-      .map((b) => b.text)
-      .join("");
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      throw new Error(`${input.path}: LLM returned non-JSON output: ${text.slice(0, 200)}`);
-    }
-    return normalizeEnrichResult(parsed);
+  private addUsage(u: Usage): void {
+    this.usage.inputTokens += u.input;
+    this.usage.outputTokens += u.output;
+    this.usage.cacheReadTokens += u.cacheRead ?? 0;
+    this.usage.cacheWriteTokens += u.cacheWrite ?? 0;
+    if (u.cost !== undefined) this.usage.cost = (this.usage.cost ?? 0) + u.cost;
   }
 }
 
-/** Most specific first; the message names the fix (key, model, concurrency) instead of the raw SDK text alone. */
-export const NO_CREDENTIALS_MESSAGE = "ANTHROPIC_API_KEY is not set — export it (or ANTHROPIC_AUTH_TOKEN, or run `ant auth login`) before `atlas enrich`; `--dry-run` works without a key";
+/** Most specific first; the message names the fix (key, model, concurrency) instead of the raw provider text alone. */
+export const NO_CREDENTIALS_MESSAGE = "ANTHROPIC_API_KEY is not set — export it (or ANTHROPIC_AUTH_TOKEN, or run `ant auth login`), or bind the enrich role to a harness provider (`atlas providers set --role enrich --provider opencode`); `--dry-run` works without a key";
 
-function describeApiError(err: unknown, input: EnrichInput): Error {
-  if (err instanceof Error && !(err instanceof Anthropic.APIError) && /Could not resolve authentication method/i.test(err.message)) return new Error(NO_CREDENTIALS_MESSAGE);
-  if (err instanceof Anthropic.AuthenticationError) return new Error("Anthropic API rejected the credentials (401) — check ANTHROPIC_API_KEY");
-  if (err instanceof Anthropic.PermissionDeniedError) return new Error(`Anthropic API: permission denied (403) — ${err.message}`);
-  if (err instanceof Anthropic.NotFoundError) return new Error(`Anthropic API: model not found (404) — check --model / ATLAS_MODEL: ${err.message}`);
-  if (err instanceof Anthropic.RateLimitError) return new Error(`${input.path}: rate limited (429) after retries — lower --concurrency: ${err.message}`);
-  if (err instanceof Anthropic.BadRequestError) return new Error(`${input.path}: bad request (400) — ${err.message}`);
-  if (err instanceof Anthropic.APIConnectionError) return new Error(`${input.path}: cannot reach the Anthropic API — ${err.message}`);
-  if (err instanceof Anthropic.APIError) return new Error(`${input.path}: Anthropic API error ${err.status ?? ""} — ${err.message}`);
+function describeEnrichError(err: unknown, input: EnrichInput): Error {
+  if (err instanceof LlmError) {
+    if (err.kind === "no-credentials") return new Error(/anthropic/i.test(err.message) ? NO_CREDENTIALS_MESSAGE : err.message);
+    if (err.kind === "rate-limit") return new Error(`${input.path}: ${err.message} (--concurrency)`);
+    // auth / forbidden / model-not-found keep their wording — enrichGraph recognises them as fatal for the whole run.
+    return err.fatal ? err : new Error(`${input.path}: ${err.message}`);
+  }
+  if (err instanceof Error && /Could not resolve authentication method/i.test(err.message)) return new Error(NO_CREDENTIALS_MESSAGE);
   return err instanceof Error ? err : new Error(String(err));
+}
+
+// ---------- Anthropic-only compatibility wrapper (S3 API; CLI now uses createClient("enrich")) ----------
+
+export interface AnthropicEnricherOptions extends ClientEnricherOptions {
+  model?: string;
+  /** Defaults to ANTHROPIC_API_KEY (the SDK also accepts ANTHROPIC_AUTH_TOKEN / an `ant auth login` profile). */
+  apiKey?: string;
+  maxRetries?: number;
+  /** Injected SDK client (tests). When absent the client is created lazily on the first analyze() — never on construction. */
+  client?: Anthropic;
+}
+
+/** `new AnthropicEnricher({ model })` as before — a `ClientEnricher` over llm-providers' `AnthropicClient`. */
+export class AnthropicEnricher extends ClientEnricher {
+  constructor(options: AnthropicEnricherOptions = {}) {
+    const model = options.model ?? (process.env.ATLAS_MODEL || DEFAULT_MODEL);
+    super(new AnthropicClient({ model, ...(options.apiKey ? { apiKey: options.apiKey } : {}), ...(options.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}), ...(options.client ? { sdk: options.client } : {}) }), options);
+  }
 }

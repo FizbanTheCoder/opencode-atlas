@@ -1,3 +1,5 @@
+import { createClient, type LlmClient, type ResolvedSettings } from 'llm-providers';
+
 /**
  * LLM "judge" abstraction used by the LLM-backed assertions
  * (`llm-judge`, `guideline-check`, `agents-md-check`).
@@ -35,6 +37,47 @@ export function extractJson(text: string): unknown | null {
     return JSON.parse(candidate.slice(start, end + 1));
   } catch {
     return null;
+  }
+}
+
+/**
+ * Judge over the llm-providers client for role `judge` (S11): Anthropic / OpenRouter / OpenCode Zen / any
+ * OpenAI-compatible endpoint, or the OpenCode / Claude Code harness (`opencode run`, no server, no key).
+ * Per-assertion `model` overrides create a sibling client for the same provider; every call lands in the usage log.
+ */
+export class ClientJudge implements Judge {
+  private readonly clients = new Map<string, LlmClient>();
+
+  constructor(
+    private readonly settings: ResolvedSettings,
+    private readonly options: { caller?: string; project?: string } = {},
+  ) {}
+
+  /** Provider/model the judge will use when the assertion does not override `model`. */
+  get binding(): { provider: string; model: string } {
+    const b = this.settings.roles.judge;
+    return { provider: b.provider, model: b.model };
+  }
+
+  private clientFor(model?: string): LlmClient {
+    const key = model ?? '';
+    let client = this.clients.get(key);
+    if (!client) {
+      client = createClient('judge', this.settings, {
+        ...(model ? { model } : {}),
+        usage: { caller: this.options.caller ?? 'agent-eval run', ...(this.options.project ? { project: this.options.project } : {}) },
+      });
+      this.clients.set(key, client);
+    }
+    return client;
+  }
+
+  async evaluate(prompt: string, opts?: { model?: string }): Promise<string> {
+    const client = this.clientFor(opts?.model);
+    const res = await client.complete({ messages: [{ role: 'user', content: prompt }], temperature: 0, maxTokens: 4096 });
+    if (res.stopReason === 'refusal') throw new Error(`Judge: model refused (${res.stopDetail ?? 'refusal'})`);
+    if (res.stopReason === 'error') throw new Error(`Judge: model error: ${res.stopDetail ?? 'unknown'}`);
+    return res.text.trim();
   }
 }
 
