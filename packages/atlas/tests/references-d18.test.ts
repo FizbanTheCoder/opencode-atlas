@@ -33,8 +33,8 @@ describe("D18 skill:// URI", () => {
     expect(refs("skill://gauge-spec-guard", "skill")[0]!.edge).toBe("mentions");
     expect(refs("skill://gauge-spec-guard", "command")[0]!.edge).toBe("uses-skill");
   });
-  it("finds several URIs on one line", () => {
-    const r = refs("skill://gauge-spec-guard and skill://coding-conventions");
+  it("finds several URIs on one line and drops trailing punctuation", () => {
+    const r = refs("skill://gauge-spec-guard and skill://coding-conventions.");
     expect(r.map((x) => x.name)).toEqual(["gauge-spec-guard", "coding-conventions"]);
   });
 });

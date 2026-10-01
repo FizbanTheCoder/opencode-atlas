@@ -52,7 +52,7 @@ const AT_MENTION = /(^|[^\w@./-])@((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9]*(?:-[a-z0
 // D4 — explicit SKILL.md path. Captures the directory name.
 const SKILL_PATH = /\.opencode\/[A-Za-z0-9._-]+\/([A-Za-z0-9._-]+)\/SKILL\.md/g;
 // D18 — `skill://<name>` URI (agent-eval prompt convention). Skill name or directory name; unknown names become externals.
-const SKILL_URI = /\bskill:\/\/([a-z0-9][a-z0-9._-]*)/g;
+const SKILL_URI = /\bskill:\/\/([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)/g;
 // D6 — backticked token
 const BACKTICK = /`([^`\n]+)`/g;
 // D7 — script invocation
