@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { AtlasGraph, AtlasNode } from 'opencode-atlas';
-import { KIND_STYLE, STATUS_COLOR, coverageReport, displayLabel, vscodeLink } from '../../lib/atlas-client';
+import { KIND_STYLE, STATUS_COLOR, coverageReport, displayLabel, nodeEvals, vscodeLink } from '../../lib/atlas-client';
 import { ActionStatus, Muted, Section, type ActionState } from './NodePanel';
 
 interface Props {
@@ -18,7 +18,10 @@ interface Props {
   canGenerate: boolean;
 }
 
-/** Coverage table per group/kind + the list of uncovered elements with a "Generate eval stub" button. */
+/**
+ * Coverage table per group/kind (covered = own spec · indirect = only expected by another spec · uncovered) + the lists
+ * of failing, uncovered and indirect-only elements, each with a "Generate eval stub" button where a spec is missing.
+ */
 export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeSource, onSelect, onGenerateStub, stubState, stubTarget, canGenerate }: Props) {
   const [by, setBy] = useState<'group' | 'kind'>('group');
   const report = useMemo(() => coverageReport(graph, by), [graph, by]);
@@ -30,7 +33,10 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '1.8rem', fontWeight: 700, color: pctColor }}>{t.pct}%</span>
         <span style={{ color: '#cbd5e1' }}>
-          covered · {t.covered}/{t.total} agents, commands, skills
+          own specs · {t.covered}/{t.total} agents, commands, skills
+        </span>
+        <span style={{ color: t.indirect ? STATUS_COLOR.indirect : '#64748b' }} title="No spec of its own, expected by another spec (expect_* / parent) — not counted as covered">
+          {t.indirect} indirect
         </span>
         <span style={{ color: STATUS_COLOR.uncovered }}>{t.uncovered.length} uncovered</span>
         <span style={{ color: t.failing ? STATUS_COLOR.failing : '#64748b' }}>{t.failing} failing</span>
@@ -59,8 +65,10 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
           <tr style={{ color: '#94a3b8', textAlign: 'right' }}>
             <th style={{ ...th, textAlign: 'left' }}>{by}</th>
             <th style={th}>total</th>
-            <th style={th}>covered</th>
-            <th style={th}>%</th>
+            <th style={th} title="spec of its own">covered</th>
+            <th style={th} title="no spec of its own, expected by another spec">indirect</th>
+            <th style={th}>uncovered</th>
+            <th style={th} title="own specs / total">%</th>
             <th style={th} title="last eval run not 100 % green">failing</th>
             <th style={th} title="declared-never-invoked issues">never-inv.</th>
           </tr>
@@ -71,6 +79,8 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
               <td style={{ ...td, textAlign: 'left', color: '#38bdf8' }}>{r.key}</td>
               <td style={td}>{r.total}</td>
               <td style={td}>{r.covered}</td>
+              <td style={{ ...td, color: r.indirect ? STATUS_COLOR.indirect : '#64748b' }}>{r.indirect}</td>
+              <td style={{ ...td, color: r.uncovered.length ? '#e2e8f0' : '#64748b' }}>{r.uncovered.length}</td>
               <td style={{ ...td, color: r.pct >= 80 ? STATUS_COLOR.covered : r.pct >= 50 ? STATUS_COLOR.warning : STATUS_COLOR.failing, fontWeight: 600 }}>{r.pct}%</td>
               <td style={{ ...td, color: r.failing ? STATUS_COLOR.failing : '#64748b' }}>{r.failing}</td>
               <td style={{ ...td, color: r.neverInvoked ? STATUS_COLOR.warning : '#64748b' }}>{r.neverInvoked}</td>
@@ -89,23 +99,31 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
 
       <Section title={`Uncovered (${t.uncovered.length})`} accent={STATUS_COLOR.uncovered}>
         {t.uncovered.length === 0 ? (
-          <Muted>Everything coverable has at least one eval spec.</Muted>
+          <Muted>Everything coverable has at least one eval spec{t.indirect ? ` (${t.indirect} only indirectly — see below)` : ''}.</Muted>
         ) : (
           t.uncovered.map((n) => (
             <NodeLine key={n.id} node={n} projectRoot={projectRoot} onSelect={onSelect}>
-              {canGenerate && <button
-                onClick={() => onGenerateStub(n)}
-                disabled={stubState.status === 'busy'}
-                style={{ backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.25rem', padding: '0.15rem 0.5rem', fontSize: '0.7rem', cursor: 'pointer', marginLeft: 'auto', flexShrink: 0 }}
-                title="Write evals/<name>.eval.yaml (same stub as agent-eval init --from-opencode)"
-              >
-                Generate eval stub
-              </button>}
+              {canGenerate && <StubButton onClick={() => onGenerateStub(n)} busy={stubState.status === 'busy'} />}
             </NodeLine>
           ))
         )}
-        {stubTarget && <ActionStatus state={stubState} />}
+        {stubTarget && !t.indirectNodes.some((n) => n.id === stubTarget) && <ActionStatus state={stubState} />}
       </Section>
+
+      {t.indirectNodes.length > 0 && (
+        <Section title={`Indirect only (${t.indirectNodes.length})`} accent={STATUS_COLOR.indirect}>
+          <Muted>No spec of their own — another spec expects them (expect_subagents / expect_skills / expect_commands, parent). Tested only through the orchestrator; not counted as covered.</Muted>
+          {t.indirectNodes.map((n) => (
+            <NodeLine key={n.id} node={n} projectRoot={projectRoot} onSelect={onSelect}>
+              <span style={{ color: STATUS_COLOR.indirect, fontSize: '0.68rem', whiteSpace: 'nowrap' }} title={(nodeEvals(n)?.indirectSpecs ?? []).join('\n')}>
+                via {(nodeEvals(n)?.indirectSpecs ?? []).map((s) => s.replace(/^.*[\\/]/, '')).join(', ') || 'another spec'}
+              </span>
+              {canGenerate && <StubButton onClick={() => onGenerateStub(n)} busy={stubState.status === 'busy'} />}
+            </NodeLine>
+          ))}
+          {stubTarget && t.indirectNodes.some((n) => n.id === stubTarget) && <ActionStatus state={stubState} />}
+        </Section>
+      )}
     </div>
   );
 }
@@ -124,6 +142,19 @@ function NodeLine({ node, projectRoot, onSelect, children }: { node: AtlasNode; 
       )}
       {children}
     </div>
+  );
+}
+
+function StubButton({ onClick, busy }: { onClick: () => void; busy: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={busy}
+      style={{ backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.25rem', padding: '0.15rem 0.5rem', fontSize: '0.7rem', cursor: 'pointer', marginLeft: 'auto', flexShrink: 0 }}
+      title="Write evals/<name>.eval.yaml (same stub as agent-eval init --from-opencode)"
+    >
+      Generate eval stub
+    </button>
   );
 }
 

@@ -52,8 +52,14 @@ describe('applyRuntimeLocally (S5b overlay algorithm, client-side fallback)', ()
     expect(edges.find((e) => e.kind === 'mentions')?.meta?.neverInvoked).toBeUndefined();
   });
 
-  it('reports coverage issues: no-eval-coverage per uncovered agent/command/skill, eval-failing for red runs', () => {
-    expect(out.issues.filter((i) => i.rule === 'no-eval-coverage').map((i) => i.nodeId).sort()).toEqual(['agent:test-summoner', 'command:summon', 'skill:gauge-spec-guard']);
+  it('reports coverage issues: no-eval-coverage per uncovered agent/command/skill, eval-coverage-indirect for indirect-only nodes, eval-failing for red runs', () => {
+    expect(out.issues.filter((i) => i.rule === 'no-eval-coverage').map((i) => i.nodeId).sort()).toEqual(['agent:test-summoner', 'skill:gauge-spec-guard']);
+    const indirect = out.issues.filter((i) => i.rule === 'eval-coverage-indirect');
+    expect(indirect).toHaveLength(1);
+    expect(indirect[0]).toMatchObject({ severity: 'warning', nodeId: 'command:summon', path: '.opencode/commands/summon.md' });
+    expect(indirect[0]!.message).toContain('command summon is expected by evals/test-wizard.eval.yaml (expect_* / parent) but has no spec of its own');
+    expect(indirect[0]!.message).toContain('add evals/<name>.eval.yaml with `command: summon`');
+    expect(nodeEvals(out.nodes.find((n) => n.id === 'command:summon')!)).toMatchObject({ specs: [], indirect: true, indirectSpecs: ['evals/test-wizard.eval.yaml'] });
     const failing = out.issues.filter((i) => i.rule === 'eval-failing');
     expect(failing).toHaveLength(1);
     expect(failing[0]!.severity).toBe('error');
@@ -75,6 +81,16 @@ describe('applyRuntimeLocally (S5b overlay algorithm, client-side fallback)', ()
     const meta = (out.meta as unknown as { runtime: { source: string; window: { runs: number }; coverage: { covered: number; total: number } } }).runtime;
     expect(meta.source).toBe('agent-eval');
     expect(meta.window.runs).toBe(12);
-    expect(meta.coverage).toMatchObject({ covered: 1, total: 5 });
+    expect(meta.coverage).toMatchObject({ covered: 1, indirect: 1, total: 5 });
+  });
+
+  it('an indirect node whose orchestrator spec fails gets eval-failing with a message naming the indirect spec (and stays indirect)', () => {
+    const rt = { ...runtime, nodes: { 'command:summon': { evals: { specs: [], cases: 0, indirect: true, indirectSpecs: ['evals/test-wizard.eval.yaml'], lastRun: { runId: 'run-z', status: 'fail' as const, passRate: 0.5 } } } }, edges: {}, unmatched: [] };
+    const g = applyRuntimeLocally(graph, rt);
+    const failing = g.issues.filter((i) => i.rule === 'eval-failing');
+    expect(failing).toHaveLength(1);
+    expect(failing[0]!.nodeId).toBe('command:summon');
+    expect(failing[0]!.message).toContain('is part of a failing eval (evals/test-wizard.eval.yaml: fail, 50% cases passed, run run-z) and has no spec of its own');
+    expect(g.issues.filter((i) => i.rule === 'eval-coverage-indirect').map((i) => i.nodeId)).toEqual(['command:summon']);
   });
 });

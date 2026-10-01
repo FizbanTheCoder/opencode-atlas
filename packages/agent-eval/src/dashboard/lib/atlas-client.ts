@@ -7,6 +7,10 @@
  *  - `AtlasRuntime` = atlas-runtime.json produced by agent-eval `export-atlas` (S5a);
  *  - overlay = `meta.runtime` / `meta.evals` on nodes, `meta.runtime` on edges, extra issues (S5b `applyOverlay`).
  * When the graph already carries `meta.runtime` (S5b applied it server-side) nothing is recomputed here.
+ *
+ * Eval coverage has THREE visible states (S10, same semantics as atlas `nodeEvalStatus`): `covered` (spec of its own),
+ * `indirect` (no own spec, only expected by another spec's `expect_*` / `parent` — amber dashed on the map, its own
+ * column in the panel, never counted as covered) and `uncovered`; `failing` overrides both when the last run is red.
  */
 import type { AtlasEdge, AtlasGraph, AtlasNode, LintIssue, NodeKind, IssueSeverity } from 'opencode-atlas';
 
@@ -35,8 +39,10 @@ export interface NodeEvalMeta {
   specs: string[];
   cases: number;
   lastRun?: NodeEvalLastRun;
-  /** Covered only through `expect_subagents/expect_skills` of another spec. */
+  /** No spec of its own — only expected by another spec (`expect_subagents/expect_skills/expect_commands`, `parent`). */
   indirect?: boolean;
+  /** Specs that exercise the node indirectly (see `indirect`). */
+  indirectSpecs?: string[];
 }
 
 export interface RuntimeUnmatched {
@@ -193,7 +199,7 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
   for (const node of nodes) {
     if (!COVERABLE_KINDS.has(node.kind)) continue;
     const ev = nodeEvals(node);
-    if (!ev || !ev.specs?.length) {
+    if (!ev || (!ev.specs?.length && !ev.indirect)) {
       issues.push({
         rule: 'no-eval-coverage',
         severity: 'warning',
@@ -203,11 +209,24 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
       });
       continue;
     }
+    const indirect = nodeIsIndirect(node);
+    if (indirect) {
+      const via = ev.indirectSpecs?.length ? ev.indirectSpecs.join(', ') : 'another spec';
+      issues.push({
+        rule: 'eval-coverage-indirect',
+        severity: 'warning',
+        message: `${node.kind} ${node.name} is expected by ${via} (expect_* / parent) but has no spec of its own — its behaviour is tested only through the orchestrator; add evals/<name>.eval.yaml with \`${node.kind}: ${node.name}\`.`,
+        nodeId: node.id,
+        path: node.path,
+      });
+    }
     if (ev.lastRun && (ev.lastRun.status !== 'pass' || ev.lastRun.passRate < 1)) {
       issues.push({
         rule: 'eval-failing',
         severity: 'error',
-        message: `${node.kind} ${node.name}: last eval run ${ev.lastRun.status} (${Math.round(ev.lastRun.passRate * 100)}% cases passed, run ${ev.lastRun.runId}).`,
+        message: indirect
+          ? `${node.kind} ${node.name} is part of a failing eval (${(ev.indirectSpecs ?? []).join(', ') || 'indirect spec'}: ${ev.lastRun.status}, ${Math.round(ev.lastRun.passRate * 100)}% cases passed, run ${ev.lastRun.runId}) and has no spec of its own.`
+          : `${node.kind} ${node.name}: last eval run ${ev.lastRun.status} (${Math.round(ev.lastRun.passRate * 100)}% cases passed, run ${ev.lastRun.runId}).`,
         nodeId: node.id,
         path: node.path,
       });
@@ -228,7 +247,7 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
   const runtimeMeta = {
     source: runtime.source,
     window: runtime.window,
-    coverage: { covered: cov.totals.covered, total: cov.totals.total, byKind: cov.byKind },
+    coverage: { covered: cov.totals.covered, indirect: cov.totals.indirect, total: cov.totals.total, byKind: cov.byKind },
   };
   return {
     ...graph,
@@ -243,38 +262,62 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
 // Coverage
 // ---------------------------------------------------------------------------------------------------
 
-export type CoverageState = 'covered' | 'uncovered' | 'failing' | 'n/a';
+/**
+ * `covered` = spec of its own (last run green or never ran) · `indirect` = no own spec, only expected by another spec ·
+ * `uncovered` = neither · `failing` = last run red (own or indirect spec) · `n/a` = kind outside COVERABLE_KINDS.
+ * Same semantics as `nodeEvalStatus` in opencode-atlas (`"none"` there is `'n/a'` here).
+ */
+export type CoverageState = 'covered' | 'indirect' | 'uncovered' | 'failing' | 'n/a';
+
+const lastRunFailing = (ev: NodeEvalMeta): boolean => !!ev.lastRun && (ev.lastRun.status !== 'pass' || ev.lastRun.passRate < 1);
+
+/** true when at least one spec targets the node directly. */
+export const nodeHasOwnSpec = (node: AtlasNode): boolean => (nodeEvals(node)?.specs?.length ?? 0) > 0;
+
+/** true when the node has no spec of its own but another spec expects it (`indirect`). */
+export const nodeIsIndirect = (node: AtlasNode): boolean => {
+  const ev = nodeEvals(node);
+  return !!ev && !ev.specs?.length && (ev.indirect === true || (ev.indirectSpecs?.length ?? 0) > 0);
+};
 
 export function coverageState(node: AtlasNode): CoverageState {
   if (!COVERABLE_KINDS.has(node.kind)) return 'n/a';
   const ev = nodeEvals(node);
-  if (!ev || !ev.specs?.length) return 'uncovered';
-  if (ev.lastRun && (ev.lastRun.status !== 'pass' || ev.lastRun.passRate < 1)) return 'failing';
-  return 'covered';
+  if (ev && ev.specs?.length) return lastRunFailing(ev) ? 'failing' : 'covered';
+  if (ev && nodeIsIndirect(node)) return lastRunFailing(ev) ? 'failing' : 'indirect';
+  return 'uncovered';
 }
 
+/** Alias with the atlas name, so code written against `opencode-atlas` reads the same here. */
+export const nodeEvalStatus = coverageState;
+
+/** Every coverable node lands in exactly one bucket: covered / indirect / failing / uncovered (the lists). */
 export interface CoverageRow {
   key: string;
   total: number;
+  /** Own spec, last run green (or never ran). */
   covered: number;
-  /** 0..100, rounded */
+  /** No own spec, expected by another spec, last run of that spec green — NOT part of `pct`. */
+  indirect: number;
+  /** 0..100, rounded — own specs only (`covered / total`). */
   pct: number;
   failing: number;
   neverInvoked: number;
   uncovered: AtlasNode[];
+  indirectNodes: AtlasNode[];
   failingNodes: AtlasNode[];
 }
 
 export interface CoverageReport {
   totals: CoverageRow;
   rows: CoverageRow[];
-  byKind: Record<string, { covered: number; total: number }>;
+  byKind: Record<string, { covered: number; indirect: number; total: number }>;
 }
 
 export const NO_GROUP = '(no group)';
 
 function emptyRow(key: string): CoverageRow {
-  return { key, total: 0, covered: 0, pct: 0, failing: 0, neverInvoked: 0, uncovered: [], failingNodes: [] };
+  return { key, total: 0, covered: 0, indirect: 0, pct: 0, failing: 0, neverInvoked: 0, uncovered: [], indirectNodes: [], failingNodes: [] };
 }
 
 function finishRow(r: CoverageRow): CoverageRow {
@@ -282,11 +325,11 @@ function finishRow(r: CoverageRow): CoverageRow {
   return r;
 }
 
-/** Same numbers as S5b `coverageReport` (per group). `neverInvoked` = `declared-never-invoked` issues per group. */
+/** Same states as S5b `coverageReport` (per group). `neverInvoked` = `declared-never-invoked` issues per group. */
 export function coverageReport(graph: AtlasGraph, by: 'group' | 'kind' = 'group'): CoverageReport {
   const rows = new Map<string, CoverageRow>();
   const totals = emptyRow('total');
-  const byKind: Record<string, { covered: number; total: number }> = {};
+  const byKind: Record<string, { covered: number; indirect: number; total: number }> = {};
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   for (const node of graph.nodes) {
     if (!COVERABLE_KINDS.has(node.kind)) continue;
@@ -294,7 +337,7 @@ export function coverageReport(graph: AtlasGraph, by: 'group' | 'kind' = 'group'
     const row = rows.get(key) ?? emptyRow(key);
     rows.set(key, row);
     const state = coverageState(node);
-    const bk = (byKind[node.kind] ??= { covered: 0, total: 0 });
+    const bk = (byKind[node.kind] ??= { covered: 0, indirect: 0, total: 0 });
     row.total++;
     totals.total++;
     bk.total++;
@@ -302,6 +345,12 @@ export function coverageReport(graph: AtlasGraph, by: 'group' | 'kind' = 'group'
       row.covered++;
       totals.covered++;
       bk.covered++;
+    } else if (state === 'indirect') {
+      row.indirect++;
+      totals.indirect++;
+      bk.indirect++;
+      row.indirectNodes.push(node);
+      totals.indirectNodes.push(node);
     } else if (state === 'failing') {
       row.failing++;
       totals.failing++;
@@ -335,13 +384,15 @@ export interface MapFilters {
   sources: EdgeSourceEx[];
   onlyProblems: boolean;
   onlyUncovered: boolean;
+  /** With `onlyUncovered`: also keep nodes that are only indirectly tested (URL `indirect=1`). */
+  includeIndirect: boolean;
   search: string;
 }
 
 export const ALL_KINDS: NodeKind[] = ['agent', 'skill', 'command', 'script', 'plugin', 'mcp-server', 'state-file', 'file', 'instruction-file', 'external'];
 export const ALL_SOURCES: EdgeSourceEx[] = ['static', 'llm', 'runtime'];
 
-export const DEFAULT_FILTERS: MapFilters = { kinds: [], groups: [], sources: [], onlyProblems: false, onlyUncovered: false, search: '' };
+export const DEFAULT_FILTERS: MapFilters = { kinds: [], groups: [], sources: [], onlyProblems: false, onlyUncovered: false, includeIndirect: false, search: '' };
 
 const splitList = (v: string | null): string[] => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
 
@@ -352,6 +403,7 @@ export function parseFilters(params: URLSearchParams): MapFilters {
     sources: splitList(params.get('sources')).filter((s): s is EdgeSourceEx => (ALL_SOURCES as string[]).includes(s)),
     onlyProblems: params.get('problems') === '1',
     onlyUncovered: params.get('uncovered') === '1',
+    includeIndirect: params.get('indirect') === '1',
     search: params.get('q') ?? '',
   };
 }
@@ -359,12 +411,13 @@ export function parseFilters(params: URLSearchParams): MapFilters {
 /** Only non-default values are serialized; other params of `base` (`project`, `node`) are preserved. */
 export function filtersToParams(filters: MapFilters, base?: URLSearchParams): URLSearchParams {
   const p = new URLSearchParams(base);
-  for (const k of ['kinds', 'groups', 'sources', 'problems', 'uncovered', 'q']) p.delete(k);
+  for (const k of ['kinds', 'groups', 'sources', 'problems', 'uncovered', 'indirect', 'q']) p.delete(k);
   if (filters.kinds.length) p.set('kinds', filters.kinds.join(','));
   if (filters.groups.length) p.set('groups', filters.groups.join(','));
   if (filters.sources.length) p.set('sources', filters.sources.join(','));
   if (filters.onlyProblems) p.set('problems', '1');
   if (filters.onlyUncovered) p.set('uncovered', '1');
+  if (filters.includeIndirect) p.set('indirect', '1');
   if (filters.search.trim()) p.set('q', filters.search.trim());
   return p;
 }
@@ -400,7 +453,8 @@ export function sortIssuesBySeverity<T extends LintIssue>(issues: T[]): T[] {
 }
 
 /**
- * Applies the filters. Kind/group/coverage filters select nodes; "only problems" keeps nodes with issues
+ * Applies the filters. Kind/group/coverage filters select nodes ("only uncovered" = no spec at all; with
+ * "include indirect" also the nodes that only another spec expects); "only problems" keeps nodes with issues
  * plus their direct neighbours; search keeps matching nodes plus their direct neighbours (matches are
  * reported separately so the canvas can highlight them). Edge-source filter drops edges only.
  */
@@ -436,7 +490,12 @@ export function applyFilters(graph: AtlasGraph, filters: MapFilters): GraphView 
 
   let keep = new Set(graph.nodes.map((n) => n.id).filter(passesStatic));
   if (filters.onlyUncovered) {
-    keep = new Set([...keep].filter((id) => coverageState(byId.get(id)!) === 'uncovered'));
+    keep = new Set(
+      [...keep].filter((id) => {
+        const st = coverageState(byId.get(id)!);
+        return st === 'uncovered' || (filters.includeIndirect && st === 'indirect');
+      }),
+    );
   }
   if (filters.onlyProblems) {
     const problem = new Set([...keep].filter((id) => (issues.get(id)?.length ?? 0) > 0));
@@ -485,6 +544,8 @@ export const KIND_STYLE: Record<NodeKind, KindStyle> = {
 /** Status colours (reserved, never reused for identity). */
 export const STATUS_COLOR = {
   covered: '#22c55e',
+  /** indirect only — amber, dashed border on the map (between green "own spec" and grey "nothing"). */
+  indirect: '#fbbf24',
   uncovered: '#94a3b8',
   failing: '#ef4444',
   error: '#ef4444',
@@ -663,6 +724,8 @@ export function makeSyntheticGraph(n: number): AtlasGraph {
       const node: AtlasNode = { id: `${kind}:${name}`, kind, name, path: `.opencode/${kind}s/${name}.md`, meta: {}, group };
       if (kind === 'agent') node.meta['mode'] = 'subagent';
       if (COVERABLE_KINDS.has(kind) && rnd() < 0.5) node.meta['evals'] = { specs: [`evals/${name}.eval.yaml`], cases: 2 };
+      // every third coverable node without a spec is only expected by the orchestrator's spec (indirect) — no extra rnd() call, the sequence stays stable
+      else if (COVERABLE_KINDS.has(kind) && i % 3 === 0) node.meta['evals'] = { specs: [], cases: 0, indirect: true, indirectSpecs: [`evals/orch-${g}.eval.yaml`] };
       if (rnd() < 0.6) node.meta['runtime'] = { invocations: Math.floor(rnd() * 20) + 1 };
       nodes.push(node);
       const fromCandidates = nodes.slice(Math.max(0, nodes.length - 1 - 4), nodes.length - 1).filter((c) => c.kind === 'agent');
@@ -688,6 +751,7 @@ export function makeSyntheticGraph(n: number): AtlasGraph {
     if (!COVERABLE_KINDS.has(node.kind)) continue;
     const st = coverageState(node);
     if (st === 'uncovered') issues.push({ rule: 'no-eval-coverage', severity: 'warning', message: `${node.name} has no eval spec`, nodeId: node.id, path: node.path });
+    if (st === 'indirect') issues.push({ rule: 'eval-coverage-indirect', severity: 'warning', message: `${node.name} is only expected by the orchestrator spec, no spec of its own`, nodeId: node.id, path: node.path });
     if (st === 'failing') issues.push({ rule: 'eval-failing', severity: 'error', message: `${node.name}: last eval run failed`, nodeId: node.id, path: node.path });
   }
   return {

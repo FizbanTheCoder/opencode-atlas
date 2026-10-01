@@ -29,6 +29,10 @@ describe('toCytoscapeElements', () => {
     const summoner = node('agent:test-summoner');
     expect(summoner.classes).toContain('cov-uncovered');
     expect(summoner.classes).toContain('sev-error'); // skill-unresolved-reference
+    // indirect only → its own class (amber dashed border), never cov-uncovered / cov-covered
+    const summon = node('command:summon');
+    expect(summon.classes).toBe('command cov-indirect sev-warning');
+    expect(summon.data.coverage).toBe('indirect');
     expect(node('plugin:.opencode/plugins/notify.js').classes).toBe('plugin cov-n/a sev-none');
   });
 

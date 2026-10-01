@@ -159,6 +159,7 @@ export default function MapPage() {
   }, [graph]);
   const problemCount = useMemo(() => (graph ? graph.nodes.filter((n) => issuesMap.has(n.id)).length : 0), [graph, issuesMap]);
   const uncoveredCount = coverage?.totals.uncovered.length ?? 0;
+  const indirectCount = coverage?.totals.indirect ?? 0;
   const selected: AtlasNode | null = useMemo(() => (graph && selectedId ? graph.nodes.find((n) => n.id === selectedId) ?? null : null), [graph, selectedId]);
   const hasRuntime = !!(payload?.runtime || payload?.overlayApplied || (graph && hasOverlay(graph)));
   const projectRoot = graph?.projectRoot ?? project ?? '';
@@ -243,7 +244,7 @@ export default function MapPage() {
             {coverage && (
               <Stat
                 label="coverage"
-                value={`${coverage.totals.pct}% · ${uncoveredCount} uncovered · ${coverage.totals.failing} failing`}
+                value={`${coverage.totals.pct}% own · ${indirectCount} indirect · ${uncoveredCount} uncovered · ${coverage.totals.failing} failing`}
                 color={coverage.totals.pct >= 80 ? STATUS_COLOR.covered : coverage.totals.pct >= 50 ? STATUS_COLOR.warning : STATUS_COLOR.failing}
                 onClick={() => setTab('coverage')}
               />
@@ -270,7 +271,7 @@ export default function MapPage() {
       )}
 
       {graph && (
-        <Filters filters={filters} groups={groups} kindCounts={kindCounts} groupCounts={groupCounts} problemCount={problemCount} uncoveredCount={uncoveredCount} onChange={setFilters} />
+        <Filters filters={filters} groups={groups} kindCounts={kindCounts} groupCounts={groupCounts} problemCount={problemCount} uncoveredCount={uncoveredCount} indirectCount={indirectCount} onChange={setFilters} />
       )}
 
       <div style={{ display: 'flex', gap: '0.75rem', flex: 1, minHeight: 0 }}>

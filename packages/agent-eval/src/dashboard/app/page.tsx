@@ -6,9 +6,12 @@ import { getCurrentProject, isConcreteProject, scopeQuery } from '../lib/current
 import { ChipList, KindChip } from '../components/ChipList';
 import { applyRuntimeLocally, coverageReport, type MapPayload } from '../lib/atlas-client';
 
-/** Atlas coverage tile (S6): coverage % of agents/commands/skills by eval specs, from /api/map. */
+/** Atlas coverage tile (S6/S10): % of agents/commands/skills with a spec of their own, plus the indirect-only and uncovered counts, from /api/map. */
 interface AtlasTile {
+  /** own specs / total, 0..100 */
   pct: number;
+  /** no spec of its own, expected by another spec */
+  indirect: number;
   uncovered: number;
   failing: number;
   errors: number;
@@ -105,8 +108,14 @@ function AtlasCoverageCard({ atlas, project }: { atlas: AtlasTile | 'none' | 'lo
   return (
     <a href={href} style={{ ...link, borderColor: atlas.failing || atlas.errors ? '#ef4444' : 'transparent' }} title="Open the atlas map">
       <div style={labelStyle}>Atlas coverage</div>
-      <div style={{ ...valueStyle, color }}>{atlas.pct}%</div>
+      <div style={{ ...valueStyle, color }}>
+        {atlas.pct}% <span style={{ fontSize: '0.8rem', color: '#94a3b8', fontWeight: 400 }}>own</span>
+      </div>
       <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
+        <span style={{ color: atlas.indirect ? '#fbbf24' : '#64748b' }} title="No spec of its own, expected by another spec (expect_* / parent) — not counted as covered">
+          {atlas.indirect} indirect
+        </span>
+        {' · '}
         <span style={{ color: atlas.uncovered ? '#cbd5e1' : '#64748b' }}>{atlas.uncovered} uncovered</span>
         {' · '}
         <span style={{ color: atlas.failing ? '#ef4444' : '#64748b' }}>{atlas.failing} failing</span>
@@ -141,6 +150,7 @@ export default function OverviewPage() {
         const cov = coverageReport(graph);
         setAtlas({
           pct: cov.totals.pct,
+          indirect: cov.totals.indirect,
           uncovered: cov.totals.uncovered.length,
           failing: cov.totals.failing,
           errors: graph.issues.filter((i) => i.severity === 'error').length,
