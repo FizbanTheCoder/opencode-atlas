@@ -11,9 +11,9 @@ dziennik) → brief strumienia w `docs/tasks/`. Zasady pracy: `docs/tasks/README
 | | |
 |---|---|
 | Repo | `https://github.com/FizbanTheCoder/opencode-atlas` (prywatne), lokalnie `C:/Users/lzie2/src/fizban_open_code_visualization` |
-| Ostatni stabilny stan | tag **`v0.6.0`** (main, 2026-10-01) — wszystkie strumienie S1–S11 zmergowane |
+| Ostatni stabilny stan | tag **`v0.6.1`** (main, 2026-10-01) — S1–S12 zmergowane; CI zielone na `main` (Actions → `CI`) |
 | Pakiety | `packages/atlas` (CLI `atlas`), `packages/agent-eval` (CLI `agent-eval` + dashboard Next.js), `packages/llm-providers` (biblioteka) |
-| Testy na `v0.6.0` | llm-providers 55 · atlas 212 · agent-eval 643 (+4 skipped na Windows) · dashboard `tsc` czysty |
+| Testy na `v0.6.1` | llm-providers 55 · atlas 212 · agent-eval 643 (+4 skipped na Windows, +3 na Linuksie) · dashboard `tsc` czysty · `next build` OK — to samo liczy CI na Ubuntu i Windows |
 | Tożsamość commitów | **tylko** `Leszek Zieliński <leszek.zielinski@aol.com>` (FizbanTheCoder); repo-lokalny `git config` już ustawiony; w nowym klonie ustaw ręcznie |
 | Zakazane | `C:/Users/lzie2/src/1und1` (weles-js) — tylko odczyt; dashboard uruchamiać z `AGENT_EVAL_READONLY_PATHS=C:/Users/lzie2/src/1und1` |
 | Poświadczenia LLM | domyślnie: atlas `enrich` → Anthropic (klucz **nieustawiony**), agent-eval `runner/judge/generate` → OpenCode (harness, `auth.json`); `providers list` pokazuje stan |
@@ -33,6 +33,7 @@ cd ../agent-eval && node bin/agent-eval.js run --project-dir examples/greeter-pr
 AGENT_EVAL_READONLY_PATHS=C:/Users/lzie2/src/1und1 node bin/agent-eval.js dashboard --port 3003    # http://127.0.0.1:3003/map
 ```
 Jeśli coś z tego nie przechodzi, to pierwszy punkt pracy (patrz §6 pułapki).
+**Wymagany Node ≥ 22.13** (pnpm 11 z `packageManager`); Node 20 nie uruchomi `pnpm install`.
 
 Praca z workerami (Herdr): `herdr worktree create --workspace <ws-main> --branch feat/<x> --base main --path C:/Users/lzie2/src/atlas-wt/<x> --label atlas:<x> --no-focus`
 → `herdr agent start atlas-<x> --kind claude --pane <pane>` → `herdr agent prompt atlas-<x> "<prompt z docs/PLAN-parallel.md §5>"`
@@ -44,7 +45,7 @@ Nie uruchamiaj więcej niż 3 workerów naraz (pamięć; wczoraj 3 Claude + dash
 
 | ID | Zadanie | Dlaczego teraz | Rozmiar | Brief |
 |---|---|---|---|---|
-| **S12** | CI dla monorepo: GitHub Actions (Node 20/22, pnpm, `build`+`typecheck`+`test` 3 pakietów, `next build` dashboardu, Windows+Linux) + badge w README | od wczoraj brak CI; flaky testy (`map-perf`, `db-schema`) trzeba ujarzmić (`retry`/`skipIf(CI)` tylko dla perf) | S | do napisania |
+| ~~S12~~ | ✅ **zmergowane 2026-10-01 (v0.6.1)** — CI: Ubuntu+Windows × Node **22/24** (nie 20: pnpm 11 wymaga ≥ 22.13), `next build`, smoke CLI; `map-perf` budżety tylko lokalnie, `db-schema` z `mkdtemp`+`close` | PR #1; 3 biegi do zielonego | S | `docs/tasks/ci.md` |
 | **S13** | Generator przypadków (`packages/agent-eval/src/generator/case-generator.ts`) na `llm-providers` (rola `generate`), usunięcie zależności `@opencode-ai/sdk` jeśli nic innego jej nie używa | ostatnia ścieżka LLM poza biblioteką; blokuje wybór dostawcy dla `generate` | S | do napisania |
 | **S14** | Walidacja renderów: Mermaid parserem (`@mermaid-js/mermaid-cli` lub `mermaid` + jsdom w teście), instalacja `d2` (`scoop install d2`) i test SVG, otwarcie vaultu Obsidian + Dataview | rendery sprawdzone tylko strukturalnie | S | do napisania |
 | **S15** | Pamięć dashboardu/watchera: profil `next dev` przy długim SSE na weles-js (wczoraj 6,5 GB), limit historii watchera, `close()` po rozłączeniu klienta, test obciążeniowy | ryzyko dla codziennego użycia | M | do napisania |

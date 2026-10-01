@@ -52,3 +52,25 @@ NEXT_TELEMETRY_DISABLED=1 pnpm --filter agent-eval-dashboard build
 Po pushu: zakładka Actions → bieg `CI` zielony na 4 kombinacjach + `next build`.
 
 ## Status
+
+**Wykonane 2026-10-01, branch `feat/ci`, PR #1, 4 commity. CI zielone na biegu 36897717759 (commit `4892672`):**
+`ubuntu/Node 22` 127 s · `ubuntu/Node 24` 175 s · `windows/Node 22` 196 s · `windows/Node 24` 273 s · `next build` 71 s.
+Testy na wszystkich czterech kombinacjach: llm-providers 55, atlas 212, agent-eval 643 (+3 skipped na Linuksie, +4 na Windows).
+
+### Co pokazały pierwsze biegi (wartość CI od razu)
+1. Bieg 1: Node 20 nie da się uruchomić z `pnpm@11.1.1` (`setup-node`: „requires at least Node.js v22.13") → macierz 22/24,
+   root `engines.node >= 22.13`.
+2. Bieg 1: `llm-providers` `doctor` na Linuksie słusznie ostrzega o pliku klucza 644; test pisał plik bez trybu → `mode: 0o600`.
+3. Bieg 2: `agent-eval` `atlasToProjectMap` porównywał ścieżkę z literałem `C:/proj/...`, który na POSIX nie jest absolutny
+   (adapter dokleja cwd) → oczekiwanie przez `path.resolve`. Pozostałe testy z literałami `C:/` przechodzą na Linuksie.
+4. Bieg 3: zielone. **Kod produkcyjny nie był zmieniany** — wszystkie poprawki dotyczą testów i konfiguracji.
+
+### Uwagi / otwarte
+- Badge w README nie renderuje się dla repo prywatnego (GitHub nie serwuje `badge.svg` anonimowo) — zacznie po D-16.
+- `llm-providers/tests/clients.test.ts` ostrzega „Promise returned by expect(...).rejects was not awaited" (Vitest 3 zrobi
+  z tego błąd) — drobne, poza zakresem S12.
+- `map-perf` na CI tylko loguje czasy: Ubuntu ~0,5–1,0 s layoutu, Windows ~1–2 s — budżet 6 s i tak by przeszedł, ale
+  nie ma sensu, by współdzielony runner decydował o zielonym.
+- Cache pnpm na Windows nie skraca `install` istotnie (better-sqlite3/esbuild/sharp i tak są pobierane jako prebuilt);
+  job Windows jest ~1,5× wolniejszy od Ubuntu.
+
