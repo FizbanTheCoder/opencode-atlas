@@ -4,8 +4,8 @@ import { loadSmall } from './map-fixtures.js';
 
 describe('filters ↔ URL', () => {
   it('parses only known values and round-trips non-default state', () => {
-    const f = parseFilters(new URLSearchParams('kinds=agent,bogus,skill&groups=test-wizard&sources=runtime,static&problems=1&uncovered=1&q=wiz'));
-    expect(f).toEqual<MapFilters>({ kinds: ['agent', 'skill'], groups: ['test-wizard'], sources: ['runtime', 'static'], onlyProblems: true, onlyUncovered: true, search: 'wiz' });
+    const f = parseFilters(new URLSearchParams('kinds=agent,bogus,skill&groups=test-wizard&sources=runtime,static&problems=1&uncovered=1&indirect=1&q=wiz'));
+    expect(f).toEqual<MapFilters>({ kinds: ['agent', 'skill'], groups: ['test-wizard'], sources: ['runtime', 'static'], onlyProblems: true, onlyUncovered: true, includeIndirect: true, search: 'wiz' });
     const p = filtersToParams(f, new URLSearchParams('project=C:/x&node=agent:a&kinds=old'));
     expect(p.get('project')).toBe('C:/x');
     expect(p.get('node')).toBe('agent:a');
@@ -42,9 +42,13 @@ describe('applyFilters', () => {
     expect(ids(v)).toEqual(['external:skill:code-review', 'instruction-file:AGENTS.md', 'mcp-server:context7', 'plugin:.opencode/plugins/notify.js']);
   });
 
-  it('only uncovered keeps agent/command/skill without specs', () => {
+  it('only uncovered keeps agent/command/skill without any spec; "include indirect" adds the indirect-only ones', () => {
     const v = applyFilters(overlaid, { ...DEFAULT_FILTERS, onlyUncovered: true });
-    expect(ids(v)).toEqual(['agent:test-summoner', 'command:summon', 'skill:gauge-spec-guard']);
+    expect(ids(v)).toEqual(['agent:test-summoner', 'skill:gauge-spec-guard']);
+    const withIndirect = applyFilters(overlaid, { ...DEFAULT_FILTERS, onlyUncovered: true, includeIndirect: true });
+    expect(ids(withIndirect)).toEqual(['agent:test-summoner', 'command:summon', 'skill:gauge-spec-guard']);
+    // include indirect alone (without only uncovered) changes nothing
+    expect(applyFilters(overlaid, { ...DEFAULT_FILTERS, includeIndirect: true }).nodes).toHaveLength(overlaid.nodes.length);
   });
 
   it('only problems keeps nodes with issues plus their neighbours, respecting kind filters', () => {

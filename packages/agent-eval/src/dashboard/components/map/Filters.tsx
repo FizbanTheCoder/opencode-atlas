@@ -11,6 +11,8 @@ interface Props {
   groupCounts: Record<string, number>;
   problemCount: number;
   uncoveredCount: number;
+  /** Nodes that are only indirectly tested (S10) — shown on the "include indirect" chip next to "only uncovered". */
+  indirectCount: number;
   onChange: (next: MapFilters) => void;
 }
 
@@ -19,7 +21,7 @@ function toggle<T>(list: T[], value: T): T[] {
 }
 
 /** Filter bar; the state itself lives in the URL (see app/map/page.tsx). */
-export default function Filters({ filters, groups, kindCounts, groupCounts, problemCount, uncoveredCount, onChange }: Props) {
+export default function Filters({ filters, groups, kindCounts, groupCounts, problemCount, uncoveredCount, indirectCount, onChange }: Props) {
   const isDefault = JSON.stringify(filters) === JSON.stringify(DEFAULT_FILTERS);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '0.6rem 0.9rem' }}>
@@ -58,6 +60,11 @@ export default function Filters({ filters, groups, kindCounts, groupCounts, prob
         <Chip active={filters.onlyUncovered} color={STATUS_COLOR.uncovered} onClick={() => onChange({ ...filters, onlyUncovered: !filters.onlyUncovered })} title="Agents, commands and skills without any eval spec">
           only uncovered <Count n={uncoveredCount} />
         </Chip>
+        {filters.onlyUncovered && (
+          <Chip active={filters.includeIndirect} color={STATUS_COLOR.indirect} onClick={() => onChange({ ...filters, includeIndirect: !filters.includeIndirect })} title="Also show nodes that have no spec of their own but are expected by another spec (indirect only)">
+            include indirect <Count n={indirectCount} />
+          </Chip>
+        )}
         <input
           value={filters.search}
           onChange={(e) => onChange({ ...filters, search: e.target.value })}

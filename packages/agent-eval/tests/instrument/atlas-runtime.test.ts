@@ -191,11 +191,13 @@ describe('buildAtlasRuntime — eval coverage from specs', () => {
     ]);
   });
 
-  it('summarises coverage, failing nodes and uncovered testable nodes', () => {
+  it('summarises coverage as three states: own specs (nodesCovered), indirect only, uncovered', () => {
     const s = summarizeAtlasRuntime(graph, rt);
     expect(s.runs).toBe(3);
-    expect(s.nodesCovered).toBe(5);
+    // 5 nodes carry evals: 3 with a spec of their own + 2 reached only through another spec — indirect is NOT "covered"
+    expect(s.nodesCovered).toBe(3);
     expect(s.nodesIndirectOnly).toBe(2);
+    expect(Object.values(rt.nodes).filter((n) => n.evals).length).toBe(s.nodesCovered + s.nodesIndirectOnly);
     expect(s.nodesFailing).toEqual(['agent:test-wizard', 'agent:test-wizard/test-wizard-runner', 'skill:gauge-spec-guard']);
     expect(s.uncovered).toEqual(['agent:a/dup', 'agent:b/dup', 'skill:coding-conventions']);
     expect(s.unmatched).toHaveLength(2);

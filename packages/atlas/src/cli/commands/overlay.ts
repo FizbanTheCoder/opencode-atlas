@@ -89,11 +89,12 @@ export function overlaySummary(graph: AtlasGraph): string {
   const w = rt.window;
   const lines = [
     `runtime:  ${rt.source}, ${w.runs} run${w.runs === 1 ? "" : "s"}${w.branch ? ` on ${w.branch}` : ""}${w.from || w.to ? ` (${(w.from ?? "…").slice(0, 10)} → ${(w.to ?? "…").slice(0, 10)})` : ""}`,
-    `coverage: ${rt.coverage.covered} / ${rt.coverage.total} (${pct(rt.coverage.covered, rt.coverage.total)}) of ${rt.coverage.kinds.join("+")}  ${Object.entries(rt.coverage.byKind)
-      .map(([k, c]) => `${k}=${c.covered}/${c.total}`)
+    `coverage: ${rt.coverage.covered} / ${rt.coverage.total} (${pct(rt.coverage.covered, rt.coverage.total)}) of ${rt.coverage.kinds.join("+")}${rt.coverage.indirect ? ` (+${rt.coverage.indirect} indirect)` : ""}  ${Object.entries(rt.coverage.byKind)
+      .map(([k, c]) => `${k}=${c.covered}/${c.total}${c.indirect ? `+${c.indirect}i` : ""}`)
       .join("  ")}`,
     `failing evals:          ${count("eval-failing")}${report.failing.length ? `   ← ${report.failing.map((f) => f.id).join(", ")}` : ""}`,
     `uncovered:              ${count("no-eval-coverage")}${report.uncovered.length ? `   ← ${report.uncovered.slice(0, 5).map((u) => u.id).join(", ")}${report.uncovered.length > 5 ? ", …" : ""}` : ""}`,
+    `indirect only:          ${count("eval-coverage-indirect")}${report.indirect.length ? `   ← ${report.indirect.slice(0, 5).map((u) => u.id).join(", ")}${report.indirect.length > 5 ? ", …" : ""}   (expected by another spec, no spec of its own)` : ""}`,
     `undeclared calls:       ${count("runtime-undeclared-call")}${report.undeclaredCalls.length ? `   ← ${report.undeclaredCalls.map((e) => `${e.from} → ${e.to}`).join(", ")}` : ""}`,
     `declared never invoked: ${count("declared-never-invoked", "warning")} (${count("declared-never-invoked", "info")} without data)`,
     `unmatched names:        ${count("runtime-unmatched-name")}${rt.unmatched.length ? `   ← ${rt.unmatched.map((u) => u.name).join(", ")}` : ""}`,

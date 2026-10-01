@@ -17,16 +17,18 @@ describe("mermaid renderer with runtime overlay", () => {
     expect(render(overlaid)).toMatchSnapshot();
   });
 
-  it("emits classDef covered/uncovered/failing and a legend only for overlaid graphs", () => {
+  it("emits classDef covered/indirect/uncovered/failing and a legend only for overlaid graphs", () => {
     const plain = render(graph);
     expect(plain).not.toContain("classDef covered");
     expect(plain).not.toContain("%% legend");
     expect(plain).not.toContain("linkStyle");
     const mmd = render(overlaid);
-    expect(mmd).toContain("%% overlay: agent-eval, 42 runs on main; evals 2/5 (40%) of agent+command+skill");
-    expect(mmd).toContain("%% legend: green outline = covered by eval");
+    expect(mmd).toContain("%% overlay: agent-eval, 42 runs on main; evals 2/5 (40%) +1 indirect of agent+command+skill");
+    expect(mmd).toContain("%% legend: green outline = covered by own eval");
+    expect(mmd).toContain("amber dashed = indirect only (expected by another spec, no spec of its own)");
     expect(mmd).toContain("  classDef covered stroke:#16A34A,stroke-width:3px\n  class agent_test_wizard covered");
-    expect(mmd).toContain("  classDef uncovered stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4\n  class skill_gauge_spec_guard,agent_test_summoner,command_summon uncovered");
+    expect(mmd).toContain("  classDef indirect stroke:#D97706,stroke-width:3px,stroke-dasharray:6 3\n  class command_summon indirect");
+    expect(mmd).toContain("  classDef uncovered stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4\n  class skill_gauge_spec_guard,agent_test_summoner uncovered");
     expect(mmd).toContain("  classDef failing fill:#FECACA,stroke:#DC2626,stroke-width:3px\n  class agent_test_wizard_test_wizard_composer failing");
   });
 
@@ -34,7 +36,8 @@ describe("mermaid renderer with runtime overlay", () => {
     const mmd = render(overlaid);
     expect(mmd).toContain('agent_test_wizard{{"test-wizard ×42"}}');
     expect(mmd).toContain('skill_gauge_spec_guard["gauge-spec-guard ×17"]');
-    expect(mmd).toContain('command_summon(["summon"])');
+    expect(mmd).toContain('command_summon(["summon ×5"])');
+    expect(mmd).toContain('agent_test_summoner{{"test-summoner"}}');
     expect(mmd).toContain("agent_test_wizard -->|delegates-to ×40| agent_test_wizard_test_wizard_composer");
   });
 

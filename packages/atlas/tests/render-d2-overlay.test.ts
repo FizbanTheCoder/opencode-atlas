@@ -19,20 +19,23 @@ describe("d2 renderer with runtime overlay", () => {
 
   it("adds overlay classes only when the graph has an overlay", () => {
     const plain = render(graph);
-    for (const cls of ["covered:", "uncovered:", "failing:", "invoked:", "runtime:", "never_invoked:", "legend:"]) expect(plain).not.toContain(cls);
+    for (const cls of ["covered:", "indirect:", "uncovered:", "failing:", "invoked:", "runtime:", "never_invoked:", "legend:"]) expect(plain).not.toContain(cls);
     const d2 = render(overlaid);
     expect(d2).toContain('  covered: { style.stroke: "#16A34A"; style.stroke-width: 3 }');
+    expect(d2).toContain('  indirect: { style.stroke: "#D97706"; style.stroke-dash: 4; style.stroke-width: 3 }');
     expect(d2).toContain('  uncovered: { style.stroke: "#9CA3AF"; style.stroke-dash: 4; style.stroke-width: 2 }');
     expect(d2).toContain('  failing: { style.fill: "#FECACA"; style.stroke: "#DC2626"; style.stroke-width: 3 }');
     expect(d2).toContain('  runtime: { style.stroke: "#EA580C"; style.stroke-dash: 2; style.stroke-width: 2 }');
   });
 
-  it("marks nodes covered / failing / uncovered and labels invoked nodes with ×N in bold", () => {
+  it("marks nodes covered / failing / indirect / uncovered and labels invoked nodes with ×N in bold", () => {
     const d2 = render(overlaid);
     expect(d2).toContain('agent_test_wizard: "test-wizard ×42" {\n    class: [agent; covered; invoked]');
     expect(d2).toContain('agent_test_wizard_test_wizard_composer: "test-wizard/test-wizard-composer ×40" {\n    class: [agent; error; failing; invoked]');
     expect(d2).toContain('skill_gauge_spec_guard: "gauge-spec-guard ×17" {\n    class: [skill; uncovered; invoked]');
-    expect(d2).toContain('command_summon: "summon" {\n    class: [command; uncovered]');
+    expect(d2).toContain('agent_test_summoner: "test-summoner" {\n    class: [agent; error; uncovered]');
+    // indirect only (expected by test-wizard's spec, no spec of its own) — amber dashed, never "uncovered"
+    expect(d2).toContain('command_summon: "summon ×5" {\n    class: [command; indirect; invoked]');
     // kinds outside coverage keep their plain class
     expect(d2).toContain('plugin_notify: "notify" {\n  class: plugin\n}');
   });
@@ -49,7 +52,8 @@ describe("d2 renderer with runtime overlay", () => {
 
   it("ends with a legend container summarising coverage and the window", () => {
     const d2 = render(overlaid);
-    expect(d2).toContain('legend: "Legend — evals 2/5 (40%), 42 runs (agent-eval)" {');
+    expect(d2).toContain('legend: "Legend — evals 2/5 (40%) +1 indirect, 42 runs (agent-eval)" {');
+    expect(d2).toContain('  indirect: "indirect only (expected by another spec, no spec of its own)" { class: [agent; indirect] }');
     expect(d2).toContain('  invoked -> hidden: "runtime only (undeclared)" { class: runtime }');
     expect(d2.trimEnd().endsWith("}")).toBe(true);
   });

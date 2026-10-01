@@ -102,6 +102,7 @@ function stylesheet(): StylesheetStyle[] {
   }
   styles.push(
     { selector: 'node.cov-covered', style: { 'border-color': STATUS_COLOR.covered, 'border-width': 3, 'border-style': 'solid' } as cytoscape.Css.Node },
+    { selector: 'node.cov-indirect', style: { 'border-color': STATUS_COLOR.indirect, 'border-width': 3, 'border-style': 'dashed' } as cytoscape.Css.Node },
     { selector: 'node.cov-uncovered', style: { 'border-color': STATUS_COLOR.uncovered, 'border-width': 2.5, 'border-style': 'dashed' } as cytoscape.Css.Node },
     { selector: 'node.cov-failing', style: { 'border-color': STATUS_COLOR.failing, 'border-width': 4, 'border-style': 'double' } as cytoscape.Css.Node },
     { selector: 'node.sev-error', style: { 'underlay-color': STATUS_COLOR.error, 'underlay-opacity': 0.45, 'underlay-padding': 6 } as cytoscape.Css.Node },

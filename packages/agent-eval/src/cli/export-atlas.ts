@@ -140,7 +140,7 @@ export async function runExportAtlas(opts: ExportAtlasOptions, io: ExportAtlasIo
     io.log(`window:    ${runs.length} run(s)${branch ? ` on ${branch}` : ' on all branches'}${runtime.window.from ? ` ${runtime.window.from} → ${runtime.window.to}` : ''}`);
     io.log(`evals:     ${specs.specs.length} spec(s)${evalsDir ? ` from ${evalsDir}` : ''}`);
     io.log(`runtime:   ${summary.nodesWithRuntime} node(s) invoked, ${summary.edgesObserved} call edge(s) observed`);
-    io.log(`coverage:  ${summary.nodesCovered} node(s) with evals (${summary.nodesIndirectOnly} indirect only), ${summary.uncovered.length} testable node(s) without any eval`);
+    io.log(`coverage:  ${summary.nodesCovered} own, ${summary.nodesIndirectOnly} indirect, ${summary.uncovered.length} none — own = spec targets the node; indirect = only expected by another spec (parent / expect_*), shown as a separate state on the map`);
     if (summary.nodesFailing.length) io.log(`failing:   ${summary.nodesFailing.join(', ')}`);
     if (summary.unmatched.length) {
       io.log(`unmatched: ${summary.unmatched.length} name(s) agent-eval could not map to the graph:`);

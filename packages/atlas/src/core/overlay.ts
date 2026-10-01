@@ -23,7 +23,9 @@ import type {
  * Writes
  *  - `node.meta.runtime`, `node.meta.evals`, `edge.meta.runtime`, `edge.meta.declaredNeverInvoked`
  *  - new edges with `source: "runtime"` for caller→callee pairs no prompt / permission.task declares
- *  - issues (rules in OVERLAY_RULES) — every message says what the finding means for the architect
+ *  - issues (rules in OVERLAY_RULES) — every message says what the finding means for the architect; eval coverage is
+ *    three visible states: covered (own spec) / indirect (expected by another spec only — `eval-coverage-indirect`) /
+ *    uncovered (`no-eval-coverage`)
  *  - `graph.meta.runtime` with the window and eval-coverage totals
  */
 export interface OverlayOptions {
@@ -33,7 +35,7 @@ export interface OverlayOptions {
 
 export const DEFAULT_COVERAGE_KINDS: NodeKind[] = ["agent", "command", "skill"];
 
-export const OVERLAY_RULES = ["no-eval-coverage", "eval-failing", "declared-never-invoked", "runtime-undeclared-call", "runtime-unmatched-name"] as const;
+export const OVERLAY_RULES = ["no-eval-coverage", "eval-coverage-indirect", "eval-failing", "declared-never-invoked", "runtime-undeclared-call", "runtime-unmatched-name"] as const;
 export type OverlayRule = (typeof OVERLAY_RULES)[number];
 
 /** Static edge kinds that represent an intended call; a declared call that never fires is worth a warning. */
@@ -68,7 +70,13 @@ function normalizeNodeEntry(entry: unknown): RuntimeOverlayNode {
     const specs = ev.specs as unknown[];
     const evals: NodeEvalMeta = { specs: specs.filter((s): s is string => typeof s === "string") };
     if (typeof ev.cases === "number") evals.cases = ev.cases;
-    if (ev.indirect === true) evals.indirect = true;
+    if (Array.isArray(ev.indirectSpecs)) {
+      const ind = ev.indirectSpecs.filter((x): x is string => typeof x === "string");
+      if (ind.length) evals.indirectSpecs = ind;
+    }
+    // indirect = no spec of its own but another spec expects it; a producer that sets the flag without listing the
+    // specs still gets the state (the message then cannot name them).
+    if (ev.indirect === true || (evals.specs.length === 0 && evals.indirectSpecs !== undefined)) evals.indirect = true;
     if (isRecord(ev.lastRun) && typeof ev.lastRun.status === "string") {
       const lr = ev.lastRun;
       const status = lr.status === "pass" || lr.status === "fail" || lr.status === "error" ? lr.status : "error";
@@ -187,6 +195,8 @@ const pct = (v: number): string => `${Math.round(v * 100)}%`;
 const times = (n: number): string => `${n}×`;
 const lastSeen = (s?: string): string => (s ? `, last ${s.slice(0, 10)}` : "");
 const describe = (n: AtlasNode): string => `${n.kind} "${n.name}"`;
+/** How another spec refers to a node of this kind (`expect_subagents` / `expect_skills` / `expect_commands`, `parent`). */
+const indirectRole = (kind: NodeKind): string => (kind === "agent" ? "as a subagent or parent" : kind === "skill" ? "as an expected skill" : kind === "command" ? "as an expected command" : "indirectly");
 
 /** Lays a runtime overlay over a static graph. Pure — returns a new graph, never touches `graph` or `runtime`. */
 export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options: OverlayOptions = {}): AtlasGraph {
@@ -288,23 +298,36 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
     }
   }
 
-  // 4. eval coverage per node
+  // 4. eval coverage per node: covered (own spec) / indirect (expected by another spec only) / uncovered
   const byKind: Record<string, CoverageCounts> = {};
   let covered = 0;
+  let indirect = 0;
   let total = 0;
   for (const n of g.nodes) {
     const evals = n.meta.evals as NodeEvalMeta | undefined;
     const hasSpecs = evals !== undefined && evals.specs.length > 0;
+    const isIndirect = !hasSpecs && evals?.indirect === true;
+    const rt = n.meta.runtime as NodeRuntimeMeta | undefined;
+    const usage = rt && rt.invocations > 0 ? ` although it ran ${times(rt.invocations)} in ${windowLabel}` : "";
     if (coverageKindSet.has(n.kind)) {
       total++;
-      const bucket = (byKind[n.kind] ??= { total: 0, covered: 0 });
+      const bucket = (byKind[n.kind] ??= { total: 0, covered: 0, indirect: 0 });
       bucket.total++;
       if (hasSpecs) {
         covered++;
         bucket.covered++;
+      } else if (isIndirect) {
+        indirect++;
+        bucket.indirect++;
+        const via = evals.indirectSpecs?.length ? evals.indirectSpecs.join(", ") : "another spec";
+        issues.push({
+          rule: "eval-coverage-indirect",
+          severity: "warning",
+          message: `${describe(n)} is expected by ${via} (${indirectRole(n.kind)}) but has no spec of its own${usage} — its behaviour is tested only through the orchestrator's expectations, a prompt change here is verified indirectly at best; add evals/<name>.eval.yaml with \`${n.kind}: ${n.name}\``,
+          nodeId: n.id,
+          ...loc(n),
+        });
       } else {
-        const rt = n.meta.runtime as NodeRuntimeMeta | undefined;
-        const usage = rt && rt.invocations > 0 ? ` although it ran ${times(rt.invocations)} in ${windowLabel}` : "";
         issues.push({
           rule: "no-eval-coverage",
           severity: "warning",
@@ -314,16 +337,19 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
         });
       }
     }
-    if (hasSpecs && evals.lastRun) {
+    if ((hasSpecs || isIndirect) && evals.lastRun) {
       const lr = evals.lastRun;
       const failing = lr.status !== "pass" || (lr.passRate !== undefined && lr.passRate < 1);
       if (failing) {
         const rate = lr.passRate !== undefined ? `, pass rate ${pct(lr.passRate)}` : "";
         const when = lr.timestamp ? ` on ${lr.timestamp.slice(0, 10)}` : "";
+        const run = `status ${lr.status}${rate}${lr.runId ? `, run ${lr.runId}` : ""}${when}`;
         issues.push({
           rule: "eval-failing",
           severity: "error",
-          message: `${describe(n)} fails its eval (${evals.specs.join(", ")}: status ${lr.status}${rate}${lr.runId ? `, run ${lr.runId}` : ""}${when}) — the ${n.kind} does not do what its spec expects; fix the prompt or the spec before shipping`,
+          message: hasSpecs
+            ? `${describe(n)} fails its eval (${evals.specs.join(", ")}: ${run}) — the ${n.kind} does not do what its spec expects; fix the prompt or the spec before shipping`
+            : `${describe(n)} is part of a failing eval (${(evals.indirectSpecs ?? []).join(", ") || "indirect spec"}: ${run}) and has no spec of its own — the orchestrator's expectations on it are not met, or the orchestrator itself is broken; add a spec for the ${n.kind} to tell them apart`,
           nodeId: n.id,
           ...loc(n),
         });
@@ -346,7 +372,7 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
     source: runtime.source,
     ...(runtime.generatedAt ? { generatedAt: runtime.generatedAt } : {}),
     window: { ...runtime.window },
-    coverage: { total, covered, kinds: coverageKinds, byKind },
+    coverage: { total, covered, indirect, kinds: coverageKinds, byKind },
     unmatched,
   };
   return { ...g, issues: [...g.issues, ...issues], meta: { ...g.meta, runtime: meta } };
@@ -355,15 +381,43 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
 /** true when the graph went through `applyOverlay` (renderers switch on eval/runtime styling only then). */
 export const hasOverlay = (graph: AtlasGraph): boolean => graph.meta.runtime !== undefined;
 
-/** Eval status of a node for renderers: covered (last run passed or never ran), failing, uncovered, or n/a. */
-export type NodeEvalStatus = "covered" | "failing" | "uncovered" | "none";
+/**
+ * Eval status of a node for renderers and reports (S10 — one semantics for atlas and the dashboard):
+ *  - `covered`   ≥ 1 spec of its own and the last run passed (or never ran)
+ *  - `failing`   last run not fully green — own spec or indirect spec alike
+ *  - `indirect`  no spec of its own, but another spec expects it (`meta.evals.indirect`) — visible, separate state
+ *  - `uncovered` neither own nor indirect spec (only for kinds that must have coverage)
+ *  - `none`      kind outside `coverage.kinds`, or graph without overlay
+ */
+export type NodeEvalStatus = "covered" | "failing" | "indirect" | "uncovered" | "none";
+
+const lastRunFailing = (evals: NodeEvalMeta): boolean => {
+  const lr = evals.lastRun;
+  return lr !== undefined && (lr.status !== "pass" || (lr.passRate !== undefined && lr.passRate < 1));
+};
+
+/** true when the node has at least one eval spec of its own. */
+export const nodeHasOwnSpec = (node: AtlasNode): boolean => {
+  const evals = node.meta.evals as NodeEvalMeta | undefined;
+  return evals !== undefined && evals.specs.length > 0;
+};
+
+/** true when the node has no spec of its own but another spec expects it (`indirect`). */
+export const nodeIsIndirect = (node: AtlasNode): boolean => {
+  const evals = node.meta.evals as NodeEvalMeta | undefined;
+  return evals !== undefined && evals.specs.length === 0 && evals.indirect === true;
+};
+
+/** Specs that exercise the node indirectly (empty array when none). */
+export const nodeIndirectSpecs = (node: AtlasNode): string[] => {
+  const evals = node.meta.evals as NodeEvalMeta | undefined;
+  return evals?.indirectSpecs ?? [];
+};
 
 export function nodeEvalStatus(graph: AtlasGraph, node: AtlasNode): NodeEvalStatus {
   const evals = node.meta.evals as NodeEvalMeta | undefined;
-  if (evals && evals.specs.length) {
-    const lr = evals.lastRun;
-    return lr && (lr.status !== "pass" || (lr.passRate !== undefined && lr.passRate < 1)) ? "failing" : "covered";
-  }
+  if (evals && evals.specs.length) return lastRunFailing(evals) ? "failing" : "covered";
+  if (evals && evals.indirect === true) return lastRunFailing(evals) ? "failing" : "indirect";
   const kinds = graph.meta.runtime?.coverage.kinds ?? [];
   return graph.meta.runtime && kinds.includes(node.kind) ? "uncovered" : "none";
 }

@@ -8,7 +8,8 @@ import { hasOverlay, nodeEvalStatus, nodeInvocations, type NodeEvalStatus } from
  *  - `subgraph` per group, ungrouped nodes at top level
  *  - node shape + `classDef` per NodeKind, label = name
  *  - static edge `-->|kind|`, LLM edge `-.->|kind|`; nodes with an `error` issue get a red outline via `style`
- *  - overlay (only after `atlas overlay`): `classDef covered|uncovered|failing` per eval status, `×N` in labels of
+ *  - overlay (only after `atlas overlay`): `classDef covered|indirect|uncovered|failing` per eval status (indirect =
+ *    amber dashed: expected by another spec, no spec of its own), `×N` in labels of
  *    invoked nodes, runtime-only edges orange dotted via `linkStyle`, declared-but-never-invoked edges greyed, legend
  *    as `%%` comments
  * No ``` fence by default; `fence: true` (CLI `--fence`) wraps the output in ```mermaid … ```.
@@ -44,6 +45,7 @@ const UNGROUPED = "_ungrouped";
 /** Overlay styling (S5b). Emitted only when `hasOverlay(graph)`. */
 export const MERMAID_OVERLAY_STYLES: Record<Exclude<NodeEvalStatus, "none">, string> = {
   covered: "stroke:#16A34A,stroke-width:3px",
+  indirect: "stroke:#D97706,stroke-width:3px,stroke-dasharray:6 3",
   uncovered: "stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4",
   failing: "fill:#FECACA,stroke:#DC2626,stroke-width:3px",
 };
@@ -104,8 +106,9 @@ export function renderMermaid(graph: AtlasGraph, options: RenderOptions): string
   if (overlay) {
     const rt = g.meta.runtime!;
     const pct = rt.coverage.total === 0 ? "n/a" : `${Math.round((rt.coverage.covered / rt.coverage.total) * 100)}%`;
-    out.push(`%% overlay: ${rt.source}, ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""}; evals ${rt.coverage.covered}/${rt.coverage.total} (${pct}) of ${rt.coverage.kinds.join("+")}`);
-    out.push("%% legend: green outline = covered by eval (last run passed) | red fill = eval FAILING | grey dashed = no eval spec");
+    const indirect = rt.coverage.indirect ?? 0;
+    out.push(`%% overlay: ${rt.source}, ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""}; evals ${rt.coverage.covered}/${rt.coverage.total} (${pct})${indirect ? ` +${indirect} indirect` : ""} of ${rt.coverage.kinds.join("+")}`);
+    out.push("%% legend: green outline = covered by own eval (last run passed) | red fill = eval FAILING | amber dashed = indirect only (expected by another spec, no spec of its own) | grey dashed = no eval spec");
     out.push("%%         \"name ×N\" = invoked N times in runs | -->|kind ×N| declared + observed | orange dotted -.-> = runtime call nobody declared");
     out.push("%%         light grey --> = declared but never invoked (with the caller running)");
   }

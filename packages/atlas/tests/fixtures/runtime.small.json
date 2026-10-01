@@ -23,6 +23,16 @@
     },
     "skill:gauge-spec-guard": {
       "runtime": { "invocations": 17, "lastSeen": "2026-01-30T09:00:00.000Z" }
+    },
+    "command:summon": {
+      "runtime": { "invocations": 5, "lastSeen": "2026-01-28T10:00:00.000Z" },
+      "evals": {
+        "specs": [],
+        "cases": 0,
+        "indirect": true,
+        "indirectSpecs": ["evals/test-wizard.eval.yaml"],
+        "lastRun": { "runId": "run-0042", "status": "pass", "passRate": 1, "timestamp": "2026-01-31T18:20:00.000Z" }
+      }
     }
   },
   "edges": {

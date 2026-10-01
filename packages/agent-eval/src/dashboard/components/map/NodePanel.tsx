@@ -7,6 +7,7 @@ import {
   coverageState,
   displayLabel,
   nodeEvals,
+  nodeIsIndirect,
   nodeRuntime,
   parseEvidence,
   sortIssuesBySeverity,
@@ -48,6 +49,9 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
   const cov = coverageState(node);
   const rt = nodeRuntime(node);
   const ev = nodeEvals(node);
+  const indirect = nodeIsIndirect(node);
+  /** No spec of its own (uncovered or indirect) → the useful action is a stub, not a run. */
+  const needsSpec = cov === 'uncovered' || indirect;
   const permission = node.meta['permission'];
   const kindStyle = KIND_STYLE[node.kind];
   const coverable = cov !== 'n/a';
@@ -75,7 +79,7 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
       {coverable && canAct && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            {cov === 'uncovered' ? (
+            {needsSpec ? (
               <ActionButton color="#2563eb" busy={stubState.status === 'busy'} onClick={() => onGenerateStub(node)}>
                 Generate eval stub
               </ActionButton>
@@ -85,7 +89,7 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
               </ActionButton>
             )}
           </div>
-          <ActionStatus state={cov === 'uncovered' ? stubState : runState} />
+          <ActionStatus state={needsSpec ? stubState : runState} />
         </div>
       )}
 
@@ -145,8 +149,40 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
 
       {/* Evals */}
       {coverable && (
-        <Section title="Evals" accent={cov === 'failing' ? STATUS_COLOR.failing : cov === 'uncovered' ? STATUS_COLOR.uncovered : STATUS_COLOR.covered}>
-          {ev && ev.specs.length ? (
+        <Section title="Evals" accent={cov === 'failing' ? STATUS_COLOR.failing : cov === 'uncovered' ? STATUS_COLOR.uncovered : cov === 'indirect' ? STATUS_COLOR.indirect : STATUS_COLOR.covered}>
+          {ev && indirect ? (
+            <dl style={dl}>
+              <dt style={dt}>state</dt>
+              <dd style={{ ...dd, color: STATUS_COLOR.indirect }}>
+                indirect only — no spec targets this {node.kind}; it is expected by the spec{(ev.indirectSpecs?.length ?? 0) === 1 ? '' : 's'} below (expect_* / parent), so its behaviour is tested only through the orchestrator.
+              </dd>
+              <dt style={dt}>expected by</dt>
+              <dd style={dd}>
+                {ev.indirectSpecs?.length ? (
+                  ev.indirectSpecs.map((s) => (
+                    <div key={s}>
+                      <a href={vscodeLink(projectRoot, s)} style={pathLink}>{s}</a>
+                    </div>
+                  ))
+                ) : (
+                  <Muted>another spec (not named by the export)</Muted>
+                )}
+              </dd>
+              {ev.lastRun ? (
+                <>
+                  <dt style={dt}>last run of that spec</dt>
+                  <dd style={dd}>
+                    <a href={`/runs/${encodeURIComponent(ev.lastRun.runId)}`} style={{ ...pathLink, color: ev.lastRun.status === 'pass' && ev.lastRun.passRate >= 1 ? STATUS_COLOR.covered : STATUS_COLOR.failing, fontWeight: 600 }}>
+                      {ev.lastRun.status.toUpperCase()} · {Math.round(ev.lastRun.passRate * 100)}% cases
+                    </a>
+                    {ev.lastRun.timestamp && <div style={{ color: '#64748b', fontSize: '0.75rem' }}>{ev.lastRun.timestamp}</div>}
+                  </dd>
+                </>
+              ) : (
+                <Row k="last run" v="never run" />
+              )}
+            </dl>
+          ) : ev && ev.specs.length ? (
             <dl style={dl}>
               <dt style={dt}>specs</dt>
               <dd style={dd}>
@@ -155,8 +191,19 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
                     <a href={vscodeLink(projectRoot, s)} style={pathLink}>{s}</a>
                   </div>
                 ))}
-                {ev.indirect && <Muted>indirect (via expect_* of another spec)</Muted>}
               </dd>
+              {ev.indirectSpecs && ev.indirectSpecs.length > 0 && (
+                <>
+                  <dt style={dt}>also expected by</dt>
+                  <dd style={dd}>
+                    {ev.indirectSpecs.map((s) => (
+                      <div key={s}>
+                        <a href={vscodeLink(projectRoot, s)} style={pathLink}>{s}</a>
+                      </div>
+                    ))}
+                  </dd>
+                </>
+              )}
               <Row k="cases" v={String(ev.cases)} />
               {ev.lastRun ? (
                 <>
@@ -189,10 +236,10 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
   );
 }
 
-export function CoverageBadge({ state }: { state: 'covered' | 'uncovered' | 'failing' | 'n/a' }) {
+export function CoverageBadge({ state }: { state: 'covered' | 'indirect' | 'uncovered' | 'failing' | 'n/a' }) {
   if (state === 'n/a') return null;
-  const color = state === 'covered' ? STATUS_COLOR.covered : state === 'failing' ? STATUS_COLOR.failing : STATUS_COLOR.uncovered;
-  const text = state === 'covered' ? '✓ covered' : state === 'failing' ? '✗ eval failing' : '○ no eval';
+  const color = state === 'covered' ? STATUS_COLOR.covered : state === 'failing' ? STATUS_COLOR.failing : state === 'indirect' ? STATUS_COLOR.indirect : STATUS_COLOR.uncovered;
+  const text = state === 'covered' ? '✓ covered' : state === 'failing' ? '✗ eval failing' : state === 'indirect' ? '◐ indirect only' : '○ no eval';
   return <span style={{ color, border: `1px solid ${color}`, borderRadius: '9999px', padding: '0.05rem 0.5rem', fontSize: '0.7rem', fontWeight: 600 }}>{text}</span>;
 }
 

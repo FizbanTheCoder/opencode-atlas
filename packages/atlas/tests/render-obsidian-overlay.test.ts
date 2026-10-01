@@ -20,20 +20,26 @@ describe("obsidian renderer with runtime overlay", () => {
     expect(vault).toMatchSnapshot();
   });
 
-  it("adds eval_covered / eval_status / runtime_invocations frontmatter only with an overlay", () => {
+  it("adds eval_covered / eval_coverage / eval_status / runtime_invocations frontmatter only with an overlay", () => {
     for (const content of Object.values(plain)) {
       expect(content).not.toContain("eval_covered");
+      expect(content).not.toContain("eval_coverage");
       expect(content).not.toContain("## Evals");
       expect(content).not.toContain("## Eval coverage");
     }
     const wizard = vault["test-wizard/agent/test-wizard.md"]!;
-    expect(wizard).toContain("\neval_covered: true\neval_status: pass\nruntime_invocations: 42\n");
+    expect(wizard).toContain("\neval_covered: true\neval_coverage: covered\neval_status: pass\nruntime_invocations: 42\n");
     const composer = vault["test-wizard/agent/test-wizard__test-wizard-composer.md"]!;
-    expect(composer).toContain("\neval_covered: true\neval_status: fail\nruntime_invocations: 40\n");
+    expect(composer).toContain("\neval_covered: true\neval_coverage: failing\neval_status: fail\nruntime_invocations: 40\n");
     const skill = vault["test-wizard/skill/gauge-spec-guard.md"]!;
-    expect(skill).toContain("\neval_covered: false\neval_status: none\nruntime_invocations: 17\n");
+    expect(skill).toContain("\neval_covered: false\neval_coverage: uncovered\neval_status: none\nruntime_invocations: 17\n");
+    const summoner = vault["test-summoner/agent/test-summoner.md"]!;
+    expect(summoner).toContain("\neval_covered: false\neval_coverage: uncovered\neval_status: none\nruntime_invocations: 0\n");
+    // indirect: no own spec (eval_covered false) but a visible state of its own, last run = the orchestrator spec's run
     const summon = vault["test-summoner/command/summon.md"]!;
-    expect(summon).toContain("\neval_covered: false\neval_status: none\nruntime_invocations: 0\n");
+    expect(summon).toContain("\neval_covered: false\neval_coverage: indirect\neval_status: pass\nruntime_invocations: 5\n");
+    expect(summon).toContain("meta_evals_indirect: true");
+    expect(summon).toContain("meta_evals_indirectSpecs: [evals/test-wizard.eval.yaml]");
     // kinds outside coverage without runtime data get no eval fields
     expect(vault["_ungrouped/plugin/notify.md"]).not.toContain("eval_covered");
     // meta itself is still flattened for Dataview
@@ -41,14 +47,18 @@ describe("obsidian renderer with runtime overlay", () => {
     expect(wizard).toContain("meta_runtime_invocations: 42");
   });
 
-  it("writes an Evals section per node that says covered / FAILING / no spec", () => {
+  it("writes an Evals section per node that says covered / FAILING / indirect only / no spec", () => {
     expect(vault["test-wizard/agent/test-wizard.md"]).toContain(
       "## Evals\n\n- status: **covered ✅**\n- specs: `evals/test-wizard.eval.yaml`\n- cases: 7\n- last run: pass, pass rate 100%, run `run-0042`, 2026-01-31\n- runtime invocations: 42",
     );
     expect(vault["test-wizard/agent/test-wizard__test-wizard-composer.md"]).toContain("- status: **FAILING ❌**");
     expect(vault["test-wizard/agent/test-wizard__test-wizard-composer.md"]).toContain("- last run: fail, pass rate 80%, run `run-0042`, 2026-01-31");
     expect(vault["test-wizard/skill/gauge-spec-guard.md"]).toContain("## Evals\n\n⚠️ **No eval spec** — nothing verifies this skill although it ran ×17 in the window.");
-    expect(vault["test-summoner/command/summon.md"]).toContain("⚠️ **No eval spec** — nothing verifies this command.");
+    expect(vault["test-summoner/agent/test-summoner.md"]).toContain("⚠️ **No eval spec** — nothing verifies this agent.");
+    expect(vault["test-summoner/command/summon.md"]).toContain(
+      "## Evals\n\n- status: **indirect only ◐**\n- expected by: `evals/test-wizard.eval.yaml` _(expect_* / parent — no spec of its own; its behaviour is tested only through the orchestrator, although it ran ×5 in the window)_\n- last run of that spec: pass, pass rate 100%, run `run-0042`, 2026-01-31\n- runtime invocations: 5",
+    );
+    expect(vault["test-summoner/command/summon.md"]).not.toContain("No eval spec");
   });
 
   it("annotates edges: observed ×N, runtime-only undeclared, declared never invoked", () => {
@@ -62,18 +72,21 @@ describe("obsidian renderer with runtime overlay", () => {
     expect(vault["test-summoner/agent/test-summoner.md"]).toContain("- `delegates-to` → [[test-wizard/agent/test-wizard|test-wizard]]\n");
   });
 
-  it("_atlas.md carries an Eval coverage section with failing, uncovered, undeclared, never-invoked and unmatched", () => {
+  it("_atlas.md carries an Eval coverage section with failing, uncovered, indirect, undeclared, never-invoked and unmatched", () => {
     const root = vault["_atlas.md"]!;
-    expect(root).toContain("eval_covered_nodes: 2\neval_total_nodes: 5\nruntime_runs: 42\n");
-    expect(root).toContain("## Eval coverage\n\n**2 / 5 (40%)** of agent, command, skill covered — 42 runs on main (agent-eval, 2026-02-01).");
+    expect(root).toContain("eval_covered_nodes: 2\neval_indirect_nodes: 1\neval_total_nodes: 5\nruntime_runs: 42\n");
+    expect(root).toContain("## Eval coverage\n\n**2 / 5 (40%)** of agent, command, skill covered by own specs, **+1 indirect** (expected by another spec only) — 42 runs on main (agent-eval, 2026-02-01).");
+    expect(root).toContain("### ◐ Indirect only — expected by another spec, no spec of its own (1)\n\n- [[test-summoner/command/summon|summon]] — via `evals/test-wizard.eval.yaml`, ran ×5");
     expect(root).toContain("### ❌ Failing (1)\n\n- [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — `evals/test-wizard-composer.eval.yaml`");
-    expect(root).toContain("### Uncovered (3)\n\n- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — ran ×17, **no spec**\n- [[test-summoner/agent/test-summoner|test-summoner]]\n- [[test-summoner/command/summon|summon]]");
+    expect(root).toContain("### Uncovered (2)\n\n- [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — ran ×17, **no spec**\n- [[test-summoner/agent/test-summoner|test-summoner]]\n\n###");
     expect(root).toContain("### ⚠️ Undeclared runtime calls (1)");
     expect(root).toContain("### ⚠️ Declared but never invoked (1)");
     expect(root).toContain("### ⚠️ Names from runs matching no node (1)\n\n- agent `spec-validator` (×3)");
     // group index has its own, scoped coverage line
-    expect(vault["test-summoner/_index.md"]).toContain("**0 / 2 (0%)** of agent, command, skill covered");
-    expect(vault["test-wizard/_index.md"]).toContain("**2 / 3 (67%)** of agent, command, skill covered");
+    expect(vault["test-summoner/_index.md"]).toContain("**0 / 2 (0%)** of agent, command, skill covered by own specs, **+1 indirect** (expected by another spec only) — 42 runs");
+    expect(vault["test-summoner/_index.md"]).toContain("### ◐ Indirect only");
+    expect(vault["test-wizard/_index.md"]).toContain("**2 / 3 (67%)** of agent, command, skill covered by own specs — 42 runs");
+    expect(vault["test-wizard/_index.md"]).not.toContain("Indirect only");
     expect(vault["test-wizard/_index.md"]).not.toContain("Undeclared runtime calls");
   });
 });
