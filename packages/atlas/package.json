@@ -24,6 +24,7 @@
     "commander": "^13.1.0",
     "fast-glob": "^3.3.3",
     "gray-matter": "^4.0.3",
+    "llm-providers": "workspace:*",
     "picomatch": "^4.0.2"
   },
   "devDependencies": {

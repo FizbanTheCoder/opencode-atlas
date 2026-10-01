@@ -121,6 +121,6 @@ describe("providers CLI (shared by atlas and agent-eval)", () => {
     expect(text).toMatch(/openrouter\s+openrouter\s+env \$AGENT_EVAL_LLM_OPENROUTER_API_KEY sk-…cdef\s+available\s+default/);
     expect(text).toMatch(/\(key from AGENT_EVAL_LLM_OPENROUTER_API_KEY\)/);
     expect(text).toMatch(/judge\s+openrouter\s+anthropic\/claude-sonnet-4\.5\s+cli \(--provider\); model: default \(provider openrouter default\)/);
-    expect(text).toMatch(/runner\s+opencode\s+opencode\/claude-sonnet-5-5\s+default/);
+    expect(text).toMatch(/runner\s+opencode\s+\(harness default\)\s+default/);
   });
 });

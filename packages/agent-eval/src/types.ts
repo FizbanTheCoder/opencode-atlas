@@ -1,3 +1,5 @@
+import type { LlmSettingsInput } from 'llm-providers';
+
 /** Token counts for a single message or aggregated run. */
 export interface TokenUsage {
   input: number;
@@ -269,6 +271,11 @@ export interface Config {
     threshold: number;
     budget_tokens?: number;
   };
+  /**
+   * Optional LLM provider/role settings (S11) — same shape as `.agent-eval/agent-eval.llm.yaml`
+   * (`providers`, `roles.runner|judge|generate`, `usage`); merged as the project layer by `resolveAgentEvalLlm`.
+   */
+  llm?: LlmSettingsInput;
 }
 
 // --- Guideline & Compliance ---

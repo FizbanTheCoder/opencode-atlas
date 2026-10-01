@@ -3,7 +3,7 @@ import { testProvider } from "./client-factory.js";
 import { doctor, type DoctorFinding } from "./doctor.js";
 import { setProvider, setRoleBinding, type Scope } from "./edit.js";
 import { listModels } from "./models.js";
-import { formatOrigin, resolveSettings, type ResolvedSettings } from "./resolve.js";
+import { formatOrigin, resolveSettings, type ExtraLayer, type ResolvedSettings } from "./resolve.js";
 import { HARNESSES, PROVIDER_TYPES, isRole, toolSpec, validateCredential, type CredentialSource, type ProviderConfig, type ProviderType, type Role, type Tool } from "./settings.js";
 import { readUsage, summarizeUsage } from "./usage.js";
 
@@ -13,6 +13,8 @@ export interface ProvidersCliOptions {
   projectRoot?: () => string;
   log?: (line: string) => void;
   error?: (line: string) => void;
+  /** Extra project-level layers for a project root (agent-eval: the `llm:` section of agent-eval.config.yaml). */
+  extraLayers?: (projectRoot: string) => ExtraLayer[];
 }
 
 const pad = (s: string, n: number) => (s.length >= n ? s : s + " ".repeat(n - s.length));
@@ -84,7 +86,10 @@ export function attachProvidersCli(parent: Command, options: ProvidersCliOptions
   const root = () => options.projectRoot?.() ?? process.cwd();
   const spec = toolSpec(options.tool);
   const providers = parent.command("providers").description(`LLM providers, credentials and model per role for ${options.tool} (${spec.roles.join(", ")})`);
-  const resolve = (opts: { project?: string }) => resolveSettings({ tool: options.tool, projectRoot: opts.project ?? root() });
+  const resolve = (opts: { project?: string }) => {
+    const projectRoot = opts.project ?? root();
+    return resolveSettings({ tool: options.tool, projectRoot, ...(options.extraLayers ? { extraLayers: options.extraLayers(projectRoot) } : {}) });
+  };
 
   providers
     .command("list")

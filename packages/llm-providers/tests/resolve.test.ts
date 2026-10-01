@@ -61,7 +61,7 @@ roles:
     expect(userOnly.usage).toEqual({ logFile: path.join(home, "usage-user.jsonl"), origin: { layer: "user", source: userOnly.files.user.path } });
 
     const withProject = resolveSettings({ ...base, env: env() });
-    expect(withProject.roles.enrich).toMatchObject({ provider: "opencode", model: "opencode/claude-sonnet-5-5", origin: { layer: "project" } });
+    expect(withProject.roles.enrich).toMatchObject({ provider: "opencode", model: "", origin: { layer: "project" } });
 
     const withEnv = resolveSettings({ ...base, env: env({ ATLAS_LLM_ENRICH_MODEL: "opencode/gpt-5-nano", ATLAS_LLM_ANTHROPIC_API_KEY: "sk-ant-envkey-00000000abcd" }) });
     expect(withEnv.roles.enrich).toMatchObject({ provider: "opencode", model: "opencode/gpt-5-nano", origin: { layer: "env", source: "ATLAS_LLM_ENRICH_MODEL" } });

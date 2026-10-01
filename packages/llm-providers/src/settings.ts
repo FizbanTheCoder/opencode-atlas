@@ -92,7 +92,8 @@ export interface ToolSpec {
 }
 
 const anthropic: ProviderConfig = { id: "anthropic", type: "anthropic", credential: { kind: "env", name: "ANTHROPIC_API_KEY" }, defaultModel: "claude-sonnet-5-5" };
-const opencode: ProviderConfig = { id: "opencode", type: "harness", credential: { kind: "harness", harness: "opencode" }, defaultModel: "opencode/claude-sonnet-5-5" };
+/** No defaultModel on purpose: an empty model means "whatever OpenCode is configured with" — same as `opencode run` without `--model`. */
+const opencode: ProviderConfig = { id: "opencode", type: "harness", credential: { kind: "harness", harness: "opencode" } };
 const claudeCode: ProviderConfig = { id: "claude-code", type: "harness", credential: { kind: "harness", harness: "claude-code" }, defaultModel: "sonnet" };
 const openrouter: ProviderConfig = {
   id: "openrouter",
