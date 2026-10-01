@@ -173,7 +173,8 @@ function safeJson(v: unknown): string | undefined {
  * - `user` events: `tool_result` → output/duration of the matching entry.
  * - `system/task_started|task_notification`: subagent type, summary and duration.
  * - `result` (last one wins — a background subagent completion yields a second
- *   turn with cumulative usage): tokens, `total_cost_usd`, `is_error`.
+ *   turn with cumulative usage): tokens from `modelUsage` (includes subagent turns;
+ *   `usage` alone covers only the main conversation), `total_cost_usd`, `is_error`.
  * Nested events carry `parent_tool_use_id`; the agent of that tool use becomes
  * the entry's `agent`, and subagent entries record the caller as `parentAgent`.
  */
@@ -337,10 +338,23 @@ export function parseClaudeStreamEvents(stdout: string, opts: { rootAgent?: stri
     }
   }
 
-  // Totals: the (last) result event is authoritative; otherwise sum the per-message calls.
+  // Totals from the (last) result event. `result.modelUsage` covers subagent turns too, while
+  // `result.usage` counts only the main conversation — prefer modelUsage, then usage, then our own sum.
   let tokens: TokenUsage;
+  const modelUsage = asRecord(result?.['modelUsage']);
   const usage = asRecord(result?.['usage']);
-  if (usage) {
+  if (modelUsage && Object.keys(modelUsage).length > 0) {
+    tokens = Object.values(modelUsage).reduce<TokenUsage>(
+      (acc, raw) => {
+        const u = asRecord(raw);
+        return {
+          input: acc.input + num(u?.['inputTokens']) + num(u?.['cacheCreationInputTokens']),
+          output: acc.output + num(u?.['outputTokens']),
+        };
+      },
+      { input: 0, output: 0 },
+    );
+  } else if (usage) {
     tokens = {
       input: num(usage['input_tokens']) + num(usage['cache_creation_input_tokens']),
       output: num(usage['output_tokens']),
@@ -354,7 +368,6 @@ export function parseClaudeStreamEvents(stdout: string, opts: { rootAgent?: stri
   const cost = num(result?.['total_cost_usd']);
 
   // Spread per-model cost over that model's calls proportionally to tokens (sums match total_cost_usd).
-  const modelUsage = asRecord(result?.['modelUsage']);
   if (modelUsage) {
     for (const [model, rawUsage] of Object.entries(modelUsage)) {
       const u = asRecord(rawUsage);

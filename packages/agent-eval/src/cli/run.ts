@@ -262,13 +262,14 @@ function createAgentRunner(
     };
   }
   if (backend === 'claude') {
-    // LLM-backed assertions keep using the OpenCode judge (runner.server), like Copilot.
+    // LLM-backed assertions keep using the OpenCode judge: runner.server, or the default
+    // `opencode serve` address (same as the opencode backend) when unset.
     return {
       runner: new ClaudeCliRunner({
         executable: process.env['AGENT_EVAL_CLAUDE_BIN'],
         recorder,
       }),
-      judge: config.runner.server ? new OpenCodeJudge(config.runner.server) : undefined,
+      judge: new OpenCodeJudge(config.runner.server),
       label: 'claude',
     };
   }

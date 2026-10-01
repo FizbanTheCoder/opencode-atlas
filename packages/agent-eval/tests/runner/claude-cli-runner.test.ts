@@ -60,8 +60,9 @@ describe('parseClaudeStreamEvents', () => {
     // nested assistant message (parent_tool_use_id set) is attributed to the subagent
     const nested = parsed.trace.filter((t) => t.type === 'model_call' && t.agent === 'calc-helper');
     expect(nested.length).toBeGreaterThan(0);
-    // two result events: the last (cumulative) one wins
+    // two result events: the last (cumulative) one wins; tokens from modelUsage include the subagent turn
     expect(parsed.cost).toBeCloseTo(0.04362725, 6);
+    expect(parsed.tokens).toEqual({ input: 38 + 21847, output: 750 });
     expect(parsed.output).toContain('42');
     expect(parsed.output).toContain('DONE');
     expect(parsed.output).not.toContain('Async agent launched');
