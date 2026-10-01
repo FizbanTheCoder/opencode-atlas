@@ -201,11 +201,26 @@ jakie pary caller→callee naprawdę wystąpiły, które specy evalowe istnieją
 robi z tego raport. Zasada: **widoczne > ciche** — każdy rozjazd między deklaracją, runtime i evalami to osobne issue z
 komunikatem mówiącym, co to znaczy dla architekta.
 
+**Trzy stany pokrycia** (S10, ta sama semantyka w atlasie i w dashboardzie agent-eval — `nodeEvalStatus(graph, node)`):
+
+| Stan | Kiedy | Jak wygląda |
+|---|---|---|
+| `covered` | węzeł ma ≥ 1 **własny** spec (`meta.evals.specs`), ostatni run zielony lub brak runu | zielona obwódka |
+| `indirect` | **brak własnego speca**, ale inny spec go oczekuje (`expect_subagents` / `expect_skills` / `expect_commands`, `parent`, agent komendy) — `meta.evals.indirect: true` + `indirectSpecs` | **bursztynowa przerywana** obwódka, warning `eval-coverage-indirect`, osobna kolumna w raporcie |
+| `uncovered` | ani własnego, ani pośredniego speca | szara przerywana, warning `no-eval-coverage` |
+| `failing` | ostatni run nie jest w pełni zielony — niezależnie od tego, czy spec własny czy pośredni | czerwone wypełnienie, error `eval-failing` |
+
+Pokrycie pośrednie **nie** liczy się do procentu (`covered / total` tylko z własnych speców) i **nie** jest „niepokryte":
+raport pokazuje je jako `(+N indirect)` i w osobnej kolumnie/sekcji, a mapa — osobnym kolorem. Dlaczego: zachowanie
+subagenta oczekiwanego tylko przez spec orkiestratora jest weryfikowane pośrednio (orkiestrator mógł go wywołać i dostać
+złą odpowiedź, a spec i tak przejdzie), więc architekt musi to widzieć jako odrębny stan — ani uspokajająco zielony,
+ani alarmująco szary.
+
 ```bash
 pnpm atlas scan C:/sciezka/do/projektu --out out/g.json
 agent-eval export-atlas --project C:/sciezka/do/projektu --out out/runtime.json      # packages/agent-eval (S5a)
 pnpm atlas overlay out/g.json out/runtime.json --out out/g.rt.json                   # bez --out: nadpisuje g.json
-pnpm atlas coverage out/g.rt.json                                                     # tabela; exit 1 gdy eval-failing
+pnpm atlas coverage out/g.rt.json                                                     # tabela: covered / indirect / uncovered; exit 1 gdy eval-failing
 pnpm atlas coverage out/g.rt.json --format md --by kind > coverage.md                # do wklejenia w PR
 pnpm atlas coverage C:/sciezka/do/projektu --runtime out/runtime.json --format json  # skan + overlay w locie
 pnpm atlas render out/g.rt.json --format mermaid                                      # kolory pokrycia (patrz niżej)
@@ -221,11 +236,11 @@ ostrzeżeniem na stderr — brak danych nigdy nie wygląda jak „wszystko pokry
 | Gdzie | Pole | Znaczenie |
 |---|---|---|
 | węzeł | `meta.runtime = {invocations, lastSeen, runIds?}` | ile razy element wystąpił w runach z okna |
-| węzeł | `meta.evals = {specs, cases, lastRun: {runId, status, passRate, timestamp}, indirect?}` | specy celujące w węzeł i wynik ostatniego runu |
+| węzeł | `meta.evals = {specs, cases, lastRun: {runId, status, passRate, timestamp}, indirect?, indirectSpecs?}` | specy celujące w węzeł i wynik ostatniego runu; `indirect: true` + `indirectSpecs` = brak własnego speca, węzeł oczekiwany przez wymienione specy (stan `indirect`) |
 | krawędź | `meta.runtime = {invocations, lastSeen}` | zadeklarowana para caller→callee zaobserwowana w runach |
 | krawędź | `meta.declaredNeverInvoked: true/false` | `true` = źródło działało, a wywołanie nie wystąpiło (renderery wyszarzają) |
 | krawędź | nowa, `source: "runtime"`, `confidence: 1`, `evidence: "agent-eval: N runs, last <data>"` | wywołanie widziane w runach, którego nie deklaruje ani prompt, ani `permission.task`; rodzaj krawędzi wnioskowany z celu (agent → `delegates-to`, skill → `uses-skill`, …) |
-| graf | `meta.runtime = {source, generatedAt, window, coverage: {total, covered, kinds, byKind}, unmatched}` | okno runów i liczniki pokrycia |
+| graf | `meta.runtime = {source, generatedAt, window, coverage: {total, covered, indirect, kinds, byKind}, unmatched}` | okno runów i liczniki pokrycia (`covered` = tylko własne specy, `indirect` osobno; `byKind` ma te same trzy liczniki) |
 
 Klucze w `nodes`/`edges` pliku runtime to **id atlasu** (`agent:test-wizard`, `agent:a->skill:b`); krótkie nazwy agentów
 z podkatalogów (`test-wizard-composer`) są rozwiązywane przez `meta.shortName` tak jak w regule D2. Akceptowany jest też
@@ -236,8 +251,9 @@ Operacja jest czysta i idempotentna: ponowny overlay najpierw zdejmuje poprzedni
 
 | Reguła | Poziom | Kiedy | Co to znaczy |
 |---|---|---|---|
-| `no-eval-coverage` | warning | agent/komenda/skill (`--kinds`) bez żadnego speca | nic nie weryfikuje zachowania; komunikat podaje, ile razy element działał w oknie |
-| `eval-failing` | **error** | `lastRun.status !== "pass"` lub `passRate < 1` | element nie robi tego, czego oczekuje spec; `atlas coverage` kończy się kodem 1 |
+| `no-eval-coverage` | warning | agent/komenda/skill (`--kinds`) bez żadnego speca — ani własnego, ani pośredniego | nic nie weryfikuje zachowania; komunikat podaje, ile razy element działał w oknie |
+| `eval-coverage-indirect` | warning | agent/komenda/skill bez własnego speca, którego oczekuje inny spec (`meta.evals.indirect`) | zachowanie testowane tylko przez oczekiwania orkiestratora; komunikat wymienia specy i podpowiada `agent: X` / `skill: X` / `command: X` do nowego speca |
+| `eval-failing` | **error** | `lastRun.status !== "pass"` lub `passRate < 1` — także dla węzła `indirect` (run speca orkiestratora) | element nie robi tego, czego oczekuje spec (dla `indirect`: nie wiadomo, czy winny jest on czy orkiestrator — stąd rada „dodaj własny spec"); `atlas coverage` kończy się kodem 1 |
 | `declared-never-invoked` | warning | statyczna krawędź `delegates-to` / `uses-skill` / `runs-script` bez `runtime`, choć źródło było wywołane w oknie z ≥ 1 runem | martwa deklaracja albo prompt nigdy tam nie prowadzi |
 | `declared-never-invoked` | info | j.w., ale źródło nie ma danych runtime (albo okno ma 0 runów) | brak danych, nie werdykt |
 | `runtime-undeclared-call` | warning | para z `edges` overlayu bez statycznej krawędzi | ukryte sprzężenie — mapa do tej pory kłamała; zadeklaruj albo przerwij wywołanie |
@@ -250,14 +266,16 @@ nie zmieniają się.
 
 | Format | Węzły | Krawędzie | Legenda |
 |---|---|---|---|
-| `d2` | `covered` zielona obwódka, `uncovered` szara przerywana, `failing` czerwone wypełnienie, `invoked` pogrubienie + etykieta `nazwa ×N` | `runtime` pomarańczowa kropkowana, `never_invoked` wyszarzona, etykieta `kind ×N` dla zaobserwowanych | kontener `legend` (pokrycie, liczba runów, próbki klas) |
-| `mermaid` | `classDef covered\|uncovered\|failing`, etykieta `"nazwa ×N"` | `-.->` + `linkStyle` pomarańczowy dla runtime, `linkStyle` szary dla never-invoked, `\|kind ×N\|` | komentarze `%% overlay:` i `%% legend:` na górze |
-| `obsidian` | frontmatter `eval_covered`, `eval_status` (`pass\|fail\|error\|not-run\|none`), `runtime_invocations` (Dataview: `TABLE runtime_invocations WHERE eval_covered = false SORT runtime_invocations DESC`), sekcja **Evals** | dopiski `_(observed ×N)_`, `⚠️ _(runtime only — undeclared)_`, `⚠️ _(declared, never invoked)_` | sekcja **Eval coverage** w `_atlas.md` (failing, uncovered, undeclared, never-invoked, unmatched) i skrócona w `<grupa>/_index.md` |
+| `d2` | `covered` zielona obwódka, `indirect` **bursztynowa przerywana** (`#D97706`), `uncovered` szara przerywana, `failing` czerwone wypełnienie, `invoked` pogrubienie + etykieta `nazwa ×N` | `runtime` pomarańczowa kropkowana, `never_invoked` wyszarzona, etykieta `kind ×N` dla zaobserwowanych | kontener `legend` (pokrycie `a/b (x%) +N indirect`, liczba runów, próbki klas) |
+| `mermaid` | `classDef covered\|indirect\|uncovered\|failing`, etykieta `"nazwa ×N"` | `-.->` + `linkStyle` pomarańczowy dla runtime, `linkStyle` szary dla never-invoked, `\|kind ×N\|` | komentarze `%% overlay:` (z `+N indirect`) i `%% legend:` na górze |
+| `obsidian` | frontmatter `eval_covered` (własny spec), `eval_coverage` (`covered\|indirect\|uncovered\|failing`), `eval_status` (`pass\|fail\|error\|not-run\|none`), `runtime_invocations` (Dataview: `TABLE runtime_invocations WHERE eval_coverage = "uncovered" SORT runtime_invocations DESC`), sekcja **Evals** (dla `indirect`: „expected by” + ostatni run tego speca) | dopiski `_(observed ×N)_`, `⚠️ _(runtime only — undeclared)_`, `⚠️ _(declared, never invoked)_` | sekcja **Eval coverage** w `_atlas.md` (failing, uncovered, **indirect only**, undeclared, never-invoked, unmatched; frontmatter `eval_indirect_nodes`) i skrócona w `<grupa>/_index.md` |
 
-API: `applyOverlay(graph, runtime, {coverageKinds?})`, `hasOverlay`, `nodeEvalStatus`, `nodeInvocations` w
-`src/core/overlay.ts`; `coverageReport(graph, {kinds?})`, `formatCoverage(report, "table"|"md"|"json", "group"|"kind")`
-w `src/core/coverage.ts`. Fixture do testów: `tests/fixtures/runtime.small.json` (pasuje do `graph.small.json`, wyzwala
-każdą regułę co najmniej raz).
+API: `applyOverlay(graph, runtime, {coverageKinds?})`, `hasOverlay`, `nodeEvalStatus` (`covered | failing | indirect |
+uncovered | none`), `nodeHasOwnSpec`, `nodeIsIndirect`, `nodeIndirectSpecs`, `nodeInvocations` w `src/core/overlay.ts`;
+`coverageReport(graph, {kinds?})` (wiersze `total / covered / indirect / uncovered / percent / failing / neverInvoked`,
+listy `uncovered`, `indirect`, `failing`, …) i `formatCoverage(report, "table"|"md"|"json", "group"|"kind")` w
+`src/core/coverage.ts`. Fixture do testów: `tests/fixtures/runtime.small.json` (pasuje do `graph.small.json`, wyzwala
+każdą regułę co najmniej raz — `command:summon` jest węzłem `indirect`).
 
 ## Jak dodać nowy wzorzec referencji
 
