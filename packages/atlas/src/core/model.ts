@@ -153,8 +153,14 @@ export interface NodeEvalMeta {
   /** Total test cases across the specs. */
   cases?: number;
   lastRun?: EvalLastRun;
-  /** true when the node is only covered through another spec's `expect_*` assertions, not by a spec of its own. */
+  /**
+   * true when the node has no spec of its own and is only reached through another spec (`expect_subagents` /
+   * `expect_skills` / `expect_commands`, `parent`, a command's agent). Renderers and reports show this as the separate
+   * state `indirect` (S10) — never as "covered", never as "uncovered".
+   */
   indirect?: boolean;
+  /** Specs that exercise the node indirectly (see `indirect`). Also present on covered nodes that other specs expect. */
+  indirectSpecs?: string[];
 }
 
 export interface RuntimeWindow {
@@ -195,8 +201,10 @@ export interface RuntimeOverlay {
 export interface CoverageCounts {
   /** Nodes of the coverage kinds. */
   total: number;
-  /** Nodes with at least one eval spec. */
+  /** Nodes with at least one eval spec of their own (`indirect` ones are NOT counted here). */
   covered: number;
+  /** Nodes without a spec of their own that another spec expects (`meta.evals.indirect`). `total - covered - indirect` = uncovered. */
+  indirect: number;
 }
 
 /** `graph.meta.runtime` after `applyOverlay`. */
@@ -217,8 +225,13 @@ export interface RuntimeProjectMeta {
 export interface CoverageRow {
   key: string;
   total: number;
+  /** Nodes with a spec of their own (includes failing ones). */
   covered: number;
-  /** covered / total in percent, 0 when total is 0. */
+  /** Nodes reached only through another spec's expectations — a separate, visible state, not "covered" (S10). */
+  indirect: number;
+  /** Nodes with neither an own nor an indirect spec. */
+  uncovered: number;
+  /** covered / total in percent (own specs only — indirect does not count), 0 when total is 0. */
   percent: number;
   /** Nodes whose last eval run did not fully pass. */
   failing: number;
@@ -236,8 +249,17 @@ export interface CoverageUncoveredNode {
   invocations?: number;
 }
 
+/** A node without a spec of its own that other specs expect (`expect_*` / `parent`). */
+export interface CoverageIndirectNode extends CoverageUncoveredNode {
+  /** Specs that exercise the node indirectly. */
+  indirectSpecs: string[];
+}
+
 export interface CoverageFailingNode extends CoverageUncoveredNode {
+  /** Own specs; empty when the node is failing through an indirect spec only. */
   specs: string[];
+  /** Set when the failing run belongs to a spec that reaches the node indirectly. */
+  indirectSpecs?: string[];
   lastRun?: EvalLastRun;
 }
 
@@ -261,6 +283,8 @@ export interface CoverageReport {
   byGroup: CoverageRow[];
   byKind: CoverageRow[];
   uncovered: CoverageUncoveredNode[];
+  /** Nodes tested only through another spec — most-invoked first (S10). */
+  indirect: CoverageIndirectNode[];
   failing: CoverageFailingNode[];
   neverInvoked: CoverageEdgeFinding[];
   undeclaredCalls: CoverageEdgeFinding[];

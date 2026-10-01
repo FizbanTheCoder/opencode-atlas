@@ -1,7 +1,7 @@
 import type { AtlasEdge, AtlasGraph, AtlasNode, EdgeRuntimeMeta, IssueSeverity, LintIssue, NodeEvalMeta, NodeKind } from "../core/model.js";
 import type { Renderer, RenderOptions, RenderedFile } from "./types.js";
 import { filterGraph } from "./json.js";
-import { hasOverlay, nodeEvalStatus, nodeInvocations } from "../core/overlay.js";
+import { hasOverlay, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect } from "../core/overlay.js";
 
 /**
  * Obsidian vault renderer. Reads ONLY the AtlasGraph; returns paths relative to `options.out` (posix separators —
@@ -14,9 +14,10 @@ import { hasOverlay, nodeEvalStatus, nodeInvocations } from "../core/overlay.js"
  * Wikilinks use the vault-relative path with the original name as alias: [[group/kind/safe-name|name]], so links stay
  * unambiguous even when two nodes sanitise to the same file name in different folders.
  *
- * Overlay (only after `atlas overlay`): frontmatter `eval_covered`, `eval_status`, `runtime_invocations` (Dataview:
- * `TABLE runtime_invocations WHERE eval_covered = false SORT runtime_invocations DESC`), an "Evals" section per note,
- * runtime annotations on edges and an "Eval coverage" section in `_atlas.md` / group indexes.
+ * Overlay (only after `atlas overlay`): frontmatter `eval_covered` (own spec), `eval_coverage`
+ * (`covered|indirect|uncovered|failing`), `eval_status`, `runtime_invocations` (Dataview:
+ * `TABLE runtime_invocations WHERE eval_coverage = "uncovered" SORT runtime_invocations DESC`), an "Evals" section per
+ * note, runtime annotations on edges and an "Eval coverage" section in `_atlas.md` / group indexes.
  */
 
 const UNGROUPED = "_ungrouped";
@@ -126,12 +127,14 @@ function edgeLine(e: AtlasEdge, other: NoteRef, direction: "out" | "in", overlay
   return e.evidence ? `${head}\n${quoteBlock(e.evidence)}` : head;
 }
 
-/** `eval_status` frontmatter value: last run status, `not-run` for specs without a run, `none` without specs. */
+/** `eval_status` frontmatter value: last run status, `not-run` for specs (own or indirect) without a run, `none` without any spec. */
 function evalStatusValue(n: AtlasNode): string {
   const evals = n.meta.evals as NodeEvalMeta | undefined;
-  if (!evals || !evals.specs.length) return "none";
+  if (!evals || (!evals.specs.length && evals.indirect !== true)) return "none";
   return evals.lastRun?.status ?? "not-run";
 }
+
+const specLinks = (specs: string[]): string => specs.map((s) => `\`${s}\``).join(", ");
 
 function renderEvalsSection(g: AtlasGraph, n: AtlasNode): string[] {
   const status = nodeEvalStatus(g, n);
@@ -139,9 +142,16 @@ function renderEvalsSection(g: AtlasGraph, n: AtlasNode): string[] {
   const inv = nodeInvocations(n);
   const lines = ["## Evals", ""];
   if (status === "uncovered") lines.push(`⚠️ **No eval spec** — nothing verifies this ${n.kind}${inv > 0 ? ` although it ran ×${inv} in the window` : ""}.`);
-  else if (evals) {
+  else if (evals && nodeIsIndirect(n)) {
+    const via = nodeIndirectSpecs(n);
+    lines.push(`- status: **${status === "failing" ? "FAILING ❌ (through an indirect spec)" : "indirect only ◐"}**`);
+    lines.push(`- expected by: ${via.length ? specLinks(via) : "_another spec_"} _(expect_* / parent — no spec of its own; its behaviour is tested only through the orchestrator${inv > 0 ? `, although it ran ×${inv} in the window` : ""})_`);
+    const lr = evals.lastRun;
+    if (lr) lines.push(`- last run of that spec: ${lr.status}${lr.passRate !== undefined ? `, pass rate ${Math.round(lr.passRate * 100)}%` : ""}${lr.runId ? `, run \`${lr.runId}\`` : ""}${lr.timestamp ? `, ${lr.timestamp.slice(0, 10)}` : ""}`);
+  } else if (evals) {
     lines.push(`- status: **${status === "failing" ? "FAILING ❌" : "covered ✅"}**`);
-    lines.push(`- specs: ${evals.specs.map((s) => `\`${s}\``).join(", ")}${evals.indirect ? " _(indirect — via another spec's expectations)_" : ""}`);
+    lines.push(`- specs: ${specLinks(evals.specs)}`);
+    if (evals.indirectSpecs?.length) lines.push(`- also expected by: ${specLinks(evals.indirectSpecs)}`);
     if (evals.cases !== undefined) lines.push(`- cases: ${evals.cases}`);
     const lr = evals.lastRun;
     if (lr) lines.push(`- last run: ${lr.status}${lr.passRate !== undefined ? `, pass rate ${Math.round(lr.passRate * 100)}%` : ""}${lr.runId ? `, run \`${lr.runId}\`` : ""}${lr.timestamp ? `, ${lr.timestamp.slice(0, 10)}` : ""}`);
@@ -177,7 +187,8 @@ function renderNode(ref: NoteRef, g: AtlasGraph, refs: Map<string, NoteRef>): st
   const evalStatus = overlay ? nodeEvalStatus(g, n) : "none";
   const showEvals = overlay && (evalStatus !== "none" || nodeInvocations(n) > 0);
   if (showEvals) {
-    fm.push(["eval_covered", String(evalStatus === "covered" || evalStatus === "failing")]);
+    fm.push(["eval_covered", String(nodeHasOwnSpec(n))]);
+    fm.push(["eval_coverage", evalStatus]);
     fm.push(["eval_status", evalStatusValue(n)]);
     fm.push(["runtime_invocations", String(nodeInvocations(n))]);
   }
@@ -215,21 +226,30 @@ function coverageLines(g: AtlasGraph, members: NoteRef[] | undefined, refs: Map<
   if (!rt) return [];
   const nodes = members ? members.map((m) => m.node) : g.nodes;
   const inScope = nodes.filter((n) => rt.coverage.kinds.includes(n.kind));
-  const covered = inScope.filter((n) => nodeEvalStatus(g, n) !== "uncovered");
+  const covered = inScope.filter((n) => nodeHasOwnSpec(n));
+  const indirect = inScope.filter((n) => nodeIsIndirect(n)).sort((a, b) => nodeInvocations(b) - nodeInvocations(a));
   const failing = nodes.filter((n) => nodeEvalStatus(g, n) === "failing");
   const uncovered = inScope.filter((n) => nodeEvalStatus(g, n) === "uncovered").sort((a, b) => nodeInvocations(b) - nodeInvocations(a));
   const pct = inScope.length === 0 ? "n/a" : `${Math.round((covered.length / inScope.length) * 100)}%`;
   const lines = ["## Eval coverage", ""];
-  lines.push(`**${covered.length} / ${inScope.length} (${pct})** of ${rt.coverage.kinds.join(", ")} covered — ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""} (${rt.source}${rt.generatedAt ? `, ${rt.generatedAt.slice(0, 10)}` : ""}).`);
+  lines.push(`**${covered.length} / ${inScope.length} (${pct})** of ${rt.coverage.kinds.join(", ")} covered by own specs${indirect.length ? `, **+${indirect.length} indirect** (expected by another spec only)` : ""} — ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""} (${rt.source}${rt.generatedAt ? `, ${rt.generatedAt.slice(0, 10)}` : ""}).`);
   lines.push("");
   if (failing.length) {
     lines.push(`### ❌ Failing (${failing.length})`, "");
-    for (const n of failing) lines.push(`- ${link(refs.get(n.id)!)} — ${(n.meta.evals as NodeEvalMeta).specs.map((s) => `\`${s}\``).join(", ")}`);
+    for (const n of failing) {
+      const evals = n.meta.evals as NodeEvalMeta;
+      lines.push(`- ${link(refs.get(n.id)!)} — ${evals.specs.length ? specLinks(evals.specs) : `_indirect:_ ${specLinks(evals.indirectSpecs ?? []) || "another spec"}`}`);
+    }
     lines.push("");
   }
   if (uncovered.length) {
     lines.push(`### Uncovered (${uncovered.length})`, "");
     for (const n of uncovered) lines.push(`- ${link(refs.get(n.id)!)}${nodeInvocations(n) > 0 ? ` — ran ×${nodeInvocations(n)}, **no spec**` : ""}`);
+    lines.push("");
+  }
+  if (indirect.length) {
+    lines.push(`### ◐ Indirect only — expected by another spec, no spec of its own (${indirect.length})`, "");
+    for (const n of indirect) lines.push(`- ${link(refs.get(n.id)!)} — via ${specLinks(nodeIndirectSpecs(n)) || "_another spec_"}${nodeInvocations(n) > 0 ? `, ran ×${nodeInvocations(n)}` : ""}`);
     lines.push("");
   }
   if (!members) {
@@ -293,7 +313,12 @@ function renderAtlasIndex(g: AtlasGraph, groups: Map<string, { name: string | un
     ["issues", String(g.issues.length)],
   ];
   if (g.meta.runtime) {
-    fm.push(["eval_covered_nodes", String(g.meta.runtime.coverage.covered)], ["eval_total_nodes", String(g.meta.runtime.coverage.total)], ["runtime_runs", String(g.meta.runtime.window.runs)]);
+    fm.push(
+      ["eval_covered_nodes", String(g.meta.runtime.coverage.covered)],
+      ["eval_indirect_nodes", String(g.meta.runtime.coverage.indirect ?? 0)],
+      ["eval_total_nodes", String(g.meta.runtime.coverage.total)],
+      ["runtime_runs", String(g.meta.runtime.window.runs)],
+    );
   }
   const lines = [frontmatter(fm), "", `# Atlas — ${g.projectRoot}`, "", `Generated ${g.generatedAt} by opencode-atlas. ${g.nodes.length} nodes, ${g.edges.length} edges, ${g.issues.length} issues.`, ""];
   lines.push(...coverageLines(g, undefined, refs));

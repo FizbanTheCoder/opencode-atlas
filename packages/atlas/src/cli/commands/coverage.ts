@@ -7,8 +7,8 @@ import { loadGraphTarget, parseCoverageKinds, readRuntimeFile } from "./overlay.
 
 /*
  * `atlas coverage <graph.json|dir> [--runtime atlas-runtime.json] [--format table|md|json] [--by group|kind]`
- * Eval-coverage report per group / kind + the lists an architect acts on (uncovered, failing, never-invoked,
- * undeclared). Exit code 1 when any eval is failing — usable as a PR gate.
+ * Eval-coverage report per group / kind + the lists an architect acts on (uncovered, indirect-only, failing,
+ * never-invoked, undeclared). Exit code 1 when any eval is failing — usable as a PR gate.
  */
 
 const FORMATS: readonly CoverageFormat[] = ["table", "md", "json"];
@@ -55,7 +55,7 @@ export const register: RegisterCommand = (program) => {
         await mkdir(path.dirname(abs), { recursive: true });
         await writeFile(abs, text, "utf8");
         console.log(`written:  ${abs}`);
-        console.log(`coverage: ${report.totals.covered} / ${report.totals.total}   failing: ${report.totals.failing}${report.hasOverlay ? "" : "   (NO RUNTIME OVERLAY)"}`);
+        console.log(`coverage: ${report.totals.covered} / ${report.totals.total} own${report.totals.indirect ? ` (+${report.totals.indirect} indirect)` : ""}   uncovered: ${report.totals.uncovered}   failing: ${report.totals.failing}${report.hasOverlay ? "" : "   (NO RUNTIME OVERLAY)"}`);
       } else {
         process.stdout.write(text.endsWith("\n") ? text : text + "\n");
       }

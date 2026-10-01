@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { AtlasGraph, EdgeRuntimeMeta, NodeEvalMeta, NodeRuntimeMeta, RuntimeOverlay } from "../src/core/model.js";
-import { applyOverlay, assertRuntimeOverlay, hasOverlay, nodeEvalStatus, nodeInvocations, OVERLAY_RULES } from "../src/core/overlay.js";
+import { applyOverlay, assertRuntimeOverlay, hasOverlay, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect, OVERLAY_RULES } from "../src/core/overlay.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const load = <T>(name: string): T => JSON.parse(readFileSync(path.join(here, "fixtures", name), "utf8")) as T;
@@ -30,9 +30,10 @@ describe("applyOverlay", () => {
     expect((wizard.meta.evals as NodeEvalMeta).specs).toEqual(["evals/test-wizard.eval.yaml"]);
     expect((wizard.meta.evals as NodeEvalMeta).lastRun?.status).toBe("pass");
     // untouched node keeps its meta exactly
-    expect(node(out, "command:summon").meta).toEqual({});
+    expect(node(out, "plugin:.opencode/plugins/notify.js").meta).toEqual({ hooks: ["session.idle"] });
     expect(nodeInvocations(wizard)).toBe(42);
-    expect(nodeInvocations(node(out, "command:summon"))).toBe(0);
+    expect(nodeInvocations(node(out, "plugin:.opencode/plugins/notify.js"))).toBe(0);
+    expect(nodeInvocations(node(out, "command:summon"))).toBe(5);
   });
 
   it("attaches meta.runtime to declared edges that fired", () => {
@@ -74,7 +75,7 @@ describe("applyOverlay", () => {
 
   it("no-eval-coverage: one warning per agent/command/skill without a spec, mentioning how often it ran", () => {
     const issues = issuesOf(out, "no-eval-coverage");
-    expect(issues.map((i) => i.nodeId).sort()).toEqual(["agent:test-summoner", "command:summon", "skill:gauge-spec-guard"]);
+    expect(issues.map((i) => i.nodeId).sort()).toEqual(["agent:test-summoner", "skill:gauge-spec-guard"]);
     for (const i of issues) expect(i.severity).toBe("warning");
     const skill = issues.find((i) => i.nodeId === "skill:gauge-spec-guard")!;
     expect(skill.message).toContain("ran 17×");
@@ -82,6 +83,49 @@ describe("applyOverlay", () => {
     expect(skill.path).toBe(".opencode/skills/gauge-spec-guard/SKILL.md");
     // scripts, files, externals are not expected to have evals
     expect(issues.some((i) => i.nodeId?.startsWith("script:") || i.nodeId?.startsWith("external:"))).toBe(false);
+  });
+
+  it("eval-coverage-indirect (S10): a node another spec expects but without a spec of its own is 'indirect' — neither covered nor uncovered", () => {
+    const summon = node(out, "command:summon");
+    expect(summon.meta.evals).toEqual({ specs: [], cases: 0, indirect: true, indirectSpecs: ["evals/test-wizard.eval.yaml"], lastRun: { runId: "run-0042", status: "pass", passRate: 1, timestamp: "2026-01-31T18:20:00.000Z" } });
+    expect(nodeEvalStatus(out, summon)).toBe("indirect");
+    expect(nodeIsIndirect(summon)).toBe(true);
+    expect(nodeHasOwnSpec(summon)).toBe(false);
+    expect(nodeIndirectSpecs(summon)).toEqual(["evals/test-wizard.eval.yaml"]);
+    const issues = issuesOf(out, "eval-coverage-indirect");
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ severity: "warning", nodeId: "command:summon", path: ".opencode/commands/summon.md" });
+    expect(issues[0]!.message).toContain('command "summon" is expected by evals/test-wizard.eval.yaml (as an expected command) but has no spec of its own although it ran 5× in 42 runs on main');
+    expect(issues[0]!.message).toContain("tested only through the orchestrator");
+    expect(issues[0]!.message).toContain("add evals/<name>.eval.yaml with `command: summon`");
+    // it is NOT reported as uncovered and NOT counted as covered
+    expect(issuesOf(out, "no-eval-coverage").some((i) => i.nodeId === "command:summon")).toBe(false);
+    expect(out.meta.runtime?.coverage).toMatchObject({ total: 5, covered: 2, indirect: 1 });
+    // a producer that only sets the flag (no indirectSpecs) still yields the state, with a generic message
+    const flagOnly: RuntimeOverlay = { ...runtime, nodes: { "skill:gauge-spec-guard": { evals: { specs: [], indirect: true } } }, edges: {}, unmatched: [] };
+    const g = applyOverlay(graph, flagOnly);
+    expect(nodeEvalStatus(g, node(g, "skill:gauge-spec-guard"))).toBe("indirect");
+    expect(issuesOf(g, "eval-coverage-indirect")[0]!.message).toContain("is expected by another spec (as an expected skill)");
+    // indirectSpecs alone (flag missing) is treated the same
+    const specsOnly: RuntimeOverlay = { ...runtime, nodes: { "skill:gauge-spec-guard": { evals: { specs: [], indirectSpecs: ["evals/x.eval.yaml"] } } }, edges: {}, unmatched: [] };
+    expect(nodeEvalStatus(applyOverlay(graph, specsOnly), node(applyOverlay(graph, specsOnly), "skill:gauge-spec-guard"))).toBe("indirect");
+  });
+
+  it("an indirect node whose orchestrator spec fails is 'failing' (and still flagged as indirect)", () => {
+    const rt: RuntimeOverlay = {
+      ...runtime,
+      nodes: { "command:summon": { evals: { specs: [], indirect: true, indirectSpecs: ["evals/test-wizard.eval.yaml"], lastRun: { status: "fail", passRate: 0.5, runId: "run-9" } } } },
+      edges: {},
+      unmatched: [],
+    };
+    const g = applyOverlay(graph, rt);
+    expect(nodeEvalStatus(g, node(g, "command:summon"))).toBe("failing");
+    const failing = issuesOf(g, "eval-failing");
+    expect(failing).toHaveLength(1);
+    expect(failing[0]).toMatchObject({ severity: "error", nodeId: "command:summon" });
+    expect(failing[0]!.message).toContain('command "summon" is part of a failing eval (evals/test-wizard.eval.yaml: status fail, pass rate 50%, run run-9) and has no spec of its own');
+    expect(issuesOf(g, "eval-coverage-indirect").map((i) => i.nodeId)).toEqual(["command:summon"]);
+    expect(g.meta.runtime?.coverage).toMatchObject({ covered: 0, indirect: 1, total: 5 });
   });
 
   it("eval-failing: error when the last run did not fully pass", () => {
@@ -93,7 +137,8 @@ describe("applyOverlay", () => {
     expect(issues[0]!.message).toContain("run run-0042");
     expect(nodeEvalStatus(out, node(out, "agent:test-wizard/test-wizard-composer"))).toBe("failing");
     expect(nodeEvalStatus(out, node(out, "agent:test-wizard"))).toBe("covered");
-    expect(nodeEvalStatus(out, node(out, "command:summon"))).toBe("uncovered");
+    expect(nodeEvalStatus(out, node(out, "agent:test-summoner"))).toBe("uncovered");
+    expect(nodeEvalStatus(out, node(out, "command:summon"))).toBe("indirect");
     expect(nodeEvalStatus(out, node(out, "plugin:.opencode/plugins/notify.js"))).toBe("none");
     expect(nodeEvalStatus(graph, node(graph, "command:summon"))).toBe("none");
   });
@@ -127,7 +172,13 @@ describe("applyOverlay", () => {
       source: "agent-eval",
       generatedAt: "2026-02-01T12:00:00.000Z",
       window: runtime.window,
-      coverage: { total: 5, covered: 2, kinds: ["agent", "command", "skill"], byKind: { agent: { total: 3, covered: 2 }, command: { total: 1, covered: 0 }, skill: { total: 1, covered: 0 } } },
+      coverage: {
+        total: 5,
+        covered: 2,
+        indirect: 1,
+        kinds: ["agent", "command", "skill"],
+        byKind: { agent: { total: 3, covered: 2, indirect: 0 }, command: { total: 1, covered: 0, indirect: 1 }, skill: { total: 1, covered: 0, indirect: 0 } },
+      },
       unmatched: [{ name: "spec-validator", kind: "agent", invocations: 3 }],
     });
     // pre-existing issues and edges survive
@@ -175,7 +226,8 @@ describe("applyOverlay", () => {
   it("honours coverageKinds", () => {
     const g = applyOverlay(graph, runtime, { coverageKinds: ["agent"] });
     expect(issuesOf(g, "no-eval-coverage").map((i) => i.nodeId)).toEqual(["agent:test-summoner"]);
-    expect(g.meta.runtime?.coverage).toMatchObject({ total: 3, covered: 2, kinds: ["agent"] });
+    expect(issuesOf(g, "eval-coverage-indirect")).toHaveLength(0); // command:summon is outside the coverage kinds
+    expect(g.meta.runtime?.coverage).toMatchObject({ total: 3, covered: 2, indirect: 0, kinds: ["agent"] });
   });
 });
 
