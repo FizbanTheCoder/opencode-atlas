@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
@@ -7,19 +7,24 @@ import { ensureDashboardSchema } from '../../src/dashboard/lib/db.js';
 
 describe('ensureDashboardSchema', () => {
   let tmpDir: string;
+  let db: Database.Database | undefined;
 
   beforeEach(() => {
-    tmpDir = join(tmpdir(), `agent-eval-dash-db-${Date.now()}`);
-    mkdirSync(tmpDir, { recursive: true });
+    // mkdtemp: unique even when the suite runs in parallel with other files in the same millisecond.
+    tmpDir = mkdtempSync(join(tmpdir(), 'agent-eval-dash-db-'));
   });
 
   afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true });
+    // Always release the SQLite handle before removing the directory — on Windows an open handle makes rmSync fail
+    // with EBUSY/EPERM (seen as a flaky failure under load, 2026-10-01); retries cover the short window after close().
+    db?.close();
+    db = undefined;
+    rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   it('adds runner (and other) columns to a legacy runs table', () => {
     const dbPath = join(tmpDir, 'legacy.db');
-    const db = new Database(dbPath);
+    db = new Database(dbPath);
     db.exec(`CREATE TABLE runs (
       run_id TEXT PRIMARY KEY, eval_spec TEXT NOT NULL, agent TEXT NOT NULL,
       timestamp TEXT NOT NULL, git_branch TEXT, git_commit TEXT, git_dirty INTEGER,
@@ -51,7 +56,5 @@ describe('ensureDashboardSchema', () => {
         total_input_tokens, total_output_tokens, total_cost, total_duration,
         git_branch, git_commit FROM runs WHERE agent = ? LIMIT 1`,
     ).all('test-wizard');
-
-    db.close();
   });
 });

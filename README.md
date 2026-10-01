@@ -1,5 +1,7 @@
 # opencode-atlas
 
+[![CI](https://github.com/FizbanTheCoder/opencode-atlas/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FizbanTheCoder/opencode-atlas/actions/workflows/ci.yml)
+
 Monorepo for understanding and hardening [OpenCode](https://opencode.ai) agent configurations. Built for the solution
 architect who designs multi-agent workflows (`.opencode/agents`, `skills`, `commands`) and needs to see, on one map:
 
