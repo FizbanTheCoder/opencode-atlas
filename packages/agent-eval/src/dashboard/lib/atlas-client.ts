@@ -89,6 +89,8 @@ export const COVERABLE_KINDS: ReadonlySet<NodeKind> = new Set<NodeKind>(['agent'
 
 /** Static edge kinds an overlay can confirm or refute. */
 const CALL_EDGE_KINDS = new Set<string>(['delegates-to', 'uses-skill', 'runs-script', 'invokes-command']);
+/** S23: only agents, skills and commands promise calls an eval can exercise (no script→script / instruction-file noise). */
+const CALL_SOURCE_KINDS = new Set<string>(['agent', 'skill', 'command']);
 
 export const edgeKey = (e: Pick<AtlasEdge, 'from' | 'to'>): string => `${e.from}->${e.to}`;
 export const edgeId = (e: Pick<AtlasEdge, 'from' | 'to' | 'kind'>): string => `${e.from}|${e.to}|${e.kind}`;
@@ -186,7 +188,7 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
     if (e.source !== 'static' || !CALL_EDGE_KINDS.has(e.kind) || e.meta?.runtime) continue;
     const src = byId.get(e.from);
     const srcRuns = src ? nodeRuntime(src)?.invocations ?? 0 : 0;
-    if (!src || srcRuns <= 0) continue; // no runs of the source at all → no evidence either way
+    if (!src || !CALL_SOURCE_KINDS.has(src.kind) || srcRuns <= 0) continue; // no runs of the source at all → no evidence either way
     const target = byId.get(e.to);
     // S22: only a smoke stub of the source ran → unverified (info), not a dead declaration (warning).
     const stubOnly = nodeIsStub(src);

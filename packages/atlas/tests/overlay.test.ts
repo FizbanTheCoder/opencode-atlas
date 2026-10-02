@@ -212,6 +212,26 @@ describe("applyOverlay", () => {
     expect(nodeIsStub({ ...summoner, meta: { evals: { specs: [], stub: true } } })).toBe(false);
   });
 
+  it("declared-never-invoked (S23): only agent/skill/command sources — script→script and instruction-file→script edges are structure, not promises", () => {
+    const script = (id: string) => ({ id, kind: "script" as const, name: id.split("/").pop()!, path: id.replace("script:", ""), summary: "", meta: {} });
+    const g: AtlasGraph = {
+      ...graph,
+      nodes: [...graph.nodes, script("script:lib/a.js"), script("script:lib/b.js")],
+      edges: [
+        ...graph.edges,
+        { from: "script:lib/a.js", to: "script:lib/b.js", kind: "runs-script", source: "static", confidence: 1, evidence: "lib/a.js:1: require('./b.js')" },
+        { from: "instruction-file:AGENTS.md", to: "script:lib/a.js", kind: "runs-script", source: "static", confidence: 1, evidence: "AGENTS.md:3: node lib/a.js" },
+      ],
+    };
+    const o = applyOverlay(g, runtime);
+    const never = issuesOf(o, "declared-never-invoked");
+    expect(never.some((i) => i.nodeId === "script:lib/a.js" || i.nodeId === "instruction-file:AGENTS.md")).toBe(false);
+    expect(edge(o, "script:lib/a.js", "script:lib/b.js")!.meta?.declaredNeverInvoked).toBeUndefined();
+    expect(edge(o, "instruction-file:AGENTS.md", "script:lib/a.js")!.meta?.declaredNeverInvoked).toBeUndefined();
+    // the same issues as without the structural edges: agents/skills/commands still report theirs
+    expect(never.map((i) => `${i.severity}:${i.nodeId}`).sort()).toEqual(issuesOf(out, "declared-never-invoked").map((i) => `${i.severity}:${i.nodeId}`).sort());
+  });
+
   it("produces every overlay rule at least once on the small fixture", () => {
     for (const rule of OVERLAY_RULES) expect(issuesOf(out, rule).length, rule).toBeGreaterThan(0);
   });

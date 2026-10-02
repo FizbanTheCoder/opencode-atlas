@@ -122,6 +122,28 @@ describe('export-atlas (runExportAtlas)', () => {
     expect(r.runtime.nodes['agent:wizard']!.evals!.specs).toEqual(['evals/wizard.eval.yaml']);
   });
 
+  it('merges the runs of several databases (S23): de-duplicated by run id, newest first, a database without runs only warns', async () => {
+    const olderDb = join(dir, 'older.db');
+    const otherDb = join(dir, 'other.db');
+    const a = initDatabase(olderDb);
+    // r1 exists in both databases (same run id) and must be counted once; r0 is only in the older one
+    insertRun(a, makeRun(project, { runId: 'r0', agent: 'wizard', suite: 'wizard', timestamp: new Date('2026-08-01T00:00:00Z'), usedAgents: ['wizard'] }));
+    insertRun(a, makeRun(project, { runId: 'r1', agent: 'wizard', suite: 'wizard', timestamp: new Date('2026-09-01T00:00:00Z'), usedAgents: ['wizard', 'wizard-qualify'] }));
+    a.close();
+    initDatabase(otherDb).close(); // knows nothing about the project
+
+    const r = await runExportAtlas({ project, out: '-', db: [dbPath, olderDb, otherDb], branch: 'all', cwd: dir }, io);
+    expect(r.runtime.window.runs).toBe(3);
+    expect(r.runtime.nodes['agent:wizard']!.runtime!.runIds).toEqual(['r0', 'r1', 'r2']);
+    expect(r.warnings.some((w) => w.includes('no runs recorded for') && w.includes('other.db'))).toBe(true);
+    expect(lines.some((l) => l.startsWith('db:') && l.includes('runs: 2 + 2 + 0') && l.includes('duplicates merged'))).toBe(true);
+
+    // a single --db behaves exactly as before, and an unknown project is still an error naming every database
+    const one = await runExportAtlas({ project, out: '-', db: dbPath, branch: 'all', cwd: dir }, io);
+    expect(one.runtime.window.runs).toBe(2);
+    await expect(runExportAtlas({ project: 'does-not-exist', out: '-', db: [dbPath, olderDb], cwd: dir }, io)).rejects.toThrow(/eval\.db, .*older\.db/);
+  });
+
   it('resolveEvalsDirForExport prefers the flag, then <project>/evals, then config', () => {
     expect(resolveEvalsDirForExport({ evalsDir: 'x', projectRoot: project, configEvalsDir: './evals', cwd: dir })).toBe(join(dir, 'x'));
     expect(resolveEvalsDirForExport({ projectRoot: project, configEvalsDir: './nope', cwd: dir })).toBe(join(project, 'evals'));

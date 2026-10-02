@@ -40,6 +40,12 @@ export type OverlayRule = (typeof OVERLAY_RULES)[number];
 
 /** Static edge kinds that represent an intended call; a declared call that never fires is worth a warning. */
 const CALL_EDGE_KINDS: ReadonlySet<EdgeKind> = new Set<EdgeKind>(["delegates-to", "uses-skill", "runs-script"]);
+/**
+ * `declared-never-invoked` is about prompts that promise a call (S23): only agents, skills and commands can be "invoked" by
+ * an eval. Script→script imports and instruction-file→script mentions are static structure — no eval exercises them, so
+ * reporting them as "no data yet" was pure noise (36 of 44 infos on weles-js).
+ */
+const CALL_SOURCE_KINDS: ReadonlySet<NodeKind> = new Set<NodeKind>(["agent", "skill", "command"]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -277,7 +283,7 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
     if (e.source === "runtime" || !CALL_EDGE_KINDS.has(e.kind) || e.meta?.runtime) continue;
     const from = idx.byId.get(e.from);
     const to = idx.byId.get(e.to);
-    if (!from || !to) continue;
+    if (!from || !to || !CALL_SOURCE_KINDS.has(from.kind)) continue;
     const fromRt = from.meta.runtime as NodeRuntimeMeta | undefined;
     const fromInvoked = runs >= 1 && fromRt !== undefined && fromRt.invocations > 0;
     // S22: a stub run ("reply in one sentence, do not delegate") says nothing about the flow — the edge stays
