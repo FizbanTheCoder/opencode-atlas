@@ -40,3 +40,12 @@ Grupy po zmianie: `coordination` (questmaster), `shared` (3), `test-summoner` (5
 ### Uwagi
 - 3 info o współdzielonych skillach zostają celowo — to prawdziwe sprzężenie między rodzinami, a nie sygnał do ucięcia konfiguracją.
 - Watcher czyta konfigurację przy starcie; zmiana `atlas.config.mjs` wymaga odświeżenia (watcher zamyka się 30 s po ostatnim kliencie).
+
+### Dogrywka v0.9.7 (branch `fix/config-dynamic-import`) — znaleziona przy żywej weryfikacji dashboardu
+Po merge S18 `GET /api/map` dla weles-js zwracał `Cannot find module 'file:///C:/Users/lzie2/src/weles-evals/atlas.config.mjs'`.
+Przyczyna: serwer Next **wbudowuje w bundle** `opencode-atlas` (workspace linkowany poza `node_modules`), a webpack przerabia dynamiczny
+`import()` pliku konfiguracji na wyszukiwanie modułu. Poprawka w `atlas/src/config.ts`: `import(/* webpackIgnore: true */ /* turbopackIgnore: true */
+/* @vite-ignore */ …)`. Testy jednostkowe tego nie widziały (vitest nie bundluje) — dopiero żywy serwer. Przy okazji luka z S15: `dashboard --prod`
+oceniał nieaktualność buildu tylko po plikach dashboardu, więc przebudowany `atlas/dist` nie wymuszał rebuildu; `prodBuildProblem` sprawdza
+teraz także `dist/` pakietów `atlas`, `llm-providers`, `agent-eval` (+1 test). Sprawdzone na żywo: prod z tej gałęzi na porcie 3041 zwraca
+grupy z konfiguracji (`coding`, `coordination`, `gauge`, `shared` jako `[config]`), 0 × `group-mismatch`, 3 × `skill-shared-across-groups`.

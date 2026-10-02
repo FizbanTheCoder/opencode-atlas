@@ -60,4 +60,18 @@ describe('prodBuildProblem (S15: `dashboard --prod` builds when the build is mis
     utimesSync(join(dir, 'app', 'page.tsx'), seconds(30), seconds(30));
     expect(prodBuildProblem(dir)).toMatch(/sources are newer/);
   });
+
+  it('a rebuilt workspace library (its dist/ is compiled into the server bundle) → rebuild', () => {
+    writeBuild({ version: 3, dataRoutes: [] });
+    utimesSync(join(dir, '.next', 'BUILD_ID'), seconds(10), seconds(10));
+    const libs = mkdtempSync(join(tmpdir(), 'prod-build-libs-')); // a sibling package, outside the dashboard directory
+    const lib = join(libs, 'atlas', 'dist');
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(join(lib, 'config.js'), 'export {}');
+    utimesSync(join(lib, 'config.js'), seconds(-60), seconds(-60));
+    expect(prodBuildProblem(dir, [lib, join(dir, 'libs', 'missing', 'dist')])).toBeUndefined();
+    utimesSync(join(lib, 'config.js'), seconds(40), seconds(40));
+    expect(prodBuildProblem(dir, [lib])).toMatch(/atlas\/dist is newer than the build/);
+    rmSync(libs, { recursive: true, force: true });
+  });
 });

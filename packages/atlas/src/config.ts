@@ -135,7 +135,9 @@ export async function loadConfig(projectRoot: string, explicitPath?: string): Pr
   if (file.endsWith(".json")) {
     input = JSON.parse(await readFile(file, "utf8")) as AtlasConfigInput;
   } else {
-    const mod = (await import(pathToFileURL(file).href)) as { default?: AtlasConfigInput; config?: AtlasConfigInput };
+    // The config file is user code loaded at run time: bundlers (Next/webpack in the dashboard, Turbopack, Vite) must leave this
+    // import() alone — turned into a module lookup it failed with "Cannot find module 'file:///…/atlas.config.mjs'" (S18).
+    const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ pathToFileURL(file).href)) as { default?: AtlasConfigInput; config?: AtlasConfigInput };
     input = mod.default ?? mod.config ?? (mod as AtlasConfigInput);
   }
   return mergeConfig(DEFAULT_CONFIG, input);
