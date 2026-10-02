@@ -49,6 +49,8 @@ export const D2_OVERLAY_STYLES = {
   covered: { stroke: "#16A34A" },
   /** S10: tested only through another spec's expectations — amber dashed, between green (own spec) and grey (nothing). */
   indirect: { stroke: "#D97706" },
+  /** S22: only a smoke stub of its own — violet dotted; proves invocation, not behaviour. */
+  stub: { stroke: "#7C3AED" },
   uncovered: { stroke: "#9CA3AF" },
   failing: { fill: "#FECACA", stroke: "#DC2626" },
   runtimeEdge: { stroke: "#EA580C" },
@@ -126,6 +128,7 @@ export function renderD2(graph: AtlasGraph, options: RenderOptions): string {
     const o = D2_OVERLAY_STYLES;
     out.push(`  covered: { style.stroke: ${quote(o.covered.stroke)}; style.stroke-width: 3 }`);
     out.push(`  indirect: { style.stroke: ${quote(o.indirect.stroke)}; style.stroke-dash: 4; style.stroke-width: 3 }`);
+    out.push(`  stub: { style.stroke: ${quote(o.stub.stroke)}; style.stroke-dash: 2; style.stroke-width: 2 }`);
     out.push(`  uncovered: { style.stroke: ${quote(o.uncovered.stroke)}; style.stroke-dash: 4; style.stroke-width: 2 }`);
     out.push(`  failing: { style.fill: ${quote(o.failing.fill)}; style.stroke: ${quote(o.failing.stroke)}; style.stroke-width: 3 }`);
     out.push("  invoked: { style.bold: true }");
@@ -184,12 +187,14 @@ export function renderD2(graph: AtlasGraph, options: RenderOptions): string {
     const rt = g.meta.runtime!;
     const pct = rt.coverage.total === 0 ? "n/a" : `${Math.round((rt.coverage.covered / rt.coverage.total) * 100)}%`;
     const indirect = rt.coverage.indirect ?? 0;
+    const stub = rt.coverage.stub ?? 0;
     out.push("");
-    out.push(`legend: ${quote(`Legend — evals ${rt.coverage.covered}/${rt.coverage.total} (${pct})${indirect ? ` +${indirect} indirect` : ""}, ${rt.window.runs} runs (${rt.source})`)} {`);
+    out.push(`legend: ${quote(`Legend — evals ${rt.coverage.covered}/${rt.coverage.total} (${pct})${stub ? ` +${stub} stub` : ""}${indirect ? ` +${indirect} indirect` : ""}, ${rt.window.runs} runs (${rt.source})`)} {`);
     out.push("  near: bottom-left");
     out.push(`  covered: ${quote("covered by own eval (last run passed)")} { class: [agent; covered] }`);
     out.push(`  failing: ${quote("eval FAILING")} { class: [agent; failing] }`);
     out.push(`  indirect: ${quote("indirect only (expected by another spec, no spec of its own)")} { class: [agent; indirect] }`);
+    out.push(`  stub: ${quote("stub only (smoke stub, not a real scenario)")} { class: [agent; stub] }`);
     out.push(`  uncovered: ${quote("no eval spec")} { class: [agent; uncovered] }`);
     out.push(`  invoked: ${quote("invoked ×N in runs")} { class: [agent; invoked] }`);
     out.push(`  declared: ${quote("declared")} { class: skill }`);

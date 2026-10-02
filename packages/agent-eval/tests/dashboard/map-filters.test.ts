@@ -42,9 +42,9 @@ describe('applyFilters', () => {
     expect(ids(v)).toEqual(['external:skill:code-review', 'instruction-file:AGENTS.md', 'mcp-server:context7', 'plugin:.opencode/plugins/notify.js']);
   });
 
-  it('only uncovered keeps agent/command/skill without any spec; "include indirect" adds the indirect-only ones', () => {
+  it('only uncovered keeps agent/command/skill without any spec; "include indirect" adds the indirect-only and stub-only ones', () => {
     const v = applyFilters(overlaid, { ...DEFAULT_FILTERS, onlyUncovered: true });
-    expect(ids(v)).toEqual(['agent:test-summoner', 'skill:gauge-spec-guard']);
+    expect(ids(v)).toEqual(['skill:gauge-spec-guard']);
     const withIndirect = applyFilters(overlaid, { ...DEFAULT_FILTERS, onlyUncovered: true, includeIndirect: true });
     expect(ids(withIndirect)).toEqual(['agent:test-summoner', 'command:summon', 'skill:gauge-spec-guard']);
     // include indirect alone (without only uncovered) changes nothing

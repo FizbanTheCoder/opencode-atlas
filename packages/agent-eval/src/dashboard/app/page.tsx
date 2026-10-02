@@ -12,6 +12,8 @@ interface AtlasTile {
   pct: number;
   /** no spec of its own, expected by another spec */
   indirect: number;
+  /** only a smoke stub of its own (S22) */
+  stub: number;
   uncovered: number;
   failing: number;
   errors: number;
@@ -112,6 +114,10 @@ function AtlasCoverageCard({ atlas, project }: { atlas: AtlasTile | 'none' | 'lo
         {atlas.pct}% <span style={{ fontSize: '0.8rem', color: '#94a3b8', fontWeight: 400 }}>own</span>
       </div>
       <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
+        <span style={{ color: atlas.stub ? '#c084fc' : '#64748b' }} title="Only a smoke stub of its own (every case tagged stub) — not counted as covered">
+          {atlas.stub} stub
+        </span>
+        {' · '}
         <span style={{ color: atlas.indirect ? '#fbbf24' : '#64748b' }} title="No spec of its own, expected by another spec (expect_* / parent) — not counted as covered">
           {atlas.indirect} indirect
         </span>
@@ -207,6 +213,7 @@ export default function OverviewPage() {
         setAtlas({
           pct: cov.totals.pct,
           indirect: cov.totals.indirect,
+          stub: cov.totals.stub,
           uncovered: cov.totals.uncovered.length,
           failing: cov.totals.failing,
           errors: graph.issues.filter((i) => i.severity === 'error').length,

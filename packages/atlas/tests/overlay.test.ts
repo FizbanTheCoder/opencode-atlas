@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { AtlasGraph, EdgeRuntimeMeta, NodeEvalMeta, NodeRuntimeMeta, RuntimeOverlay } from "../src/core/model.js";
-import { applyOverlay, assertRuntimeOverlay, hasOverlay, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect, OVERLAY_RULES } from "../src/core/overlay.js";
+import { applyOverlay, assertRuntimeOverlay, hasOverlay, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect, OVERLAY_RULES, nodeIsStub } from "../src/core/overlay.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const load = <T>(name: string): T => JSON.parse(readFileSync(path.join(here, "fixtures", name), "utf8")) as T;
@@ -75,7 +75,7 @@ describe("applyOverlay", () => {
 
   it("no-eval-coverage: one warning per agent/command/skill without a spec, mentioning how often it ran", () => {
     const issues = issuesOf(out, "no-eval-coverage");
-    expect(issues.map((i) => i.nodeId).sort()).toEqual(["agent:test-summoner", "skill:gauge-spec-guard"]);
+    expect(issues.map((i) => i.nodeId).sort()).toEqual(["skill:gauge-spec-guard"]); // test-summoner has a (stub) spec of its own since S22
     for (const i of issues) expect(i.severity).toBe("warning");
     const skill = issues.find((i) => i.nodeId === "skill:gauge-spec-guard")!;
     expect(skill.message).toContain("ran 17×");
@@ -137,7 +137,7 @@ describe("applyOverlay", () => {
     expect(issues[0]!.message).toContain("run run-0042");
     expect(nodeEvalStatus(out, node(out, "agent:test-wizard/test-wizard-composer"))).toBe("failing");
     expect(nodeEvalStatus(out, node(out, "agent:test-wizard"))).toBe("covered");
-    expect(nodeEvalStatus(out, node(out, "agent:test-summoner"))).toBe("uncovered");
+    expect(nodeEvalStatus(out, node(out, "agent:test-summoner"))).toBe("stub");
     expect(nodeEvalStatus(out, node(out, "command:summon"))).toBe("indirect");
     expect(nodeEvalStatus(out, node(out, "plugin:.opencode/plugins/notify.js"))).toBe("none");
     expect(nodeEvalStatus(graph, node(graph, "command:summon"))).toBe("none");
@@ -175,15 +175,41 @@ describe("applyOverlay", () => {
       coverage: {
         total: 5,
         covered: 2,
+        stub: 1,
         indirect: 1,
         kinds: ["agent", "command", "skill"],
-        byKind: { agent: { total: 3, covered: 2, indirect: 0 }, command: { total: 1, covered: 0, indirect: 1 }, skill: { total: 1, covered: 0, indirect: 0 } },
+        byKind: { agent: { total: 3, covered: 2, stub: 1, indirect: 0 }, command: { total: 1, covered: 0, stub: 0, indirect: 1 }, skill: { total: 1, covered: 0, stub: 0, indirect: 0 } },
       },
       unmatched: [{ name: "spec-validator", kind: "agent", invocations: 3 }],
     });
     // pre-existing issues and edges survive
     expect(out.issues.filter((i) => !(OVERLAY_RULES as readonly string[]).includes(i.rule))).toEqual(graph.issues);
     expect(out.edges.filter((e) => e.source !== "runtime")).toHaveLength(graph.edges.length);
+  });
+
+  it("eval-coverage-stub (S22): a node whose only own spec is a smoke stub is 'stub' — not covered, its declared calls stay info", () => {
+    const summoner = out.nodes.find((n) => n.id === "agent:test-summoner")!;
+    expect(nodeIsStub(summoner)).toBe(true);
+    expect(nodeHasOwnSpec(summoner)).toBe(true);
+    expect(nodeEvalStatus(out, summoner)).toBe("stub");
+    const stub = issuesOf(out, "eval-coverage-stub");
+    expect(stub).toHaveLength(1);
+    expect(stub[0]).toMatchObject({ severity: "info", nodeId: "agent:test-summoner" });
+    expect(stub[0]!.message).toContain("has only a smoke stub (evals/test-summoner.eval.yaml) — the stub proves the agent can be invoked, not that it behaves");
+    expect(stub[0]!.message).toContain("does not count as covered");
+    // once the stub ran, its declared delegations are still not verdicts: info ("only its smoke stub ran"), not a dead declaration
+    const ranStub = applyOverlay(graph, { ...runtime, nodes: { ...runtime.nodes, "agent:test-summoner": { ...runtime.nodes["agent:test-summoner"]!, runtime: { invocations: 2, lastSeen: "2026-01-29T12:00:00.000Z" } } } });
+    const never = issuesOf(ranStub, "declared-never-invoked").filter((i) => i.nodeId === "agent:test-summoner");
+    expect(never).toHaveLength(2);
+    for (const i of never) expect(i).toMatchObject({ severity: "info" });
+    expect(never[0]!.message).toContain("only its smoke stub ran in 42 runs on main (2×)");
+    expect(ranStub.edges.find((e) => e.from === "agent:test-summoner" && e.to === "agent:test-wizard")!.meta?.declaredNeverInvoked).toBe(false);
+    expect(issuesOf(ranStub, "eval-coverage-stub")[0]!.message).toContain("although it ran 2× in 42 runs");
+    // stub + failing last run is still failing (precedence: failing > stub)
+    const failingStub = applyOverlay(graph, { ...runtime, nodes: { ...runtime.nodes, "agent:test-summoner": { ...runtime.nodes["agent:test-summoner"]!, evals: { ...runtime.nodes["agent:test-summoner"]!.evals!, lastRun: { runId: "x", status: "fail", passRate: 0 } } } } });
+    expect(nodeEvalStatus(failingStub, failingStub.nodes.find((n) => n.id === "agent:test-summoner")!)).toBe("failing");
+    // the flag is ignored without own specs
+    expect(nodeIsStub({ ...summoner, meta: { evals: { specs: [], stub: true } } })).toBe(false);
   });
 
   it("produces every overlay rule at least once on the small fixture", () => {
@@ -225,9 +251,10 @@ describe("applyOverlay", () => {
 
   it("honours coverageKinds", () => {
     const g = applyOverlay(graph, runtime, { coverageKinds: ["agent"] });
-    expect(issuesOf(g, "no-eval-coverage").map((i) => i.nodeId)).toEqual(["agent:test-summoner"]);
+    expect(issuesOf(g, "no-eval-coverage")).toHaveLength(0); // the only uncovered node is a skill, outside the kinds
+    expect(issuesOf(g, "eval-coverage-stub").map((i) => i.nodeId)).toEqual(["agent:test-summoner"]);
     expect(issuesOf(g, "eval-coverage-indirect")).toHaveLength(0); // command:summon is outside the coverage kinds
-    expect(g.meta.runtime?.coverage).toMatchObject({ total: 3, covered: 2, indirect: 0, kinds: ["agent"] });
+    expect(g.meta.runtime?.coverage).toMatchObject({ total: 3, covered: 2, stub: 1, indirect: 0, kinds: ["agent"] });
   });
 });
 

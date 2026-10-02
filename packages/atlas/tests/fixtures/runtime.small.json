@@ -24,6 +24,14 @@
     "skill:gauge-spec-guard": {
       "runtime": { "invocations": 17, "lastSeen": "2026-01-30T09:00:00.000Z" }
     },
+    "agent:test-summoner": {
+      "evals": {
+        "specs": ["evals/test-summoner.eval.yaml"],
+        "cases": 1,
+        "stub": true,
+        "lastRun": { "runId": "run-0031", "status": "pass", "passRate": 1, "timestamp": "2026-01-29T12:00:00.000Z" }
+      }
+    },
     "command:summon": {
       "runtime": { "invocations": 5, "lastSeen": "2026-01-28T10:00:00.000Z" },
       "evals": {

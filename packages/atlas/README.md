@@ -292,16 +292,22 @@ jakie pary caller→callee naprawdę wystąpiły, które specy evalowe istnieją
 robi z tego raport. Zasada: **widoczne > ciche** — każdy rozjazd między deklaracją, runtime i evalami to osobne issue z
 komunikatem mówiącym, co to znaczy dla architekta.
 
-**Trzy stany pokrycia** (S10, ta sama semantyka w atlasie i w dashboardzie agent-eval — `nodeEvalStatus(graph, node)`):
+**Cztery stany pokrycia** (S10/S22, ta sama semantyka w atlasie i w dashboardzie agent-eval — `nodeEvalStatus(graph, node)`):
 
 | Stan | Kiedy | Jak wygląda |
 |---|---|---|
-| `covered` | węzeł ma ≥ 1 **własny** spec (`meta.evals.specs`), ostatni run zielony lub brak runu | zielona obwódka |
+| `covered` | węzeł ma ≥ 1 **własny, prawdziwy** spec (`meta.evals.specs`), ostatni run zielony lub brak runu | zielona obwódka |
+| `stub` | ma własne specy, ale **każdy z nich to stub** — wszystkie przypadki z tagiem `stub` (`agent-eval init --from-opencode`, przycisk „Generate eval stub”); `meta.evals.stub: true` | **fioletowa kropkowana** obwódka, info `eval-coverage-stub`, osobna kolumna `(+N stub)`; **nie** liczy się do procentu |
 | `indirect` | **brak własnego speca**, ale inny spec go oczekuje (`expect_subagents` / `expect_skills` / `expect_commands`, `parent`, agent komendy) — `meta.evals.indirect: true` + `indirectSpecs` | **bursztynowa przerywana** obwódka, warning `eval-coverage-indirect`, osobna kolumna w raporcie |
 | `uncovered` | ani własnego, ani pośredniego speca | szara przerywana, warning `no-eval-coverage` |
 | `failing` | ostatni run nie jest w pełni zielony — niezależnie od tego, czy spec własny czy pośredni | czerwone wypełnienie, error `eval-failing` |
 
-Pokrycie pośrednie **nie** liczy się do procentu (`covered / total` tylko z własnych speców) i **nie** jest „niepokryte":
+Stub dowodzi, że element da się wywołać, nie że działa — po `agent-eval init --from-opencode` mapa pokazywałaby 100 %
+pokrycia (S17 na weles-js: 8/23 → „23/23”), dlatego stub jest osobnym stanem. Krawędź `delegates-to` / `uses-skill` /
+`runs-script` ze źródła, które uruchomił tylko stub („odpowiedz jednym zdaniem, nie deleguj”), dostaje
+`declared-never-invoked` na poziomie **info** („only its smoke stub ran”), nie warning o martwej deklaracji.
+
+Pokrycie pośrednie **nie** liczy się do procentu (`covered / total` tylko z własnych, prawdziwych speców) i **nie** jest „niepokryte":
 raport pokazuje je jako `(+N indirect)` i w osobnej kolumnie/sekcji, a mapa — osobnym kolorem. Dlaczego: zachowanie
 subagenta oczekiwanego tylko przez spec orkiestratora jest weryfikowane pośrednio (orkiestrator mógł go wywołać i dostać
 złą odpowiedź, a spec i tak przejdzie), więc architekt musi to widzieć jako odrębny stan — ani uspokajająco zielony,
@@ -344,8 +350,9 @@ Operacja jest czysta i idempotentna: ponowny overlay najpierw zdejmuje poprzedni
 |---|---|---|---|
 | `no-eval-coverage` | warning | agent/komenda/skill (`--kinds`) bez żadnego speca — ani własnego, ani pośredniego | nic nie weryfikuje zachowania; komunikat podaje, ile razy element działał w oknie |
 | `eval-coverage-indirect` | warning | agent/komenda/skill bez własnego speca, którego oczekuje inny spec (`meta.evals.indirect`) | zachowanie testowane tylko przez oczekiwania orkiestratora; komunikat wymienia specy i podpowiada `agent: X` / `skill: X` / `command: X` do nowego speca |
+| `eval-coverage-stub` | info | agent/komenda/skill, którego **wszystkie** własne specy to stuby (`meta.evals.stub`, S22) | stub dowodzi wywołania, nie zachowania; nie liczy się jako pokryty — zamień prompt stubu na realny scenariusz |
 | `eval-failing` | **error** | `lastRun.status !== "pass"` lub `passRate < 1` — także dla węzła `indirect` (run speca orkiestratora) | element nie robi tego, czego oczekuje spec (dla `indirect`: nie wiadomo, czy winny jest on czy orkiestrator — stąd rada „dodaj własny spec"); `atlas coverage` kończy się kodem 1 |
-| `declared-never-invoked` | warning | statyczna krawędź `delegates-to` / `uses-skill` / `runs-script` bez `runtime`, choć źródło było wywołane w oknie z ≥ 1 runem | martwa deklaracja albo prompt nigdy tam nie prowadzi |
+| `declared-never-invoked` | warning | statyczna krawędź `delegates-to` / `uses-skill` / `runs-script` bez `runtime`, choć źródło było wywołane w oknie z ≥ 1 runem | martwa deklaracja albo prompt nigdy tam nie prowadzi; **info**, gdy źródło uruchomił tylko stub („only its smoke stub ran”) albo gdy brak danych |
 | `declared-never-invoked` | info | j.w., ale źródło nie ma danych runtime (albo okno ma 0 runów) | brak danych, nie werdykt |
 | `runtime-undeclared-call` | warning | para z `edges` overlayu bez statycznej krawędzi | ukryte sprzężenie — mapa do tej pory kłamała; zadeklaruj albo przerwij wywołanie |
 | `runtime-unmatched-name` | warning | element z `unmatched` lub klucz w `nodes`/`edges`, którego nie da się rozwiązać | agent przemianowany/usunięty, literówka w specu albo alias poza zasięgiem — jego dane runtime nie trafiły na mapę |
@@ -357,13 +364,13 @@ nie zmieniają się.
 
 | Format | Węzły | Krawędzie | Legenda |
 |---|---|---|---|
-| `d2` | `covered` zielona obwódka, `indirect` **bursztynowa przerywana** (`#D97706`), `uncovered` szara przerywana, `failing` czerwone wypełnienie, `invoked` pogrubienie + etykieta `nazwa ×N` | `runtime` pomarańczowa kropkowana, `never_invoked` wyszarzona, etykieta `kind ×N` dla zaobserwowanych | kontener `legend` (pokrycie `a/b (x%) +N indirect`, liczba runów, próbki klas) |
-| `mermaid` | `classDef covered\|indirect\|uncovered\|failing`, etykieta `"nazwa ×N"` | `-.->` + `linkStyle` pomarańczowy dla runtime, `linkStyle` szary dla never-invoked, `\|kind ×N\|` | komentarze `%% overlay:` (z `+N indirect`) i `%% legend:` na górze |
-| `obsidian` | frontmatter `eval_covered` (własny spec), `eval_coverage` (`covered\|indirect\|uncovered\|failing`), `eval_status` (`pass\|fail\|error\|not-run\|none`), `runtime_invocations` (Dataview: `TABLE runtime_invocations WHERE eval_coverage = "uncovered" SORT runtime_invocations DESC`), sekcja **Evals** (dla `indirect`: „expected by” + ostatni run tego speca) | dopiski `_(observed ×N)_`, `⚠️ _(runtime only — undeclared)_`, `⚠️ _(declared, never invoked)_` | sekcja **Eval coverage** w `_atlas.md` (failing, uncovered, **indirect only**, undeclared, never-invoked, unmatched; frontmatter `eval_indirect_nodes`) i skrócona w `<grupa>/_index.md` |
+| `d2` | `covered` zielona obwódka, `stub` **fioletowa kropkowana** (`#7C3AED`), `indirect` **bursztynowa przerywana** (`#D97706`), `uncovered` szara przerywana, `failing` czerwone wypełnienie, `invoked` pogrubienie + etykieta `nazwa ×N` | `runtime` pomarańczowa kropkowana, `never_invoked` wyszarzona, etykieta `kind ×N` dla zaobserwowanych | kontener `legend` (pokrycie `a/b (x%) +N indirect`, liczba runów, próbki klas) |
+| `mermaid` | `classDef covered\|stub\|indirect\|uncovered\|failing`, etykieta `"nazwa ×N"` | `-.->` + `linkStyle` pomarańczowy dla runtime, `linkStyle` szary dla never-invoked, `\|kind ×N\|` | komentarze `%% overlay:` (z `+N indirect`) i `%% legend:` na górze |
+| `obsidian` | frontmatter `eval_covered` (własny spec, także stub), `eval_coverage` (`covered\|stub\|indirect\|uncovered\|failing`), `eval_status` (`pass\|fail\|error\|not-run\|none`), `runtime_invocations` (Dataview: `TABLE runtime_invocations WHERE eval_coverage = "uncovered" SORT runtime_invocations DESC`), sekcja **Evals** (dla `indirect`: „expected by” + ostatni run tego speca) | dopiski `_(observed ×N)_`, `⚠️ _(runtime only — undeclared)_`, `⚠️ _(declared, never invoked)_` | sekcja **Eval coverage** w `_atlas.md` (failing, uncovered, **indirect only**, undeclared, never-invoked, unmatched; frontmatter `eval_indirect_nodes`) i skrócona w `<grupa>/_index.md` |
 
-API: `applyOverlay(graph, runtime, {coverageKinds?})`, `hasOverlay`, `nodeEvalStatus` (`covered | failing | indirect |
-uncovered | none`), `nodeHasOwnSpec`, `nodeIsIndirect`, `nodeIndirectSpecs`, `nodeInvocations` w `src/core/overlay.ts`;
-`coverageReport(graph, {kinds?})` (wiersze `total / covered / indirect / uncovered / percent / failing / neverInvoked`,
+API: `applyOverlay(graph, runtime, {coverageKinds?})`, `hasOverlay`, `nodeEvalStatus` (`covered | failing | stub | indirect |
+uncovered | none`), `nodeHasOwnSpec`, `nodeIsStub`, `nodeIsIndirect`, `nodeIndirectSpecs`, `nodeInvocations` w `src/core/overlay.ts`;
+`coverageReport(graph, {kinds?})` (wiersze `total / covered / stub / indirect / uncovered / percent / failing / neverInvoked`,
 listy `uncovered`, `indirect`, `failing`, …) i `formatCoverage(report, "table"|"md"|"json", "group"|"kind")` w
 `src/core/coverage.ts`. Fixture do testów: `tests/fixtures/runtime.small.json` (pasuje do `graph.small.json`, wyzwala
 każdą regułę co najmniej raz — `command:summon` jest węzłem `indirect`).

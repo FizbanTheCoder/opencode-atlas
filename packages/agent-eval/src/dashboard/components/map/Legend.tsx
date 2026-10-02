@@ -33,6 +33,7 @@ export default function Legend({ compact = false }: { compact?: boolean }) {
         <div style={sectionTitle}>Eval coverage (border)</div>
         <div style={row}><Border color={STATUS_COLOR.covered} /><span>covered — own spec, last run green</span></div>
         <div style={row}><Border color={STATUS_COLOR.indirect} dashed width={3} /><span>indirect only — expected by another spec, no spec of its own</span></div>
+        <div style={row}><Border color={STATUS_COLOR.stub} dashed width={2} /><span>stub only — smoke stub (every case tagged <code>stub</code>), proves invocation, not behaviour</span></div>
         <div style={row}><Border color={STATUS_COLOR.uncovered} dashed /><span>no eval spec</span></div>
         <div style={row}><Border color={STATUS_COLOR.failing} width={3} /><span>eval failing (last run not 100 %)</span></div>
         <div style={row}><Halo color={STATUS_COLOR.error} /><span>lint error on node</span></div>

@@ -46,6 +46,7 @@ const UNGROUPED = "_ungrouped";
 export const MERMAID_OVERLAY_STYLES: Record<Exclude<NodeEvalStatus, "none">, string> = {
   covered: "stroke:#16A34A,stroke-width:3px",
   indirect: "stroke:#D97706,stroke-width:3px,stroke-dasharray:6 3",
+  stub: "stroke:#7C3AED,stroke-width:2px,stroke-dasharray:2 2",
   uncovered: "stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4",
   failing: "fill:#FECACA,stroke:#DC2626,stroke-width:3px",
 };
@@ -107,8 +108,9 @@ export function renderMermaid(graph: AtlasGraph, options: RenderOptions): string
     const rt = g.meta.runtime!;
     const pct = rt.coverage.total === 0 ? "n/a" : `${Math.round((rt.coverage.covered / rt.coverage.total) * 100)}%`;
     const indirect = rt.coverage.indirect ?? 0;
-    out.push(`%% overlay: ${rt.source}, ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""}; evals ${rt.coverage.covered}/${rt.coverage.total} (${pct})${indirect ? ` +${indirect} indirect` : ""} of ${rt.coverage.kinds.join("+")}`);
-    out.push("%% legend: green outline = covered by own eval (last run passed) | red fill = eval FAILING | amber dashed = indirect only (expected by another spec, no spec of its own) | grey dashed = no eval spec");
+    const stub = rt.coverage.stub ?? 0;
+    out.push(`%% overlay: ${rt.source}, ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""}; evals ${rt.coverage.covered}/${rt.coverage.total} (${pct})${stub ? ` +${stub} stub` : ""}${indirect ? ` +${indirect} indirect` : ""} of ${rt.coverage.kinds.join("+")}`);
+    out.push("%% legend: green outline = covered by own eval (last run passed) | red fill = eval FAILING | violet dotted = stub only (smoke stub, not a real scenario) | amber dashed = indirect only (expected by another spec, no spec of its own) | grey dashed = no eval spec");
     out.push("%%         \"name ×N\" = invoked N times in runs | -->|kind ×N| declared + observed | orange dotted -.-> = runtime call nobody declared");
     out.push("%%         light grey --> = declared but never invoked (with the caller running)");
   }

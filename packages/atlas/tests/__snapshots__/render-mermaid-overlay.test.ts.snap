@@ -3,8 +3,8 @@
 exports[`mermaid renderer with runtime overlay > matches the overlay snapshot 1`] = `
 "%% opencode-atlas — <fixtures>/small (2026-01-01T00:00:00.000Z)
 %% nodes: 12, edges: 11, issues: 11
-%% overlay: agent-eval, 42 runs on main; evals 2/5 (40%) +1 indirect of agent+command+skill
-%% legend: green outline = covered by own eval (last run passed) | red fill = eval FAILING | amber dashed = indirect only (expected by another spec, no spec of its own) | grey dashed = no eval spec
+%% overlay: agent-eval, 42 runs on main; evals 2/5 (40%) +1 stub +1 indirect of agent+command+skill
+%% legend: green outline = covered by own eval (last run passed) | red fill = eval FAILING | violet dotted = stub only (smoke stub, not a real scenario) | amber dashed = indirect only (expected by another spec, no spec of its own) | grey dashed = no eval spec
 %%         "name ×N" = invoked N times in runs | -->|kind ×N| declared + observed | orange dotted -.-> = runtime call nobody declared
 %%         light grey --> = declared but never invoked (with the caller running)
 flowchart LR
@@ -63,8 +63,10 @@ flowchart LR
   class agent_test_wizard covered
   classDef indirect stroke:#D97706,stroke-width:3px,stroke-dasharray:6 3
   class command_summon indirect
+  classDef stub stroke:#7C3AED,stroke-width:2px,stroke-dasharray:2 2
+  class agent_test_summoner stub
   classDef uncovered stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4
-  class skill_gauge_spec_guard,agent_test_summoner uncovered
+  class skill_gauge_spec_guard uncovered
   classDef failing fill:#FECACA,stroke:#DC2626,stroke-width:3px
   class agent_test_wizard_test_wizard_composer failing
   linkStyle 2 stroke:#D1D5DB,stroke-width:1px

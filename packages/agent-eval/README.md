@@ -326,7 +326,7 @@ The editor performs a lightweight validation for fast feedback; the CLI still ap
 - **Node panel**: frontmatter (`mode`, `model`, `permission`…), summary, issues, incoming/outgoing relations with evidence links (`vscode://file/<root>/<path>:<line>`), runtime invocations with run links, eval specs with the last run status, **Run evals for this node** (`/api/run` with `--spec`/`--agent`) or **Generate eval stub** (writes `evals/<name>.eval.yaml`, same stub as `agent-eval init --from-opencode`, via `POST /api/map/stub`).
 - **Issues panel**: every lint/overlay issue, most severe first, filter by rule; click centres the node. **Coverage panel**: `X% own · N indirect · M uncovered`, per group / kind `total / covered / indirect / uncovered / % / failing / never-invoked`, lists of failing, uncovered and indirect-only elements (each with **Generate eval stub** where a spec is missing).
 
-**Three coverage states** (S10, the same semantics as `atlas coverage` — `coverageState(node)` in `lib/atlas-client.ts`): **covered** = a spec targets the node; **indirect** = no spec of its own, only expected by another spec (`expect_subagents` / `expect_skills` / `expect_commands`, `parent`, a command's agent) — tested only through the orchestrator, so it is shown as its own amber state and warning (`eval-coverage-indirect`), never as covered and never as uncovered; **uncovered** = neither. The percentage counts own specs only; `failing` overrides both when the last run is red. Rule: visible beats silent.
+**Four coverage states** (S10/S22, the same semantics as `atlas coverage` — `coverageState(node)` in `lib/atlas-client.ts`): **stub** = every own spec is a smoke stub (all cases tagged `stub` — `init --from-opencode`, the map's stub button): violet dotted, its own column, never counted as covered, its declared calls stay *info*, not dead; **covered** = a real spec targets the node; **indirect** = no spec of its own, only expected by another spec (`expect_subagents` / `expect_skills` / `expect_commands`, `parent`, a command's agent) — tested only through the orchestrator, so it is shown as its own amber state and warning (`eval-coverage-indirect`), never as covered and never as uncovered; **uncovered** = neither. The percentage counts own specs only; `failing` overrides both when the last run is red. Rule: visible beats silent.
 - **Live**: `/api/map/events?project=` is an SSE stream fed by `watchProject` of opencode-atlas — editing a prompt in the project redraws the map within ~2 s (one watcher per project, closed 30 s after the last client). The **Overview** page shows an **Atlas coverage** tile for the selected project.
 
 Data sources: `GET /api/map?project=<path>` returns `{ graph, runtime?, overlayApplied }`. The runtime overlay (`atlas-runtime.json`, written by `agent-eval export-atlas`) is looked up in `<project>/atlas-runtime.json`, `<project>/out/atlas-runtime.json`, `<agent-eval root>/out/atlas-runtime.json` or `ATLAS_RUNTIME_FILE`; without it every agent/command/skill counts as uncovered and the Coverage panel says so. `GET /api/map?synthetic=300` serves a deterministic 300-node graph for performance checks.
@@ -389,8 +389,9 @@ Writes `atlas-runtime.json` (contract in `docs/tasks/overlay-coverage.md`):
 - `nodes[<id>].evals` — `{ specs, cases, lastRun: { runId, status, passRate, timestamp, cases, passed, spec } }` for the
   spec's declared target. Nodes reached only through `parent`, `expect_subagents` / `expect_skills` / `expect_commands`
   or a command's agent get `specs: []`, `indirect: true` + `indirectSpecs` — atlas and the map show them as the separate
-  state **indirect** (not covered, not uncovered). `passRate` honours manual review overrides. The CLI prints
-  `coverage: a own, b indirect, c none`.
+  state **indirect** (not covered, not uncovered); nodes whose own specs are all stubs (every case tagged `stub`) get
+  `stub: true` — the state **stub** (S22). `passRate` honours manual review overrides. The CLI prints
+  `coverage: a own, s stub, b indirect, c none`.
 - `unmatched[]` — names from runs or specs that do not exist in the graph (`{ name, kind, invocations, source, specs }`).
 - `window` — `{ runs, from, to, branch?, since? }`. Default window: all active runs of the project **on the project's
   current git branch**; when that is empty the command lists the branches that do have runs. `--branch all` disables
@@ -409,7 +410,7 @@ assertion will most likely fail).
 ### Dashboard `/api/map`
 
 `GET /api/map?project=<path>[&branch=<name>|all]` → `{ graph: AtlasGraph, runtime: AtlasRuntime, summary, warnings }`
-(`summary` = runs, `nodesCovered` (own specs only), `nodesIndirectOnly`, failing / uncovered nodes, unmatched names). The map page (S6) renders it.
+(`summary` = runs, `nodesCovered` (real own specs only), `nodesStubOnly`, `nodesIndirectOnly`, failing / uncovered nodes, unmatched names). The map page (S6) renders it.
 
 ## Budgets
 

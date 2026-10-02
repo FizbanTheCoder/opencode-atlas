@@ -33,7 +33,8 @@ describe("d2 renderer with runtime overlay", () => {
     expect(d2).toContain('agent_test_wizard: "test-wizard ×42" {\n    class: [agent; covered; invoked]');
     expect(d2).toContain('agent_test_wizard_test_wizard_composer: "test-wizard/test-wizard-composer ×40" {\n    class: [agent; error; failing; invoked]');
     expect(d2).toContain('skill_gauge_spec_guard: "gauge-spec-guard ×17" {\n    class: [skill; uncovered; invoked]');
-    expect(d2).toContain('agent_test_summoner: "test-summoner" {\n    class: [agent; error; uncovered]');
+    expect(d2).toContain('agent_test_summoner: "test-summoner" {\n    class: [agent; error; stub]'); // S22: stub only, never "uncovered"
+    expect(d2).toContain('  stub: { style.stroke: "#7C3AED"; style.stroke-dash: 2; style.stroke-width: 2 }');
     // indirect only (expected by test-wizard's spec, no spec of its own) — amber dashed, never "uncovered"
     expect(d2).toContain('command_summon: "summon ×5" {\n    class: [command; indirect; invoked]');
     // kinds outside coverage keep their plain class
@@ -52,7 +53,8 @@ describe("d2 renderer with runtime overlay", () => {
 
   it("ends with a legend container summarising coverage and the window", () => {
     const d2 = render(overlaid);
-    expect(d2).toContain('legend: "Legend — evals 2/5 (40%) +1 indirect, 42 runs (agent-eval)" {');
+    expect(d2).toContain('legend: "Legend — evals 2/5 (40%) +1 stub +1 indirect, 42 runs (agent-eval)" {');
+    expect(d2).toContain('  stub: "stub only (smoke stub, not a real scenario)" { class: [agent; stub] }');
     expect(d2).toContain('  indirect: "indirect only (expected by another spec, no spec of its own)" { class: [agent; indirect] }');
     expect(d2).toContain('  invoked -> hidden: "runtime only (undeclared)" { class: runtime }');
     expect(d2.trimEnd().endsWith("}")).toBe(true);

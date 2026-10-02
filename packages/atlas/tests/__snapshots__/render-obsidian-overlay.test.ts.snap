@@ -12,6 +12,7 @@ edges: 11
 issues: 11
 eval_covered_nodes: 2
 eval_indirect_nodes: 1
+eval_stub_nodes: 1
 eval_total_nodes: 5
 runtime_runs: 42
 ---
@@ -22,20 +23,23 @@ Generated 2026-01-01T00:00:00.000Z by opencode-atlas. 12 nodes, 11 edges, 11 iss
 
 ## Eval coverage
 
-**2 / 5 (40%)** of agent, command, skill covered by own specs, **+1 indirect** (expected by another spec only) — 42 runs on main (agent-eval, 2026-02-01).
+**2 / 5 (40%)** of agent, command, skill covered by own specs, **+1 stub** (smoke stubs only), **+1 indirect** (expected by another spec only) — 42 runs on main (agent-eval, 2026-02-01).
 
 ### ❌ Failing (1)
 
 - [[test-wizard/agent/test-wizard__test-wizard-composer|test-wizard/test-wizard-composer]] — \`evals/test-wizard-composer.eval.yaml\`
 
-### Uncovered (2)
+### Uncovered (1)
 
 - [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — ran ×17, **no spec**
-- [[test-summoner/agent/test-summoner|test-summoner]]
 
 ### ◐ Indirect only — expected by another spec, no spec of its own (1)
 
 - [[test-summoner/command/summon|summon]] — via \`evals/test-wizard.eval.yaml\`, ran ×5
+
+### ◌ Stub only — smoke stub, not a real scenario; not counted as covered (1)
+
+- [[test-summoner/agent/test-summoner|test-summoner]] — stub \`evals/test-summoner.eval.yaml\`
 
 ### ⚠️ Undeclared runtime calls (1)
 
@@ -76,11 +80,11 @@ Generated 2026-01-01T00:00:00.000Z by opencode-atlas. 12 nodes, 11 edges, 11 iss
 - **warning** \`runtime-undeclared-call\` [[test-wizard/agent/test-wizard|test-wizard]] — hidden coupling: agent "test-wizard" calls skill "gauge-spec-guard" in 12 of 42 runs on main, last 2026-01-29, but neither its prompt nor permission.task declares it — the map lied until now; declare the uses-skill or stop the call (.opencode/agents/test-wizard.md)
 - **warning** \`declared-never-invoked\` [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — skill "gauge-spec-guard" declares runs-script script ".opencode/skills/gauge-spec-guard/scripts/check-spec.js" but in 42 runs on main (gauge-spec-guard ran 17×) the call never happened — dead declaration, or the prompt never leads there; check the flow or remove the declaration (.opencode/skills/gauge-spec-guard/SKILL.md)
 - **warning** \`no-eval-coverage\` [[test-wizard/skill/gauge-spec-guard|gauge-spec-guard]] — skill "gauge-spec-guard" has no eval spec although it ran 17× in 42 runs on main — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/skills/gauge-spec-guard/SKILL.md)
-- **warning** \`no-eval-coverage\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/agents/test-summoner.md)
 - **warning** \`eval-coverage-indirect\` [[test-summoner/command/summon|summon]] — command "summon" is expected by evals/test-wizard.eval.yaml (as an expected command) but has no spec of its own although it ran 5× in 42 runs on main — its behaviour is tested only through the orchestrator's expectations, a prompt change here is verified indirectly at best; add evals/<name>.eval.yaml with \`command: summon\` (.opencode/commands/summon.md)
 - **warning** \`runtime-unmatched-name\` — agent-eval saw agent "spec-validator" (3×) in runs but no atlas node matches — a renamed or removed agent, a typo in a spec, or an alias the atlas cannot resolve; its runtime data is missing from the map
 - **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares delegates-to agent "test-wizard" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
 - **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares uses-skill external "code-review" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
+- **info** \`eval-coverage-stub\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" has only a smoke stub (evals/test-summoner.eval.yaml) — the stub proves the agent can be invoked, not that it behaves; replace the stub prompt with a real scenario (it does not count as covered) (.opencode/agents/test-summoner.md)
 
 ## External tools
 
@@ -250,22 +254,22 @@ issues: 5
 
 ## Eval coverage
 
-**0 / 2 (0%)** of agent, command, skill covered by own specs, **+1 indirect** (expected by another spec only) — 42 runs on main (agent-eval, 2026-02-01).
-
-### Uncovered (1)
-
-- [[test-summoner/agent/test-summoner|test-summoner]]
+**0 / 2 (0%)** of agent, command, skill covered by own specs, **+1 stub** (smoke stubs only), **+1 indirect** (expected by another spec only) — 42 runs on main (agent-eval, 2026-02-01).
 
 ### ◐ Indirect only — expected by another spec, no spec of its own (1)
 
 - [[test-summoner/command/summon|summon]] — via \`evals/test-wizard.eval.yaml\`, ran ×5
+
+### ◌ Stub only — smoke stub, not a real scenario; not counted as covered (1)
+
+- [[test-summoner/agent/test-summoner|test-summoner]] — stub \`evals/test-summoner.eval.yaml\`
 
 ## Issues
 
 - **error** \`skill-unresolved-reference\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
 - **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares delegates-to agent "test-wizard" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
 - **info** \`declared-never-invoked\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" declares uses-skill external "code-review" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
-- **warning** \`no-eval-coverage\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/agents/test-summoner.md)
+- **info** \`eval-coverage-stub\` [[test-summoner/agent/test-summoner|test-summoner]] — agent "test-summoner" has only a smoke stub (evals/test-summoner.eval.yaml) — the stub proves the agent can be invoked, not that it behaves; replace the stub prompt with a real scenario (it does not count as covered) (.opencode/agents/test-summoner.md)
 - **warning** \`eval-coverage-indirect\` [[test-summoner/command/summon|summon]] — command "summon" is expected by evals/test-wizard.eval.yaml (as an expected command) but has no spec of its own although it ran 5× in 42 runs on main — its behaviour is tested only through the orchestrator's expectations, a prompt change here is verified indirectly at best; add evals/<name>.eval.yaml with \`command: summon\` (.opencode/commands/summon.md)
 ",
   "test-summoner/agent/test-summoner.md": "---
@@ -280,12 +284,19 @@ issues: 4
 severity: error
 outgoing: 2
 incoming: 1
-eval_covered: false
-eval_coverage: uncovered
-eval_status: none
+eval_covered: true
+eval_coverage: stub
+eval_status: pass
 runtime_invocations: 0
 meta_mode: all
 meta_hidden: false
+meta_evals_specs: [evals/test-summoner.eval.yaml]
+meta_evals_cases: 1
+meta_evals_stub: true
+meta_evals_lastRun_status: pass
+meta_evals_lastRun_runId: run-0031
+meta_evals_lastRun_passRate: 1
+meta_evals_lastRun_timestamp: "2026-01-29T12:00:00.000Z"
 ---
 
 # test-summoner
@@ -302,11 +313,15 @@ Turns a natural-language request into a manual Gauge test case, with optional ha
 - **error** \`skill-unresolved-reference\` — agent "test-summoner" references skill "code-review" which does not exist in the project (.opencode/agents/test-summoner.md:22)
 - **info** \`declared-never-invoked\` — agent "test-summoner" declares delegates-to agent "test-wizard" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
 - **info** \`declared-never-invoked\` — agent "test-summoner" declares uses-skill external "code-review" but test-summoner was never invoked in 42 runs on main — no data yet, not a verdict; run an eval that exercises test-summoner (.opencode/agents/test-summoner.md)
-- **warning** \`no-eval-coverage\` — agent "test-summoner" has no eval spec — nothing verifies its behaviour, a prompt change can break it silently; add evals/<name>.eval.yaml or target it from an existing spec (.opencode/agents/test-summoner.md)
+- **info** \`eval-coverage-stub\` — agent "test-summoner" has only a smoke stub (evals/test-summoner.eval.yaml) — the stub proves the agent can be invoked, not that it behaves; replace the stub prompt with a real scenario (it does not count as covered) (.opencode/agents/test-summoner.md)
 
 ## Evals
 
-⚠️ **No eval spec** — nothing verifies this agent.
+- status: **stub only ◌**
+- _smoke stub only (every case tagged \`stub\`) — proves the agent can be invoked, not that it behaves; not counted as covered. Replace the stub prompt with a real scenario._
+- specs: \`evals/test-summoner.eval.yaml\`
+- cases: 1
+- last run: pass, pass rate 100%, run \`run-0031\`, 2026-01-29
 - runtime invocations: 0
 
 ## Outgoing
