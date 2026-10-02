@@ -88,3 +88,8 @@ zrobiło ten sam ruch w 2026). Lokalny Node 24.18 nie ma tej zmiany, dlatego lok
 **better-sqlite3 podniesione do `^13.0.3`** w `agent-eval` i dashboardzie (jedyne miejsca), bez zmian w kodzie; lockfile
 −240 linii (13 ma binarkę w pakiecie, bez `prebuild-install`). Lokalnie: build, typecheck, dashboard `tsc`, 643 testy OK.
 
+### Dogrywka v0.9.4 (branch `fix/ci-test-timeout`)
+Bieg CI na tagu `v0.9.3` padł na windows/Node 22: `db-schema` (jedna synchroniczna operacja SQLite) trwał 7 s przy domyślnym
+limicie 5 s, a **ten sam commit przeszedł na `main`**. To flaky z planu S12 — wcześniej zamknięty tylko przez poprawny
+cleanup uchwytu. Limit czasu testów agent-eval na CI to teraz 30 s (lokalnie 5 s): decyduje wyłącznie o tym, kiedy zawieszony
+test zostanie zgłoszony.
