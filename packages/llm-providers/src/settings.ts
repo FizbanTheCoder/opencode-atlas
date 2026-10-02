@@ -118,8 +118,11 @@ export const TOOL_SPECS: Record<Tool, ToolSpec> = {
     envPrefix: "ATLAS_LLM",
     defaults: {
       version: 1,
-      providers: [clone(anthropic), clone(opencode), clone(claudeCode), clone(openrouter), clone(opencodeZen)],
-      roles: { enrich: { provider: "anthropic" }, "group-suggest": { provider: "anthropic" } },
+      providers: [clone(opencode), clone(claudeCode), clone(anthropic), clone(openrouter), clone(opencodeZen)],
+      // D-13 (2026-10-02): enrich/group-suggest default to the OpenCode harness like agent-eval does — it works for everyone who
+      // has OpenCode (its own tokens, no API key to set up). Anthropic stays one flag away (`--provider anthropic`, or a
+      // role binding in atlas.llm.yaml) and keeps its S3 cache keys.
+      roles: { enrich: { provider: "opencode" }, "group-suggest": { provider: "opencode" } },
     },
   },
   "agent-eval": {

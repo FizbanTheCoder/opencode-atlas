@@ -41,7 +41,8 @@ describe("atlas enrich (runEnrich)", () => {
     const written: { out: string; graph: AtlasGraph }[] = [];
     const log = vi.fn<(line: string) => void>();
     const r = await runEnrich(synthetic, { cacheDir, model: "mock-model", out: "out/enriched.json", quiet: true }, { createEnricher, log, writeGraph: async (out, graph) => void written.push({ out, graph }) });
-    expect(createEnricher).toHaveBeenCalledWith("mock-model", expect.objectContaining({ tool: "atlas" }));
+    // D-13: the default provider is the OpenCode harness, so the cache key is provider-scoped ("opencode:<model>")
+    expect(createEnricher).toHaveBeenCalledWith("opencode:mock-model", expect.objectContaining({ tool: "atlas" }));
     expect(written[0]!.graph.meta).not.toHaveProperty("llm"); // the mock enricher reports no usage
     expect(r.apiCalls).toBe(13);
     expect(written).toHaveLength(1);

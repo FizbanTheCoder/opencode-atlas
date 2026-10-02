@@ -32,9 +32,11 @@ describe("resolveSettings layers", () => {
     expect(r.files.user.path).toBe(path.join(home, ".config", "opencode-atlas", "atlas.llm.yaml"));
     expect(r.files.project.path).toBe(path.join(project, ".opencode-atlas", "atlas.llm.yaml"));
     expect(Object.keys(r.roles)).toEqual(["enrich", "group-suggest"]);
-    expect(r.roles.enrich).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5", origin: { layer: "default" }, modelOrigin: { layer: "default", source: "provider anthropic default" } });
-    expect(r.providers.map((p) => p.id)).toEqual(["anthropic", "opencode", "claude-code", "openrouter", "opencode-zen"]);
-    expect(r.providers[0]!.status).toMatchObject({ available: false, detail: "$ANTHROPIC_API_KEY (not set)" });
+    // D-13: OpenCode harness by default (its own tokens, model chosen by OpenCode); Anthropic is one flag away
+    expect(r.roles.enrich).toMatchObject({ provider: "opencode", model: "", origin: { layer: "default" } });
+    expect(r.roles["group-suggest"]).toMatchObject({ provider: "opencode", origin: { layer: "default" } });
+    expect(r.providers.map((p) => p.id)).toEqual(["opencode", "claude-code", "anthropic", "openrouter", "opencode-zen"]);
+    expect(r.providers.find((p) => p.id === "anthropic")!.status).toMatchObject({ available: false, detail: "$ANTHROPIC_API_KEY (not set)" });
     expect(r.usage.logFile).toBe(path.join(home, ".config", "opencode-atlas", "usage.jsonl"));
     expect(r.warnings).toEqual([]);
   });
@@ -82,9 +84,13 @@ roles:
     expect(cliProviderOnly.roles.enrich).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5", modelOrigin: { layer: "user", source: "provider anthropic default" } });
   });
 
-  it("legacy ATLAS_MODEL still selects the enrich model (env layer)", () => {
+  it("legacy ATLAS_MODEL (an Anthropic model id) keeps binding Anthropic when no provider was chosen; with a chosen provider it only sets that provider's model", () => {
     const r = resolveSettings({ tool: "atlas", projectRoot: project, env: env({ ATLAS_MODEL: "claude-opus-5-5" }), home, which: noBin });
     expect(r.roles.enrich).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5", origin: { layer: "env", source: "ATLAS_MODEL" } });
+    expect(r.roles["group-suggest"]).toMatchObject({ provider: "opencode" }); // only the enrich role was ever affected
+    write(path.join(project, ".opencode-atlas", "atlas.llm.yaml"), "roles:\n  enrich: { provider: openrouter, model: x/y }\n");
+    const chosen = resolveSettings({ tool: "atlas", projectRoot: project, env: env({ ATLAS_MODEL: "x/z" }), home, which: noBin });
+    expect(chosen.roles.enrich).toMatchObject({ provider: "openrouter", model: "x/z", origin: { layer: "env", source: "ATLAS_MODEL" } });
   });
 
   it("extends imports providers (not roles) from a shared file; unknown providers and foreign roles produce warnings", () => {
@@ -118,7 +124,7 @@ roles:
     const r = resolveSettings({ tool: "atlas", projectRoot: project, env: env(), home, which: noBin });
     expect(r.files.project.error).toMatch(/invalid YAML/);
     expect(r.warnings[0]).toMatch(/invalid YAML/);
-    expect(r.roles.enrich.provider).toBe("anthropic");
+    expect(r.roles.enrich.provider).toBe("opencode");
   });
 
   it("extra layers (agent-eval.config.yaml llm: section) sit on the project layer with their own source", () => {

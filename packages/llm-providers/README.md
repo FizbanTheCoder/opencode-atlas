@@ -25,7 +25,7 @@ packages/llm-providers/src
 
 | tool | roles | user file | project file (gitignored) | env | flags |
 |---|---|---|---|---|---|
-| atlas | `enrich`, `group-suggest` | `~/.config/opencode-atlas/atlas.llm.yaml` | `<project>/.opencode-atlas/atlas.llm.yaml` | `ATLAS_LLM_PROVIDER`, `ATLAS_LLM_MODEL`, `ATLAS_LLM_<ROLE>_PROVIDER|MODEL`, `ATLAS_LLM_<PROVIDER>_API_KEY` (+ legacy `ATLAS_MODEL`) | `atlas enrich --provider --model` |
+| atlas | `enrich`, `group-suggest` (default: OpenCode harness, D-13) | `~/.config/opencode-atlas/atlas.llm.yaml` | `<project>/.opencode-atlas/atlas.llm.yaml` | `ATLAS_LLM_PROVIDER`, `ATLAS_LLM_MODEL`, `ATLAS_LLM_<ROLE>_PROVIDER|MODEL`, `ATLAS_LLM_<PROVIDER>_API_KEY` (+ legacy `ATLAS_MODEL`) | `atlas enrich --provider --model` |
 | agent-eval | `runner`, `judge`, `generate` | `~/.config/agent-eval/agent-eval.llm.yaml` | `<project>/.agent-eval/agent-eval.llm.yaml` or `llm:` in `agent-eval.config.yaml` | `AGENT_EVAL_LLM_*` (same shape) | `agent-eval run --runner-model --judge-provider --judge-model` |
 
 `~/.config` is used on every platform (`$XDG_CONFIG_HOME` overrides it). Layers, weakest first: **built-in defaults →

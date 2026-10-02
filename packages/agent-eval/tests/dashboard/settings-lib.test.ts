@@ -37,6 +37,9 @@ describe('dashboard settings lib', () => {
   });
 
   it('settingsPayload masks keys, lists the tool roles and doctor findings', () => {
+    expect(settingsPayload('atlas', project, tmp).settings.roles.enrich).toMatchObject({ provider: 'opencode', origin: { layer: 'default' } }); // D-13
+    // Bind the roles to Anthropic for the key/doctor assertions: whether the default OpenCode harness is usable depends on the machine's login
+    process.env['ATLAS_LLM_PROVIDER'] = 'anthropic';
     const atlas = settingsPayload('atlas', project, tmp);
     expect(atlas.roles).toEqual(['enrich', 'group-suggest']);
     const anth = atlas.settings.providers.find((p) => p.id === 'anthropic')!;

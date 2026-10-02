@@ -50,13 +50,13 @@ describe("providers CLI (shared by atlas and agent-eval)", () => {
     const { out } = await cli().run("list");
     expect(out).toMatch(/atlas — LLM providers and roles/);
     expect(out).toMatch(/anthropic\s+anthropic\s+env \$ANTHROPIC_API_KEY sk-…1234\s+available\s+default\s+claude-sonnet-5-5/);
-    expect(out).toMatch(/enrich\s+anthropic\s+claude-sonnet-5-5\s+default/);
+    expect(out).toMatch(/enrich\s+opencode\s+\(harness default\)\s+default/);
     expect(out).toMatch(/project file: .*atlas\.llm\.yaml  \(missing\)/);
     expect(out).not.toContain("SECRETSECRET");
     const { out: json } = await cli().run("list", "--json");
     expect(json).not.toContain("SECRETSECRET");
     const parsed = JSON.parse(json) as ReturnType<typeof publicView>;
-    expect(parsed.providers[0]).toMatchObject({ id: "anthropic", status: { masked: "sk-…1234" }, credentialLabel: "env $ANTHROPIC_API_KEY" });
+    expect(parsed.providers.find((p) => p.id === "anthropic")).toMatchObject({ id: "anthropic", status: { masked: "sk-…1234" }, credentialLabel: "env $ANTHROPIC_API_KEY" });
   });
 
   it("set writes the project file and list shows the project origin; --scope user goes to ~/.config; unknown provider warns", async () => {
@@ -91,6 +91,8 @@ describe("providers CLI (shared by atlas and agent-eval)", () => {
   });
 
   it("doctor exits 1 on errors and prints levels", async () => {
+    // roles bound to Anthropic without a key (the built-in default is the OpenCode harness since D-13, which depends on the machine)
+    setEnv({ ATLAS_LLM_PROVIDER: "anthropic" });
     const { out } = await cli().run("doctor");
     expect(out).toMatch(/ERROR\s+\[anthropic\] used by enrich, group-suggest but no credential/);
     expect(process.exitCode).toBe(1);
