@@ -149,7 +149,12 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
 
       {/* Evals */}
       {coverable && (
-        <Section title="Evals" accent={cov === 'failing' ? STATUS_COLOR.failing : cov === 'uncovered' ? STATUS_COLOR.uncovered : cov === 'indirect' ? STATUS_COLOR.indirect : STATUS_COLOR.covered}>
+        <Section title="Evals" accent={cov === 'failing' ? STATUS_COLOR.failing : cov === 'uncovered' ? STATUS_COLOR.uncovered : cov === 'indirect' ? STATUS_COLOR.indirect : cov === 'stub' ? STATUS_COLOR.stub : STATUS_COLOR.covered}>
+          {cov === 'stub' && (
+            <div style={{ color: STATUS_COLOR.stub, fontSize: '0.78rem', marginBottom: '0.4rem' }}>
+              ◌ stub only — every test case is tagged <code>stub</code>: it proves this {node.kind} can be invoked, not that it behaves. Not counted as covered; replace the stub prompt with a real scenario.
+            </div>
+          )}
           {ev && indirect ? (
             <dl style={dl}>
               <dt style={dt}>state</dt>
@@ -236,10 +241,10 @@ export default function NodePanel({ graph, node, issues, projectRoot, onSelect, 
   );
 }
 
-export function CoverageBadge({ state }: { state: 'covered' | 'indirect' | 'uncovered' | 'failing' | 'n/a' }) {
+export function CoverageBadge({ state }: { state: 'covered' | 'stub' | 'indirect' | 'uncovered' | 'failing' | 'n/a' }) {
   if (state === 'n/a') return null;
-  const color = state === 'covered' ? STATUS_COLOR.covered : state === 'failing' ? STATUS_COLOR.failing : state === 'indirect' ? STATUS_COLOR.indirect : STATUS_COLOR.uncovered;
-  const text = state === 'covered' ? '✓ covered' : state === 'failing' ? '✗ eval failing' : state === 'indirect' ? '◐ indirect only' : '○ no eval';
+  const color = state === 'covered' ? STATUS_COLOR.covered : state === 'failing' ? STATUS_COLOR.failing : state === 'indirect' ? STATUS_COLOR.indirect : state === 'stub' ? STATUS_COLOR.stub : STATUS_COLOR.uncovered;
+  const text = state === 'covered' ? '✓ covered' : state === 'failing' ? '✗ eval failing' : state === 'indirect' ? '◐ indirect only' : state === 'stub' ? '◌ stub only' : '○ no eval';
   return <span style={{ color, border: `1px solid ${color}`, borderRadius: '9999px', padding: '0.05rem 0.5rem', fontSize: '0.7rem', fontWeight: 600 }}>{text}</span>;
 }
 

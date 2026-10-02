@@ -47,6 +47,11 @@ export interface AtlasRuntimeNodeEvals {
   indirect?: true;
   /** Specs that exercise the node indirectly (see `indirect`). */
   indirectSpecs?: string[];
+  /**
+   * True when every direct spec is a smoke stub — all its test cases tagged `stub` (`agent-eval init --from-opencode`,
+   * the dashboard's "Generate eval stub"). A separate state on the map (S22); never counted as covered.
+   */
+  stub?: true;
   /** Newest run of the direct specs (falls back to indirect specs when there are none). */
   lastRun?: AtlasRuntimeLastRun;
 }
@@ -99,6 +104,11 @@ export interface EvalSpecEntry {
   /** Display path: posix, relative to the project root when inside it, absolute otherwise. */
   file: string;
   spec: EvalSpec;
+}
+
+/** A spec is a stub when it has cases and every case carries the `stub` tag. */
+export function isStubSpec(spec: EvalSpec): boolean {
+  return spec.test_cases.length > 0 && spec.test_cases.every((tc) => (tc.tags ?? []).includes('stub'));
 }
 
 export interface BuildAtlasRuntimeOptions {
@@ -276,6 +286,7 @@ export function buildAtlasRuntime(opts: BuildAtlasRuntimeOptions): AtlasRuntime 
   // ---------- eval coverage from specs ----------
   const direct = new Map<string, Set<string>>();
   const indirect = new Map<string, Set<string>>();
+  const stubFiles = new Set<string>();
   const casesByNode = new Map<string, number>();
   const add = (bucket: Map<string, Set<string>>, id: string, file: string): void => {
     if (!bucket.has(id)) bucket.set(id, new Set());
@@ -290,6 +301,7 @@ export function buildAtlasRuntime(opts: BuildAtlasRuntimeOptions): AtlasRuntime 
   for (const entry of specs) {
     const { spec, file } = entry;
     const target = declaredTarget(spec);
+    if (isStubSpec(spec)) stubFiles.add(file);
     if (target.kind !== 'unknown') {
       const id = resolveSpecName(target.kind, target.name, file);
       if (id) {
@@ -362,6 +374,7 @@ export function buildAtlasRuntime(opts: BuildAtlasRuntimeOptions): AtlasRuntime 
         if (only.length) evals.indirectSpecs = only;
       }
       if (!d) evals.indirect = true;
+      else if ([...d].every((f) => stubFiles.has(f))) evals.stub = true;
       const lastRun = newestForSpecs(d ?? ind ?? []);
       if (lastRun) evals.lastRun = lastRun;
       node.evals = evals;
@@ -516,15 +529,18 @@ export function loadEvalSpecEntries(dir: string, projectRoot: string): LoadSpecs
 // ---------------------------------------------------------------------------
 
 /**
- * Three eval-coverage states, the same as `atlas coverage` and the dashboard map (S10):
- * `nodesCovered` = nodes with a spec of their own, `nodesIndirectOnly` = nodes only reached through another spec
- * (`parent`, `expect_*`, a command's agent), `uncovered` = neither. `nodesCovered` does NOT include indirect nodes.
+ * Four eval-coverage states, the same as `atlas coverage` and the dashboard map (S10/S22):
+ * `nodesCovered` = nodes with a real spec of their own, `nodesStubOnly` = nodes whose own specs are all smoke stubs,
+ * `nodesIndirectOnly` = nodes only reached through another spec (`parent`, `expect_*`, a command's agent),
+ * `uncovered` = none of these. `nodesCovered` includes neither stub nor indirect nodes.
  */
 export interface AtlasRuntimeSummary {
   runs: number;
   nodesWithRuntime: number;
-  /** Nodes with ≥ 1 spec whose declared target is the node (own spec). */
+  /** Nodes with ≥ 1 real spec whose declared target is the node (own spec, not a stub). */
   nodesCovered: number;
+  /** Nodes whose only own specs are smoke stubs (`evals.stub`). */
+  nodesStubOnly: number;
   /** Nodes without a spec of their own that another spec expects (`evals.indirect`). */
   nodesIndirectOnly: number;
   /** Nodes whose newest run is not fully green — own or indirect spec alike. */
@@ -538,7 +554,8 @@ export interface AtlasRuntimeSummary {
 export function summarizeAtlasRuntime(graph: AtlasGraph, runtime: AtlasRuntime): AtlasRuntimeSummary {
   const entries = Object.entries(runtime.nodes);
   const withEvals = entries.filter(([, n]) => n.evals);
-  const own = withEvals.filter(([, n]) => (n.evals?.specs.length ?? 0) > 0);
+  const own = withEvals.filter(([, n]) => (n.evals?.specs.length ?? 0) > 0 && n.evals?.stub !== true);
+  const stubOnly = withEvals.filter(([, n]) => (n.evals?.specs.length ?? 0) > 0 && n.evals?.stub === true);
   const indirectOnly = withEvals.filter(([, n]) => n.evals?.indirect === true && n.evals.specs.length === 0);
   const failing = withEvals
     .filter(([, n]) => n.evals?.lastRun && (n.evals.lastRun.status !== 'pass' || n.evals.lastRun.passRate < 1))
@@ -549,6 +566,7 @@ export function summarizeAtlasRuntime(graph: AtlasGraph, runtime: AtlasRuntime):
     runs: runtime.window.runs,
     nodesWithRuntime: entries.filter(([, n]) => n.runtime).length,
     nodesCovered: own.length,
+    nodesStubOnly: stubOnly.length,
     nodesIndirectOnly: indirectOnly.length,
     nodesFailing: failing,
     edgesObserved: Object.keys(runtime.edges).length,

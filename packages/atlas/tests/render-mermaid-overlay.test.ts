@@ -23,12 +23,14 @@ describe("mermaid renderer with runtime overlay", () => {
     expect(plain).not.toContain("%% legend");
     expect(plain).not.toContain("linkStyle");
     const mmd = render(overlaid);
-    expect(mmd).toContain("%% overlay: agent-eval, 42 runs on main; evals 2/5 (40%) +1 indirect of agent+command+skill");
+    expect(mmd).toContain("%% overlay: agent-eval, 42 runs on main; evals 2/5 (40%) +1 stub +1 indirect of agent+command+skill");
     expect(mmd).toContain("%% legend: green outline = covered by own eval");
     expect(mmd).toContain("amber dashed = indirect only (expected by another spec, no spec of its own)");
     expect(mmd).toContain("  classDef covered stroke:#16A34A,stroke-width:3px\n  class agent_test_wizard covered");
     expect(mmd).toContain("  classDef indirect stroke:#D97706,stroke-width:3px,stroke-dasharray:6 3\n  class command_summon indirect");
-    expect(mmd).toContain("  classDef uncovered stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4\n  class skill_gauge_spec_guard,agent_test_summoner uncovered");
+    expect(mmd).toContain("  classDef uncovered stroke:#9CA3AF,stroke-width:2px,stroke-dasharray:4 4\n  class skill_gauge_spec_guard uncovered");
+    // S22: stub only — violet dotted, its own class
+    expect(mmd).toContain("  classDef stub stroke:#7C3AED,stroke-width:2px,stroke-dasharray:2 2\n  class agent_test_summoner stub");
     expect(mmd).toContain("  classDef failing fill:#FECACA,stroke:#DC2626,stroke-width:3px\n  class agent_test_wizard_test_wizard_composer failing");
   });
 

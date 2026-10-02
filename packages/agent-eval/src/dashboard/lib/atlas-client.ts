@@ -43,6 +43,8 @@ export interface NodeEvalMeta {
   indirect?: boolean;
   /** Specs that exercise the node indirectly (see `indirect`). */
   indirectSpecs?: string[];
+  /** Every own spec is a smoke stub (all cases tagged `stub`) — separate state `stub` (S22), never "covered". */
+  stub?: boolean;
 }
 
 export interface RuntimeUnmatched {
@@ -185,12 +187,16 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
     const src = byId.get(e.from);
     const srcRuns = src ? nodeRuntime(src)?.invocations ?? 0 : 0;
     if (!src || srcRuns <= 0) continue; // no runs of the source at all → no evidence either way
-    e.meta = { ...(e.meta ?? {}), neverInvoked: true };
     const target = byId.get(e.to);
+    // S22: only a smoke stub of the source ran → unverified (info), not a dead declaration (warning).
+    const stubOnly = nodeIsStub(src);
+    e.meta = { ...(e.meta ?? {}), neverInvoked: !stubOnly };
     issues.push({
       rule: 'declared-never-invoked',
-      severity: 'warning',
-      message: `${src.name} declares ${e.kind} ${target?.name ?? e.to} but never used it in ${srcRuns} observed run(s) — dead declaration or untested path.`,
+      severity: stubOnly ? 'info' : 'warning',
+      message: stubOnly
+        ? `${src.name} declares ${e.kind} ${target?.name ?? e.to} but only its smoke stub ran (${srcRuns} run(s)) — a stub does not exercise the flow; not a verdict, replace the stub with a real scenario.`
+        : `${src.name} declares ${e.kind} ${target?.name ?? e.to} but never used it in ${srcRuns} observed run(s) — dead declaration or untested path.`,
       nodeId: e.from,
       path: src.path,
     });
@@ -210,6 +216,15 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
       continue;
     }
     const indirect = nodeIsIndirect(node);
+    if (nodeIsStub(node)) {
+      issues.push({
+        rule: 'eval-coverage-stub',
+        severity: 'info',
+        message: `${node.kind} ${node.name} has only a smoke stub (${ev.specs.join(', ')}) — it proves the ${node.kind} can be invoked, not that it behaves; replace the stub prompt with a real scenario (not counted as covered).`,
+        nodeId: node.id,
+        path: node.path,
+      });
+    }
     if (indirect) {
       const via = ev.indirectSpecs?.length ? ev.indirectSpecs.join(', ') : 'another spec';
       issues.push({
@@ -247,7 +262,7 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
   const runtimeMeta = {
     source: runtime.source,
     window: runtime.window,
-    coverage: { covered: cov.totals.covered, indirect: cov.totals.indirect, total: cov.totals.total, byKind: cov.byKind },
+    coverage: { covered: cov.totals.covered, stub: cov.totals.stub, indirect: cov.totals.indirect, total: cov.totals.total, byKind: cov.byKind },
   };
   return {
     ...graph,
@@ -263,16 +278,23 @@ export function applyRuntimeLocally(graph: AtlasGraph, runtime: AtlasRuntime | u
 // ---------------------------------------------------------------------------------------------------
 
 /**
- * `covered` = spec of its own (last run green or never ran) · `indirect` = no own spec, only expected by another spec ·
- * `uncovered` = neither · `failing` = last run red (own or indirect spec) · `n/a` = kind outside COVERABLE_KINDS.
+ * `covered` = real spec of its own (last run green or never ran) · `stub` = only smoke stubs of its own (S22) ·
+ * `indirect` = no own spec, only expected by another spec · `uncovered` = neither · `failing` = last run red (own,
+ * stub or indirect spec) · `n/a` = kind outside COVERABLE_KINDS.
  * Same semantics as `nodeEvalStatus` in opencode-atlas (`"none"` there is `'n/a'` here).
  */
-export type CoverageState = 'covered' | 'indirect' | 'uncovered' | 'failing' | 'n/a';
+export type CoverageState = 'covered' | 'stub' | 'indirect' | 'uncovered' | 'failing' | 'n/a';
 
 const lastRunFailing = (ev: NodeEvalMeta): boolean => !!ev.lastRun && (ev.lastRun.status !== 'pass' || ev.lastRun.passRate < 1);
 
 /** true when at least one spec targets the node directly. */
 export const nodeHasOwnSpec = (node: AtlasNode): boolean => (nodeEvals(node)?.specs?.length ?? 0) > 0;
+
+/** true when every spec of its own is a smoke stub (`stub`, S22). */
+export const nodeIsStub = (node: AtlasNode): boolean => {
+  const ev = nodeEvals(node);
+  return !!ev && (ev.specs?.length ?? 0) > 0 && ev.stub === true;
+};
 
 /** true when the node has no spec of its own but another spec expects it (`indirect`). */
 export const nodeIsIndirect = (node: AtlasNode): boolean => {
@@ -283,7 +305,7 @@ export const nodeIsIndirect = (node: AtlasNode): boolean => {
 export function coverageState(node: AtlasNode): CoverageState {
   if (!COVERABLE_KINDS.has(node.kind)) return 'n/a';
   const ev = nodeEvals(node);
-  if (ev && ev.specs?.length) return lastRunFailing(ev) ? 'failing' : 'covered';
+  if (ev && ev.specs?.length) return lastRunFailing(ev) ? 'failing' : ev.stub === true ? 'stub' : 'covered';
   if (ev && nodeIsIndirect(node)) return lastRunFailing(ev) ? 'failing' : 'indirect';
   return 'uncovered';
 }
@@ -291,12 +313,14 @@ export function coverageState(node: AtlasNode): CoverageState {
 /** Alias with the atlas name, so code written against `opencode-atlas` reads the same here. */
 export const nodeEvalStatus = coverageState;
 
-/** Every coverable node lands in exactly one bucket: covered / indirect / failing / uncovered (the lists). */
+/** Every coverable node lands in exactly one bucket: covered / stub / indirect / failing / uncovered (the lists). */
 export interface CoverageRow {
   key: string;
   total: number;
-  /** Own spec, last run green (or never ran). */
+  /** Real own spec, last run green (or never ran). */
   covered: number;
+  /** Only smoke stubs of its own — NOT part of `pct` (S22). */
+  stub: number;
   /** No own spec, expected by another spec, last run of that spec green — NOT part of `pct`. */
   indirect: number;
   /** 0..100, rounded — own specs only (`covered / total`). */
@@ -305,19 +329,20 @@ export interface CoverageRow {
   neverInvoked: number;
   uncovered: AtlasNode[];
   indirectNodes: AtlasNode[];
+  stubNodes: AtlasNode[];
   failingNodes: AtlasNode[];
 }
 
 export interface CoverageReport {
   totals: CoverageRow;
   rows: CoverageRow[];
-  byKind: Record<string, { covered: number; indirect: number; total: number }>;
+  byKind: Record<string, { covered: number; stub: number; indirect: number; total: number }>;
 }
 
 export const NO_GROUP = '(no group)';
 
 function emptyRow(key: string): CoverageRow {
-  return { key, total: 0, covered: 0, indirect: 0, pct: 0, failing: 0, neverInvoked: 0, uncovered: [], indirectNodes: [], failingNodes: [] };
+  return { key, total: 0, covered: 0, stub: 0, indirect: 0, pct: 0, failing: 0, neverInvoked: 0, uncovered: [], indirectNodes: [], stubNodes: [], failingNodes: [] };
 }
 
 function finishRow(r: CoverageRow): CoverageRow {
@@ -329,7 +354,7 @@ function finishRow(r: CoverageRow): CoverageRow {
 export function coverageReport(graph: AtlasGraph, by: 'group' | 'kind' = 'group'): CoverageReport {
   const rows = new Map<string, CoverageRow>();
   const totals = emptyRow('total');
-  const byKind: Record<string, { covered: number; indirect: number; total: number }> = {};
+  const byKind: Record<string, { covered: number; stub: number; indirect: number; total: number }> = {};
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   for (const node of graph.nodes) {
     if (!COVERABLE_KINDS.has(node.kind)) continue;
@@ -337,7 +362,7 @@ export function coverageReport(graph: AtlasGraph, by: 'group' | 'kind' = 'group'
     const row = rows.get(key) ?? emptyRow(key);
     rows.set(key, row);
     const state = coverageState(node);
-    const bk = (byKind[node.kind] ??= { covered: 0, indirect: 0, total: 0 });
+    const bk = (byKind[node.kind] ??= { covered: 0, stub: 0, indirect: 0, total: 0 });
     row.total++;
     totals.total++;
     bk.total++;
@@ -345,6 +370,12 @@ export function coverageReport(graph: AtlasGraph, by: 'group' | 'kind' = 'group'
       row.covered++;
       totals.covered++;
       bk.covered++;
+    } else if (state === 'stub') {
+      row.stub++;
+      totals.stub++;
+      bk.stub++;
+      row.stubNodes.push(node);
+      totals.stubNodes.push(node);
     } else if (state === 'indirect') {
       row.indirect++;
       totals.indirect++;
@@ -362,7 +393,7 @@ export function coverageReport(graph: AtlasGraph, by: 'group' | 'kind' = 'group'
     }
   }
   for (const issue of graph.issues) {
-    if (issue.rule !== 'declared-never-invoked' || !issue.nodeId) continue;
+    if (issue.rule !== 'declared-never-invoked' || issue.severity !== 'warning' || !issue.nodeId) continue;
     const node = nodeById.get(issue.nodeId);
     const key = by === 'kind' ? node?.kind ?? 'unknown' : node?.group ?? NO_GROUP;
     const row = rows.get(key) ?? emptyRow(key);
@@ -384,7 +415,7 @@ export interface MapFilters {
   sources: EdgeSourceEx[];
   onlyProblems: boolean;
   onlyUncovered: boolean;
-  /** With `onlyUncovered`: also keep nodes that are only indirectly tested (URL `indirect=1`). */
+  /** With `onlyUncovered`: also keep nodes that are only indirectly tested or only have a stub (URL `indirect=1`). */
   includeIndirect: boolean;
   search: string;
 }
@@ -493,7 +524,7 @@ export function applyFilters(graph: AtlasGraph, filters: MapFilters): GraphView 
     keep = new Set(
       [...keep].filter((id) => {
         const st = coverageState(byId.get(id)!);
-        return st === 'uncovered' || (filters.includeIndirect && st === 'indirect');
+        return st === 'uncovered' || (filters.includeIndirect && (st === 'indirect' || st === 'stub'));
       }),
     );
   }
@@ -546,6 +577,8 @@ export const STATUS_COLOR = {
   covered: '#22c55e',
   /** indirect only — amber, dashed border on the map (between green "own spec" and grey "nothing"). */
   indirect: '#fbbf24',
+  /** stub only — violet, dotted border: a smoke stub proves invocation, not behaviour (S22). */
+  stub: '#c084fc',
   uncovered: '#94a3b8',
   failing: '#ef4444',
   error: '#ef4444',

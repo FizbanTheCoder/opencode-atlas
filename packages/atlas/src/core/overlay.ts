@@ -35,7 +35,7 @@ export interface OverlayOptions {
 
 export const DEFAULT_COVERAGE_KINDS: NodeKind[] = ["agent", "command", "skill"];
 
-export const OVERLAY_RULES = ["no-eval-coverage", "eval-coverage-indirect", "eval-failing", "declared-never-invoked", "runtime-undeclared-call", "runtime-unmatched-name"] as const;
+export const OVERLAY_RULES = ["no-eval-coverage", "eval-coverage-indirect", "eval-coverage-stub", "eval-failing", "declared-never-invoked", "runtime-undeclared-call", "runtime-unmatched-name"] as const;
 export type OverlayRule = (typeof OVERLAY_RULES)[number];
 
 /** Static edge kinds that represent an intended call; a declared call that never fires is worth a warning. */
@@ -77,6 +77,8 @@ function normalizeNodeEntry(entry: unknown): RuntimeOverlayNode {
     // indirect = no spec of its own but another spec expects it; a producer that sets the flag without listing the
     // specs still gets the state (the message then cannot name them).
     if (ev.indirect === true || (evals.specs.length === 0 && evals.indirectSpecs !== undefined)) evals.indirect = true;
+    // stub = every own spec is a smoke stub (producer decides: all test cases tagged `stub`); meaningless without own specs
+    if (ev.stub === true && evals.specs.length > 0) evals.stub = true;
     if (isRecord(ev.lastRun) && typeof ev.lastRun.status === "string") {
       const lr = ev.lastRun;
       const status = lr.status === "pass" || lr.status === "fail" || lr.status === "error" ? lr.status : "error";
@@ -278,8 +280,19 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
     if (!from || !to) continue;
     const fromRt = from.meta.runtime as NodeRuntimeMeta | undefined;
     const fromInvoked = runs >= 1 && fromRt !== undefined && fromRt.invocations > 0;
-    e.meta = { ...(e.meta ?? {}), declaredNeverInvoked: fromInvoked };
-    if (fromInvoked) {
+    // S22: a stub run ("reply in one sentence, do not delegate") says nothing about the flow — the edge stays
+    // unverified (info), it is not a dead declaration (warning).
+    const stubOnly = fromInvoked && nodeIsStub(from);
+    e.meta = { ...(e.meta ?? {}), declaredNeverInvoked: fromInvoked && !stubOnly };
+    if (stubOnly) {
+      issues.push({
+        rule: "declared-never-invoked",
+        severity: "info",
+        message: `${describe(from)} declares ${e.kind} ${describe(to)} but only its smoke stub ran in ${windowLabel} (${times(fromRt!.invocations)}) — a stub does not exercise the flow, so this is not a verdict; replace the stub with a real scenario to verify the ${e.kind}`,
+        nodeId: from.id,
+        ...loc(from),
+      });
+    } else if (fromInvoked) {
       issues.push({
         rule: "declared-never-invoked",
         severity: "warning",
@@ -298,22 +311,35 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
     }
   }
 
-  // 4. eval coverage per node: covered (own spec) / indirect (expected by another spec only) / uncovered
+  // 4. eval coverage per node: covered (real own spec) / stub (only smoke stubs) / indirect (expected by another spec
+  //    only) / uncovered
   const byKind: Record<string, CoverageCounts> = {};
   let covered = 0;
+  let stub = 0;
   let indirect = 0;
   let total = 0;
   for (const n of g.nodes) {
     const evals = n.meta.evals as NodeEvalMeta | undefined;
     const hasSpecs = evals !== undefined && evals.specs.length > 0;
+    const isStub = hasSpecs && evals.stub === true;
     const isIndirect = !hasSpecs && evals?.indirect === true;
     const rt = n.meta.runtime as NodeRuntimeMeta | undefined;
     const usage = rt && rt.invocations > 0 ? ` although it ran ${times(rt.invocations)} in ${windowLabel}` : "";
     if (coverageKindSet.has(n.kind)) {
       total++;
-      const bucket = (byKind[n.kind] ??= { total: 0, covered: 0, indirect: 0 });
+      const bucket = (byKind[n.kind] ??= { total: 0, covered: 0, stub: 0, indirect: 0 });
       bucket.total++;
-      if (hasSpecs) {
+      if (isStub) {
+        stub++;
+        bucket.stub++;
+        issues.push({
+          rule: "eval-coverage-stub",
+          severity: "info",
+          message: `${describe(n)} has only a smoke stub (${evals.specs.join(", ")})${usage} — the stub proves the ${n.kind} can be invoked, not that it behaves; replace the stub prompt with a real scenario (it does not count as covered)`,
+          nodeId: n.id,
+          ...loc(n),
+        });
+      } else if (hasSpecs) {
         covered++;
         bucket.covered++;
       } else if (isIndirect) {
@@ -372,7 +398,7 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
     source: runtime.source,
     ...(runtime.generatedAt ? { generatedAt: runtime.generatedAt } : {}),
     window: { ...runtime.window },
-    coverage: { total, covered, indirect, kinds: coverageKinds, byKind },
+    coverage: { total, covered, stub, indirect, kinds: coverageKinds, byKind },
     unmatched,
   };
   return { ...g, issues: [...g.issues, ...issues], meta: { ...g.meta, runtime: meta } };
@@ -382,14 +408,15 @@ export function applyOverlay(graph: AtlasGraph, runtime: RuntimeOverlay, options
 export const hasOverlay = (graph: AtlasGraph): boolean => graph.meta.runtime !== undefined;
 
 /**
- * Eval status of a node for renderers and reports (S10 — one semantics for atlas and the dashboard):
- *  - `covered`   ≥ 1 spec of its own and the last run passed (or never ran)
- *  - `failing`   last run not fully green — own spec or indirect spec alike
+ * Eval status of a node for renderers and reports (S10/S22 — one semantics for atlas and the dashboard):
+ *  - `covered`   ≥ 1 real spec of its own and the last run passed (or never ran)
+ *  - `failing`   last run not fully green — own spec (real or stub) or indirect spec alike
+ *  - `stub`      only smoke stubs of its own (`meta.evals.stub`) — visible, separate state, never "covered" (S22)
  *  - `indirect`  no spec of its own, but another spec expects it (`meta.evals.indirect`) — visible, separate state
  *  - `uncovered` neither own nor indirect spec (only for kinds that must have coverage)
  *  - `none`      kind outside `coverage.kinds`, or graph without overlay
  */
-export type NodeEvalStatus = "covered" | "failing" | "indirect" | "uncovered" | "none";
+export type NodeEvalStatus = "covered" | "failing" | "stub" | "indirect" | "uncovered" | "none";
 
 const lastRunFailing = (evals: NodeEvalMeta): boolean => {
   const lr = evals.lastRun;
@@ -400,6 +427,12 @@ const lastRunFailing = (evals: NodeEvalMeta): boolean => {
 export const nodeHasOwnSpec = (node: AtlasNode): boolean => {
   const evals = node.meta.evals as NodeEvalMeta | undefined;
   return evals !== undefined && evals.specs.length > 0;
+};
+
+/** true when every spec of its own is a smoke stub (`stub`, S22). */
+export const nodeIsStub = (node: AtlasNode): boolean => {
+  const evals = node.meta.evals as NodeEvalMeta | undefined;
+  return evals !== undefined && evals.specs.length > 0 && evals.stub === true;
 };
 
 /** true when the node has no spec of its own but another spec expects it (`indirect`). */
@@ -416,7 +449,7 @@ export const nodeIndirectSpecs = (node: AtlasNode): string[] => {
 
 export function nodeEvalStatus(graph: AtlasGraph, node: AtlasNode): NodeEvalStatus {
   const evals = node.meta.evals as NodeEvalMeta | undefined;
-  if (evals && evals.specs.length) return lastRunFailing(evals) ? "failing" : "covered";
+  if (evals && evals.specs.length) return lastRunFailing(evals) ? "failing" : evals.stub === true ? "stub" : "covered";
   if (evals && evals.indirect === true) return lastRunFailing(evals) ? "failing" : "indirect";
   const kinds = graph.meta.runtime?.coverage.kinds ?? [];
   return graph.meta.runtime && kinds.includes(node.kind) ? "uncovered" : "none";

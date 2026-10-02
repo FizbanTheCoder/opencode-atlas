@@ -161,6 +161,12 @@ export interface NodeEvalMeta {
   indirect?: boolean;
   /** Specs that exercise the node indirectly (see `indirect`). Also present on covered nodes that other specs expect. */
   indirectSpecs?: string[];
+  /**
+   * true when every spec of its own is a smoke stub (all test cases tagged `stub`, e.g. `agent-eval init --from-opencode`
+   * or the dashboard's "Generate eval stub"). Shown as the separate state `stub` (S22): a stub proves the element can be
+   * invoked, not that it behaves — it never counts as "covered" and never inflates the percentage.
+   */
+  stub?: boolean;
 }
 
 export interface RuntimeWindow {
@@ -201,9 +207,11 @@ export interface RuntimeOverlay {
 export interface CoverageCounts {
   /** Nodes of the coverage kinds. */
   total: number;
-  /** Nodes with at least one eval spec of their own (`indirect` ones are NOT counted here). */
+  /** Nodes with at least one real eval spec of their own (`indirect` and `stub` ones are NOT counted here). */
   covered: number;
-  /** Nodes without a spec of their own that another spec expects (`meta.evals.indirect`). `total - covered - indirect` = uncovered. */
+  /** Nodes whose only own specs are smoke stubs (`meta.evals.stub`, S22). */
+  stub: number;
+  /** Nodes without a spec of their own that another spec expects (`meta.evals.indirect`). `total - covered - stub - indirect` = uncovered. */
   indirect: number;
 }
 
@@ -225,13 +233,15 @@ export interface RuntimeProjectMeta {
 export interface CoverageRow {
   key: string;
   total: number;
-  /** Nodes with a spec of their own (includes failing ones). */
+  /** Nodes with a real spec of their own (includes failing ones; stubs excluded). */
   covered: number;
+  /** Nodes whose only own specs are smoke stubs — a separate, visible state, not "covered" (S22). */
+  stub: number;
   /** Nodes reached only through another spec's expectations — a separate, visible state, not "covered" (S10). */
   indirect: number;
   /** Nodes with neither an own nor an indirect spec. */
   uncovered: number;
-  /** covered / total in percent (own specs only — indirect does not count), 0 when total is 0. */
+  /** covered / total in percent (real own specs only — stub and indirect do not count), 0 when total is 0. */
   percent: number;
   /** Nodes whose last eval run did not fully pass. */
   failing: number;
@@ -247,6 +257,12 @@ export interface CoverageUncoveredNode {
   group?: string;
   /** Invocations in the window — an uncovered node that runs often is the most urgent gap. */
   invocations?: number;
+}
+
+/** A node whose only own specs are smoke stubs (every test case tagged `stub`). */
+export interface CoverageStubNode extends CoverageUncoveredNode {
+  /** The stub spec files. */
+  specs: string[];
 }
 
 /** A node without a spec of its own that other specs expect (`expect_*` / `parent`). */
@@ -285,6 +301,8 @@ export interface CoverageReport {
   uncovered: CoverageUncoveredNode[];
   /** Nodes tested only through another spec — most-invoked first (S10). */
   indirect: CoverageIndirectNode[];
+  /** Nodes whose only own specs are smoke stubs — most-invoked first (S22). */
+  stub: CoverageStubNode[];
   failing: CoverageFailingNode[];
   neverInvoked: CoverageEdgeFinding[];
   undeclaredCalls: CoverageEdgeFinding[];

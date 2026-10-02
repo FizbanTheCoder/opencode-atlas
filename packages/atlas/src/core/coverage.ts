@@ -4,6 +4,7 @@ import type {
   CoverageEdgeFinding,
   CoverageFailingNode,
   CoverageIndirectNode,
+  CoverageStubNode,
   CoverageReport,
   CoverageRow,
   CoverageUncoveredNode,
@@ -11,7 +12,7 @@ import type {
   NodeKind,
   RuntimeUnmatched,
 } from "./model.js";
-import { DEFAULT_COVERAGE_KINDS, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect } from "./overlay.js";
+import { DEFAULT_COVERAGE_KINDS, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect, nodeIsStub } from "./overlay.js";
 
 /**
  * Eval-coverage report over a graph that went through `applyOverlay` (S5b). Reads ONLY the graph.
@@ -32,7 +33,7 @@ const UNGROUPED = "(ungrouped)";
 
 const percent = (covered: number, total: number): number => (total === 0 ? 0 : Math.round((covered / total) * 1000) / 10);
 
-const emptyRow = (key: string): CoverageRow => ({ key, total: 0, covered: 0, indirect: 0, uncovered: 0, percent: 0, failing: 0, neverInvoked: 0 });
+const emptyRow = (key: string): CoverageRow => ({ key, total: 0, covered: 0, stub: 0, indirect: 0, uncovered: 0, percent: 0, failing: 0, neverInvoked: 0 });
 
 export function coverageReport(graph: AtlasGraph, options: CoverageOptions = {}): CoverageReport {
   const rt = graph.meta.runtime;
@@ -51,11 +52,13 @@ export function coverageReport(graph: AtlasGraph, options: CoverageOptions = {})
   for (const k of kinds) kindRows.set(k, emptyRow(k));
   const uncovered: CoverageUncoveredNode[] = [];
   const indirect: CoverageIndirectNode[] = [];
+  const stub: CoverageStubNode[] = [];
   const failing: CoverageFailingNode[] = [];
 
-  const bump = (row: CoverageRow, own: boolean, viaOthers: boolean, isFailing: boolean, neverInvoked: number) => {
+  const bump = (row: CoverageRow, own: boolean, stubOnly: boolean, viaOthers: boolean, isFailing: boolean, neverInvoked: number) => {
     row.total++;
-    if (own) row.covered++;
+    if (own && stubOnly) row.stub++;
+    else if (own) row.covered++;
     else if (viaOthers) row.indirect++;
     else row.uncovered++;
     if (isFailing) row.failing++;
@@ -77,15 +80,17 @@ export function coverageReport(graph: AtlasGraph, options: CoverageOptions = {})
     if (!inKinds && status === "none") continue;
     // own spec vs. indirect is decided on meta.evals, not on the status: a failing node may be failing through either
     const own = rt !== undefined && nodeHasOwnSpec(n);
+    const stubOnly = own && nodeIsStub(n);
     const viaOthers = rt !== undefined && nodeIsIndirect(n);
     const isFailing = status === "failing";
     const never = neverInvokedByNode.get(n.id) ?? 0;
     if (inKinds) {
-      bump(totals, own, viaOthers, isFailing, never);
+      bump(totals, own, stubOnly, viaOthers, isFailing, never);
       const gKey = n.group ?? UNGROUPED;
-      bump(groups.get(gKey) ?? groups.set(gKey, emptyRow(gKey)).get(gKey)!, own, viaOthers, isFailing, never);
-      bump(kindRows.get(n.kind)!, own, viaOthers, isFailing, never);
-      if (viaOthers) indirect.push({ ...describeNode(n), indirectSpecs: nodeIndirectSpecs(n) });
+      bump(groups.get(gKey) ?? groups.set(gKey, emptyRow(gKey)).get(gKey)!, own, stubOnly, viaOthers, isFailing, never);
+      bump(kindRows.get(n.kind)!, own, stubOnly, viaOthers, isFailing, never);
+      if (stubOnly) stub.push({ ...describeNode(n), specs: (n.meta.evals as NodeEvalMeta).specs });
+      else if (viaOthers) indirect.push({ ...describeNode(n), indirectSpecs: nodeIndirectSpecs(n) });
       else if (!own) uncovered.push(describeNode(n));
     }
     if (isFailing) {
@@ -118,6 +123,7 @@ export function coverageReport(graph: AtlasGraph, options: CoverageOptions = {})
   // most urgent gaps first: nodes that run a lot but nobody tests (directly)
   uncovered.sort((a, b) => (b.invocations ?? 0) - (a.invocations ?? 0) || a.id.localeCompare(b.id));
   indirect.sort((a, b) => (b.invocations ?? 0) - (a.invocations ?? 0) || a.id.localeCompare(b.id));
+  stub.sort((a, b) => (b.invocations ?? 0) - (a.invocations ?? 0) || a.id.localeCompare(b.id));
   failing.sort((a, b) => a.id.localeCompare(b.id));
 
   return {
@@ -131,6 +137,7 @@ export function coverageReport(graph: AtlasGraph, options: CoverageOptions = {})
     byKind: [...kindRows.values()].map(finish),
     uncovered,
     indirect,
+    stub,
     failing,
     neverInvoked,
     undeclaredCalls,
@@ -141,8 +148,8 @@ export function coverageReport(graph: AtlasGraph, options: CoverageOptions = {})
 // ---------- formatting ----------
 
 const pctStr = (v: number): string => `${v % 1 === 0 ? v.toFixed(0) : v.toFixed(1)}%`;
-/** `2 / 5 (40%)` plus ` (+1 indirect)` when any node is only indirectly tested — indirect never inflates the percentage. */
-const headline = (t: CoverageRow): string => `${t.covered} / ${t.total} (${pctStr(t.percent)})${t.indirect ? ` (+${t.indirect} indirect)` : ""}`;
+/** `2 / 5 (40%)` plus ` (+1 stub)` / ` (+1 indirect)` — neither stubs nor indirect coverage inflate the percentage. */
+const headline = (t: CoverageRow): string => `${t.covered} / ${t.total} (${pctStr(t.percent)})${t.stub ? ` (+${t.stub} stub)` : ""}${t.indirect ? ` (+${t.indirect} indirect)` : ""}`;
 const specList = (specs: string[], none: string): string => (specs.length ? specs.join(", ") : none);
 const shortDate = (s?: string): string => (s ? s.slice(0, 10) : "");
 
@@ -170,8 +177,8 @@ function formatTable(report: CoverageReport, by: CoverageGroupBy): string {
   lines.push("");
 
   const rows = rowsFor(report, by);
-  const head = [by, "total", "covered", "indirect", "uncovered", "%", "failing", "never-invoked"];
-  const body = rows.map((r) => [r.key, String(r.total), String(r.covered), String(r.indirect), String(r.uncovered), pctStr(r.percent), String(r.failing), String(r.neverInvoked)]);
+  const head = [by, "total", "covered", "stub", "indirect", "uncovered", "%", "failing", "never-invoked"];
+  const body = rows.map((r) => [r.key, String(r.total), String(r.covered), String(r.stub), String(r.indirect), String(r.uncovered), pctStr(r.percent), String(r.failing), String(r.neverInvoked)]);
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i]!.length)));
   const fmt = (cells: string[]) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]!) : c.padStart(widths[i]!))).join("  ");
   lines.push(fmt(head));
@@ -194,6 +201,11 @@ function formatTable(report: CoverageReport, by: CoverageGroupBy): string {
   if (report.indirect.length) {
     lines.push(`INDIRECT ONLY — expected by another spec, no spec of its own (${report.indirect.length}):`);
     for (const u of report.indirect) lines.push(`  - ${u.id}  ${u.path ?? "(inline)"}${u.invocations ? `  ran ${u.invocations}×` : ""}  via ${specList(u.indirectSpecs, "another spec")}`);
+    lines.push("");
+  }
+  if (report.stub.length) {
+    lines.push(`STUB ONLY — smoke stub, not a real scenario; not counted as covered (${report.stub.length}):`);
+    for (const u of report.stub) lines.push(`  - ${u.id}  ${u.path ?? "(inline)"}${u.invocations ? `  ran ${u.invocations}×` : ""}  stub ${specList(u.specs, "?")}`);
     lines.push("");
   }
   if (report.neverInvoked.length) {
@@ -225,6 +237,7 @@ function formatMarkdown(report: CoverageReport, by: CoverageGroupBy): string {
   else lines.push(`> ⚠️ **${NO_OVERLAY_NOTE}**`);
   lines.push("");
   const badges = [
+    `**stub:** ${t.stub}`,
     `**indirect:** ${t.indirect}`,
     `**uncovered:** ${t.uncovered}`,
     `**failing:** ${t.failing}`,
@@ -234,9 +247,9 @@ function formatMarkdown(report: CoverageReport, by: CoverageGroupBy): string {
   ];
   lines.push(badges.join(" · "));
   lines.push("");
-  lines.push(`| ${by} | total | covered | indirect | uncovered | % | failing | never-invoked |`);
-  lines.push("|---|---:|---:|---:|---:|---:|---:|---:|");
-  for (const r of rowsFor(report, by)) lines.push(`| ${mdCell(r.key)} | ${r.total} | ${r.covered} | ${r.indirect} | ${r.uncovered} | ${pctStr(r.percent)} | ${r.failing} | ${r.neverInvoked} |`);
+  lines.push(`| ${by} | total | covered | stub | indirect | uncovered | % | failing | never-invoked |`);
+  lines.push("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
+  for (const r of rowsFor(report, by)) lines.push(`| ${mdCell(r.key)} | ${r.total} | ${r.covered} | ${r.stub} | ${r.indirect} | ${r.uncovered} | ${pctStr(r.percent)} | ${r.failing} | ${r.neverInvoked} |`);
   lines.push("");
 
   if (report.failing.length) {
@@ -258,8 +271,17 @@ function formatMarkdown(report: CoverageReport, by: CoverageGroupBy): string {
     lines.push("| node | kind | group | invocations | path |");
     lines.push("|---|---|---|---:|---|");
     for (const u of report.uncovered) lines.push(`| \`${u.id}\` | ${u.kind} | ${u.group ?? ""} | ${u.invocations ?? 0} | ${u.path ? `\`${u.path}\`` : "_inline_"} |`);
-  } else lines.push(`_none — every ${report.kinds.join("/")} has at least one eval spec${report.indirect.length ? ` (${report.indirect.length} only indirectly — see below)` : ""}_`);
+  } else lines.push(`_none — every ${report.kinds.join("/")} has at least one eval spec${report.indirect.length ? ` (${report.indirect.length} only indirectly — see below)` : ""}${report.stub.length ? ` (${report.stub.length} only a stub — see below)` : ""}_`);
   lines.push("");
+
+  if (report.stub.length) {
+    lines.push(`### ◌ Stub only — smoke stub, not a real scenario; not counted as covered (${report.stub.length})`);
+    lines.push("");
+    lines.push("| node | kind | group | stub spec | invocations | path |");
+    lines.push("|---|---|---|---|---:|---|");
+    for (const u of report.stub) lines.push(`| \`${u.id}\` | ${u.kind} | ${u.group ?? ""} | ${u.specs.map((s) => `\`${s}\``).join(", ")} | ${u.invocations ?? 0} | ${u.path ? `\`${u.path}\`` : "_inline_"} |`);
+    lines.push("");
+  }
 
   if (report.indirect.length) {
     lines.push(`### ⚠️ Indirect only — expected by another spec, no spec of its own (${report.indirect.length})`);

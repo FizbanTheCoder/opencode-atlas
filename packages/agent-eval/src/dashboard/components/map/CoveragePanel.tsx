@@ -35,6 +35,9 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
         <span style={{ color: '#cbd5e1' }}>
           own specs · {t.covered}/{t.total} agents, commands, skills
         </span>
+        <span style={{ color: t.stub ? STATUS_COLOR.stub : '#64748b' }} title="Only a smoke stub of its own (every case tagged stub) — proves invocation, not behaviour; not counted as covered">
+          {t.stub} stub
+        </span>
         <span style={{ color: t.indirect ? STATUS_COLOR.indirect : '#64748b' }} title="No spec of its own, expected by another spec (expect_* / parent) — not counted as covered">
           {t.indirect} indirect
         </span>
@@ -65,7 +68,8 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
           <tr style={{ color: '#94a3b8', textAlign: 'right' }}>
             <th style={{ ...th, textAlign: 'left' }}>{by}</th>
             <th style={th}>total</th>
-            <th style={th} title="spec of its own">covered</th>
+            <th style={th} title="real spec of its own">covered</th>
+            <th style={th} title="only a smoke stub of its own">stub</th>
             <th style={th} title="no spec of its own, expected by another spec">indirect</th>
             <th style={th}>uncovered</th>
             <th style={th} title="own specs / total">%</th>
@@ -79,6 +83,7 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
               <td style={{ ...td, textAlign: 'left', color: '#38bdf8' }}>{r.key}</td>
               <td style={td}>{r.total}</td>
               <td style={td}>{r.covered}</td>
+              <td style={{ ...td, color: r.stub ? STATUS_COLOR.stub : '#64748b' }}>{r.stub}</td>
               <td style={{ ...td, color: r.indirect ? STATUS_COLOR.indirect : '#64748b' }}>{r.indirect}</td>
               <td style={{ ...td, color: r.uncovered.length ? '#e2e8f0' : '#64748b' }}>{r.uncovered.length}</td>
               <td style={{ ...td, color: r.pct >= 80 ? STATUS_COLOR.covered : r.pct >= 50 ? STATUS_COLOR.warning : STATUS_COLOR.failing, fontWeight: 600 }}>{r.pct}%</td>
@@ -99,7 +104,7 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
 
       <Section title={`Uncovered (${t.uncovered.length})`} accent={STATUS_COLOR.uncovered}>
         {t.uncovered.length === 0 ? (
-          <Muted>Everything coverable has at least one eval spec{t.indirect ? ` (${t.indirect} only indirectly — see below)` : ''}.</Muted>
+          <Muted>Everything coverable has at least one eval spec{t.indirect ? ` (${t.indirect} only indirectly — see below)` : ''}{t.stub ? ` (${t.stub} only a stub — see below)` : ''}.</Muted>
         ) : (
           t.uncovered.map((n) => (
             <NodeLine key={n.id} node={n} projectRoot={projectRoot} onSelect={onSelect}>
@@ -122,6 +127,19 @@ export default function CoveragePanel({ graph, projectRoot, hasRuntime, runtimeS
             </NodeLine>
           ))}
           {stubTarget && t.indirectNodes.some((n) => n.id === stubTarget) && <ActionStatus state={stubState} />}
+        </Section>
+      )}
+
+      {t.stubNodes.length > 0 && (
+        <Section title={`Stub only (${t.stubNodes.length})`} accent={STATUS_COLOR.stub}>
+          <Muted>Only a smoke stub (every test case tagged <code>stub</code>). A stub proves the element can be invoked, not that it behaves — replace the stub prompt with a real scenario. Not counted as covered; its declared calls stay unverified (info), not dead.</Muted>
+          {t.stubNodes.map((n) => (
+            <NodeLine key={n.id} node={n} projectRoot={projectRoot} onSelect={onSelect}>
+              <span style={{ color: STATUS_COLOR.stub, fontSize: '0.68rem', whiteSpace: 'nowrap' }} title={(nodeEvals(n)?.specs ?? []).join('\n')}>
+                stub {(nodeEvals(n)?.specs ?? []).map((s) => s.replace(/^.*[\\/]/, '')).join(', ')}
+              </span>
+            </NodeLine>
+          ))}
         </Section>
       )}
     </div>

@@ -10,6 +10,7 @@ import {
   normalizeProjectPath,
   specDisplayPath,
   summarizeAtlasRuntime,
+  isStubSpec,
   type EvalSpecEntry,
 } from '../../src/instrument/atlas-runtime.js';
 import { smallGraph } from '../discovery/atlas-adapter.test.js';
@@ -196,8 +197,9 @@ describe('buildAtlasRuntime — eval coverage from specs', () => {
     expect(s.runs).toBe(3);
     // 5 nodes carry evals: 3 with a spec of their own + 2 reached only through another spec — indirect is NOT "covered"
     expect(s.nodesCovered).toBe(3);
+    expect(s.nodesStubOnly).toBe(0);
     expect(s.nodesIndirectOnly).toBe(2);
-    expect(Object.values(rt.nodes).filter((n) => n.evals).length).toBe(s.nodesCovered + s.nodesIndirectOnly);
+    expect(Object.values(rt.nodes).filter((n) => n.evals).length).toBe(s.nodesCovered + s.nodesStubOnly + s.nodesIndirectOnly);
     expect(s.nodesFailing).toEqual(['agent:test-wizard', 'agent:test-wizard/test-wizard-runner', 'skill:gauge-spec-guard']);
     expect(s.uncovered).toEqual(['agent:a/dup', 'agent:b/dup', 'skill:coding-conventions']);
     expect(s.unmatched).toHaveLength(2);
@@ -237,3 +239,33 @@ describe('loaders', () => {
     db.close();
   });
 });
+
+describe('buildAtlasRuntime — stub specs (S22)', () => {
+  const graph = smallGraph();
+  const stubCase = (id: string) => ({ id, prompt: 'say hi', assert: [{ type: 'regex' as const, pattern: '\\S' }], tags: ['smoke', 'stub'] });
+
+  it('isStubSpec: every case tagged stub (and at least one case)', () => {
+    expect(isStubSpec({ test_cases: [stubCase('a'), stubCase('b')] } as unknown as EvalSpec)).toBe(true);
+    expect(isStubSpec({ test_cases: [stubCase('a'), { id: 'real', prompt: 'p', assert: [] }] } as unknown as EvalSpec)).toBe(false);
+    expect(isStubSpec({ test_cases: [] } as unknown as EvalSpec)).toBe(false);
+  });
+
+  it('a node whose only own specs are stubs gets evals.stub = true; a real spec next to a stub clears it; indirect-only nodes never carry it', () => {
+    const specs: EvalSpecEntry[] = [
+      spec('evals/test-wizard-stub.eval.yaml', { agent: 'test-wizard', test_cases: [stubCase('s1')] }),
+      spec('evals/qualify-stub.eval.yaml', { agent: 'test-wizard-qualify', parent: 'test-wizard', test_cases: [stubCase('s2')] }),
+      spec('evals/qualify-real.eval.yaml', { agent: 'test-wizard-qualify' }),
+      spec('evals/opsx-stub.eval.yaml', { command: 'opsx-apply', test_cases: [stubCase('s3')] }),
+    ];
+    const rt = buildAtlasRuntime({ graph, runs: [], specs, now: () => '2026-10-02T00:00:00.000Z' });
+    // indirect specs: the subagent stub names it as parent, the command stub reaches it through the command's delegates-to agent
+    expect(rt.nodes['agent:test-wizard']!.evals).toMatchObject({ specs: ['evals/test-wizard-stub.eval.yaml'], cases: 1, stub: true, indirectSpecs: ['evals/opsx-stub.eval.yaml', 'evals/qualify-stub.eval.yaml'] });
+    expect(rt.nodes['agent:test-wizard/test-wizard-qualify']!.evals).toMatchObject({ specs: ['evals/qualify-real.eval.yaml', 'evals/qualify-stub.eval.yaml'], cases: 2 });
+    expect(rt.nodes['agent:test-wizard/test-wizard-qualify']!.evals!.stub).toBeUndefined();
+    expect(rt.nodes['command:opsx-apply']!.evals).toMatchObject({ specs: ['evals/opsx-stub.eval.yaml'], stub: true });
+    const s = summarizeAtlasRuntime(graph, rt);
+    expect(s).toMatchObject({ nodesCovered: 1, nodesStubOnly: 2, nodesIndirectOnly: 0 });
+    expect(s.uncovered).not.toContain('agent:test-wizard');
+  });
+});
+

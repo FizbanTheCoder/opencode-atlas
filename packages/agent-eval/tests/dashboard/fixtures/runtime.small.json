@@ -14,7 +14,10 @@
       "evals": { "specs": ["evals/test-wizard-composer.eval.yaml"], "cases": 2, "lastRun": { "runId": "run-c", "status": "fail", "passRate": 0.5, "timestamp": "2025-12-30T10:00:00.000Z" } }
     },
     "skill:gauge-spec-guard": { "runtime": { "invocations": 7, "lastSeen": "2026-01-01T12:00:00.000Z" } },
-    "agent:test-summoner": { "runtime": { "invocations": 3, "lastSeen": "2025-12-20T08:00:00.000Z" } },
+    "agent:test-summoner": {
+      "runtime": { "invocations": 3, "lastSeen": "2025-12-20T08:00:00.000Z" },
+      "evals": { "specs": ["evals/test-summoner.eval.yaml"], "cases": 1, "stub": true, "lastRun": { "runId": "run-s", "status": "pass", "passRate": 1, "timestamp": "2025-12-20T08:00:00.000Z" } }
+    },
     "command:summon": {
       "evals": { "specs": [], "cases": 0, "indirect": true, "indirectSpecs": ["evals/test-wizard.eval.yaml"], "lastRun": { "runId": "run-b", "status": "pass", "passRate": 1, "timestamp": "2026-01-01T12:00:00.000Z" } }
     },

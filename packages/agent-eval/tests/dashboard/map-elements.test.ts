@@ -27,7 +27,7 @@ describe('toCytoscapeElements', () => {
     expect(composer.classes).toContain('sev-error');
     expect(composer.data.label).toBe('test-wizard-composer ×9'); // meta.shortName
     const summoner = node('agent:test-summoner');
-    expect(summoner.classes).toContain('cov-uncovered');
+    expect(summoner.classes).toContain('cov-stub'); // S22: only a smoke stub → its own class, never cov-covered / cov-uncovered
     expect(summoner.classes).toContain('sev-error'); // skill-unresolved-reference
     // indirect only → its own class (amber dashed border), never cov-uncovered / cov-covered
     const summon = node('command:summon');

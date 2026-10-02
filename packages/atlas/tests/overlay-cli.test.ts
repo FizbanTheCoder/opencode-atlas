@@ -42,9 +42,10 @@ describe("atlas overlay (CLI)", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toContain(`written:  ${out}`);
     expect(r.stdout).toContain("runtime:  agent-eval, 42 runs on main (2026-01-01 → 2026-02-01)");
-    expect(r.stdout).toContain("coverage: 2 / 5 (40%) of agent+command+skill (+1 indirect)  agent=2/3  skill=0/1  command=0/1+1i");
+    expect(r.stdout).toContain("coverage: 2 / 5 (40%) of agent+command+skill (+1 stub) (+1 indirect)  agent=2/3+1s  skill=0/1  command=0/1+1i");
     expect(r.stdout).toContain("failing evals:          1   ← agent:test-wizard/test-wizard-composer");
-    expect(r.stdout).toContain("uncovered:              2   ← skill:gauge-spec-guard, agent:test-summoner");
+    expect(r.stdout).toContain("uncovered:              1   ← skill:gauge-spec-guard");
+    expect(r.stdout).toContain("stub only:              1   ← agent:test-summoner   (smoke stub, not a real scenario — not counted as covered)");
     expect(r.stdout).toContain("indirect only:          1   ← command:summon   (expected by another spec, no spec of its own)");
     expect(r.stdout).toContain("undeclared calls:       1   ← agent:test-wizard → skill:gauge-spec-guard");
     expect(r.stdout).toContain("declared never invoked: 1 (2 without data)");
@@ -101,10 +102,11 @@ describe("atlas coverage (CLI)", () => {
     const r = atlas("coverage", overlaid);
     expect(r.stderr).toBe("");
     expect(r.code).toBe(1);
-    expect(r.stdout).toContain("coverage:  2 / 5 (40%) (+1 indirect)   uncovered: 2   failing: 1");
-    expect(r.stdout).toContain("test-wizard        3        2         0          1  66.7%        1              1");
+    expect(r.stdout).toContain("coverage:  2 / 5 (40%) (+1 stub) (+1 indirect)   uncovered: 1   failing: 1");
+    expect(r.stdout).toMatch(/^test-wizard\s+3\s+2\s+0\s+0\s+1\s+66\.7%\s+1\s+1$/m);
     expect(r.stdout).toContain("FAILING EVALS (1):");
-    expect(r.stdout).toContain("UNCOVERED (2):");
+    expect(r.stdout).toContain("UNCOVERED (1):");
+    expect(r.stdout).toContain("STUB ONLY — smoke stub, not a real scenario; not counted as covered (1):");
     expect(r.stdout).toContain("INDIRECT ONLY — expected by another spec, no spec of its own (1):");
   });
 
@@ -114,7 +116,7 @@ describe("atlas coverage (CLI)", () => {
     expect(kind.stdout).toMatch(/^kind\s+total/m);
     const md = atlas("coverage", overlaid, "--format", "md", "--no-exit-code");
     expect(md.stdout.startsWith("## Eval coverage — 2 / 5 (40%)")).toBe(true);
-    expect(md.stdout).toContain("| test-wizard | 3 | 2 | 0 | 1 | 66.7% | 1 | 1 |");
+    expect(md.stdout).toContain("| test-wizard | 3 | 2 | 0 | 0 | 1 | 66.7% | 1 | 1 |");
     const json = atlas("coverage", overlaid, "--format", "json", "--no-exit-code");
     const report = JSON.parse(json.stdout) as CoverageReport;
     expect(report.hasOverlay).toBe(true);
@@ -126,7 +128,7 @@ describe("atlas coverage (CLI)", () => {
     const r = atlas("coverage", graphCopy, "--runtime", runtimeFixture, "--format", "md", "--out", out);
     expect(r.code).toBe(1);
     expect(r.stdout).toContain(`written:  ${out}`);
-    expect(r.stdout).toContain("coverage: 2 / 5 own (+1 indirect)   uncovered: 2   failing: 1");
+    expect(r.stdout).toContain("coverage: 2 / 5 own (+1 stub) (+1 indirect)   uncovered: 1   failing: 1");
     expect(readFileSync(out, "utf8")).toContain("### ❌ Failing evals (1)");
   });
 

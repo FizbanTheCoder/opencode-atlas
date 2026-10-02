@@ -45,7 +45,10 @@ describe('applyRuntimeLocally (S5b overlay algorithm, client-side fallback)', ()
     const never = out.issues.filter((i) => i.rule === 'declared-never-invoked');
     expect(never.map((i) => i.nodeId).sort()).toEqual(['agent:test-summoner', 'agent:test-summoner', 'skill:gauge-spec-guard']);
     const edges = out.edges as OverlayEdge[];
-    expect(edges.find((e) => e.from === 'agent:test-summoner' && e.to === 'agent:test-wizard')?.meta?.neverInvoked).toBe(true);
+    // S22: test-summoner ran, but only as a smoke stub → the edge is unverified (info), not dead: neverInvoked stays false
+    expect(edges.find((e) => e.from === 'agent:test-summoner' && e.to === 'agent:test-wizard')?.meta?.neverInvoked).toBe(false);
+    expect(never.filter((i) => i.nodeId === 'agent:test-summoner').every((i) => i.severity === 'info')).toBe(true);
+    expect(never.find((i) => i.nodeId === 'skill:gauge-spec-guard')?.severity).toBe('warning');
     // command:summon never ran → no evidence → no issue
     expect(edges.find((e) => e.from === 'command:summon')?.meta?.neverInvoked).toBeUndefined();
     // mentions edges are never "calls"
@@ -53,7 +56,15 @@ describe('applyRuntimeLocally (S5b overlay algorithm, client-side fallback)', ()
   });
 
   it('reports coverage issues: no-eval-coverage per uncovered agent/command/skill, eval-coverage-indirect for indirect-only nodes, eval-failing for red runs', () => {
-    expect(out.issues.filter((i) => i.rule === 'no-eval-coverage').map((i) => i.nodeId).sort()).toEqual(['agent:test-summoner', 'skill:gauge-spec-guard']);
+    expect(out.issues.filter((i) => i.rule === 'no-eval-coverage').map((i) => i.nodeId).sort()).toEqual(['skill:gauge-spec-guard']);
+    // S22: the stub-only node gets an info, its never-invoked delegation is info too (not a dead declaration)
+    const stub = out.issues.filter((i) => i.rule === 'eval-coverage-stub');
+    expect(stub).toHaveLength(1);
+    expect(stub[0]).toMatchObject({ severity: 'info', nodeId: 'agent:test-summoner' });
+    expect(stub[0]!.message).toContain('has only a smoke stub (evals/test-summoner.eval.yaml)');
+    const summonerNever = out.issues.filter((i) => i.rule === 'declared-never-invoked' && i.nodeId === 'agent:test-summoner');
+    expect(summonerNever.length).toBeGreaterThan(0);
+    expect(summonerNever.every((i) => i.severity === 'info' && i.message.includes('only its smoke stub ran'))).toBe(true);
     const indirect = out.issues.filter((i) => i.rule === 'eval-coverage-indirect');
     expect(indirect).toHaveLength(1);
     expect(indirect[0]).toMatchObject({ severity: 'warning', nodeId: 'command:summon', path: '.opencode/commands/summon.md' });
@@ -81,7 +92,7 @@ describe('applyRuntimeLocally (S5b overlay algorithm, client-side fallback)', ()
     const meta = (out.meta as unknown as { runtime: { source: string; window: { runs: number }; coverage: { covered: number; total: number } } }).runtime;
     expect(meta.source).toBe('agent-eval');
     expect(meta.window.runs).toBe(12);
-    expect(meta.coverage).toMatchObject({ covered: 1, indirect: 1, total: 5 });
+    expect(meta.coverage).toMatchObject({ covered: 1, stub: 1, indirect: 1, total: 5 });
   });
 
   it('an indirect node whose orchestrator spec fails gets eval-failing with a message naming the indirect spec (and stays indirect)', () => {

@@ -11,7 +11,7 @@ interface Props {
   groupCounts: Record<string, number>;
   problemCount: number;
   uncoveredCount: number;
-  /** Nodes that are only indirectly tested (S10) — shown on the "include indirect" chip next to "only uncovered". */
+  /** Nodes that are only indirectly tested (S10) or only have a stub (S22) — shown on the "include indirect/stub" chip next to "only uncovered". */
   indirectCount: number;
   onChange: (next: MapFilters) => void;
 }
@@ -61,8 +61,8 @@ export default function Filters({ filters, groups, kindCounts, groupCounts, prob
           only uncovered <Count n={uncoveredCount} />
         </Chip>
         {filters.onlyUncovered && (
-          <Chip active={filters.includeIndirect} color={STATUS_COLOR.indirect} onClick={() => onChange({ ...filters, includeIndirect: !filters.includeIndirect })} title="Also show nodes that have no spec of their own but are expected by another spec (indirect only)">
-            include indirect <Count n={indirectCount} />
+          <Chip active={filters.includeIndirect} color={STATUS_COLOR.indirect} onClick={() => onChange({ ...filters, includeIndirect: !filters.includeIndirect })} title="Also show nodes that have no real spec of their own: expected by another spec only (indirect) or covered by a smoke stub only (stub)">
+            include indirect/stub <Count n={indirectCount} />
           </Chip>
         )}
         <input

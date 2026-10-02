@@ -55,7 +55,7 @@ export const register: RegisterCommand = (program) => {
         await mkdir(path.dirname(abs), { recursive: true });
         await writeFile(abs, text, "utf8");
         console.log(`written:  ${abs}`);
-        console.log(`coverage: ${report.totals.covered} / ${report.totals.total} own${report.totals.indirect ? ` (+${report.totals.indirect} indirect)` : ""}   uncovered: ${report.totals.uncovered}   failing: ${report.totals.failing}${report.hasOverlay ? "" : "   (NO RUNTIME OVERLAY)"}`);
+        console.log(`coverage: ${report.totals.covered} / ${report.totals.total} own${report.totals.stub ? ` (+${report.totals.stub} stub)` : ""}${report.totals.indirect ? ` (+${report.totals.indirect} indirect)` : ""}   uncovered: ${report.totals.uncovered}   failing: ${report.totals.failing}${report.hasOverlay ? "" : "   (NO RUNTIME OVERLAY)"}`);
       } else {
         process.stdout.write(text.endsWith("\n") ? text : text + "\n");
       }

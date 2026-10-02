@@ -1,7 +1,7 @@
 import type { AtlasEdge, AtlasGraph, AtlasNode, EdgeRuntimeMeta, IssueSeverity, LintIssue, NodeEvalMeta, NodeKind } from "../core/model.js";
 import type { Renderer, RenderOptions, RenderedFile } from "./types.js";
 import { filterGraph } from "./json.js";
-import { hasOverlay, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect } from "../core/overlay.js";
+import { hasOverlay, nodeEvalStatus, nodeHasOwnSpec, nodeIndirectSpecs, nodeInvocations, nodeIsIndirect, nodeIsStub } from "../core/overlay.js";
 
 /**
  * Obsidian vault renderer. Reads ONLY the AtlasGraph; returns paths relative to `options.out` (posix separators —
@@ -149,7 +149,8 @@ function renderEvalsSection(g: AtlasGraph, n: AtlasNode): string[] {
     const lr = evals.lastRun;
     if (lr) lines.push(`- last run of that spec: ${lr.status}${lr.passRate !== undefined ? `, pass rate ${Math.round(lr.passRate * 100)}%` : ""}${lr.runId ? `, run \`${lr.runId}\`` : ""}${lr.timestamp ? `, ${lr.timestamp.slice(0, 10)}` : ""}`);
   } else if (evals) {
-    lines.push(`- status: **${status === "failing" ? "FAILING ❌" : "covered ✅"}**`);
+    lines.push(`- status: **${status === "failing" ? "FAILING ❌" : status === "stub" ? "stub only ◌" : "covered ✅"}**`);
+    if (status === "stub") lines.push(`- _smoke stub only (every case tagged \`stub\`) — proves the ${n.kind} can be invoked, not that it behaves; not counted as covered. Replace the stub prompt with a real scenario._`);
     lines.push(`- specs: ${specLinks(evals.specs)}`);
     if (evals.indirectSpecs?.length) lines.push(`- also expected by: ${specLinks(evals.indirectSpecs)}`);
     if (evals.cases !== undefined) lines.push(`- cases: ${evals.cases}`);
@@ -226,13 +227,14 @@ function coverageLines(g: AtlasGraph, members: NoteRef[] | undefined, refs: Map<
   if (!rt) return [];
   const nodes = members ? members.map((m) => m.node) : g.nodes;
   const inScope = nodes.filter((n) => rt.coverage.kinds.includes(n.kind));
-  const covered = inScope.filter((n) => nodeHasOwnSpec(n));
+  const covered = inScope.filter((n) => nodeHasOwnSpec(n) && !nodeIsStub(n));
+  const stub = inScope.filter((n) => nodeIsStub(n)).sort((a, b) => nodeInvocations(b) - nodeInvocations(a));
   const indirect = inScope.filter((n) => nodeIsIndirect(n)).sort((a, b) => nodeInvocations(b) - nodeInvocations(a));
   const failing = nodes.filter((n) => nodeEvalStatus(g, n) === "failing");
   const uncovered = inScope.filter((n) => nodeEvalStatus(g, n) === "uncovered").sort((a, b) => nodeInvocations(b) - nodeInvocations(a));
   const pct = inScope.length === 0 ? "n/a" : `${Math.round((covered.length / inScope.length) * 100)}%`;
   const lines = ["## Eval coverage", ""];
-  lines.push(`**${covered.length} / ${inScope.length} (${pct})** of ${rt.coverage.kinds.join(", ")} covered by own specs${indirect.length ? `, **+${indirect.length} indirect** (expected by another spec only)` : ""} — ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""} (${rt.source}${rt.generatedAt ? `, ${rt.generatedAt.slice(0, 10)}` : ""}).`);
+  lines.push(`**${covered.length} / ${inScope.length} (${pct})** of ${rt.coverage.kinds.join(", ")} covered by own specs${stub.length ? `, **+${stub.length} stub** (smoke stubs only)` : ""}${indirect.length ? `, **+${indirect.length} indirect** (expected by another spec only)` : ""} — ${rt.window.runs} runs${rt.window.branch ? ` on ${rt.window.branch}` : ""} (${rt.source}${rt.generatedAt ? `, ${rt.generatedAt.slice(0, 10)}` : ""}).`);
   lines.push("");
   if (failing.length) {
     lines.push(`### ❌ Failing (${failing.length})`, "");
@@ -250,6 +252,11 @@ function coverageLines(g: AtlasGraph, members: NoteRef[] | undefined, refs: Map<
   if (indirect.length) {
     lines.push(`### ◐ Indirect only — expected by another spec, no spec of its own (${indirect.length})`, "");
     for (const n of indirect) lines.push(`- ${link(refs.get(n.id)!)} — via ${specLinks(nodeIndirectSpecs(n)) || "_another spec_"}${nodeInvocations(n) > 0 ? `, ran ×${nodeInvocations(n)}` : ""}`);
+    lines.push("");
+  }
+  if (stub.length) {
+    lines.push(`### ◌ Stub only — smoke stub, not a real scenario; not counted as covered (${stub.length})`, "");
+    for (const n of stub) lines.push(`- ${link(refs.get(n.id)!)} — stub ${specLinks((n.meta.evals as NodeEvalMeta).specs)}${nodeInvocations(n) > 0 ? `, ran ×${nodeInvocations(n)}` : ""}`);
     lines.push("");
   }
   if (!members) {
@@ -316,6 +323,7 @@ function renderAtlasIndex(g: AtlasGraph, groups: Map<string, { name: string | un
     fm.push(
       ["eval_covered_nodes", String(g.meta.runtime.coverage.covered)],
       ["eval_indirect_nodes", String(g.meta.runtime.coverage.indirect ?? 0)],
+      ["eval_stub_nodes", String(g.meta.runtime.coverage.stub ?? 0)],
       ["eval_total_nodes", String(g.meta.runtime.coverage.total)],
       ["runtime_runs", String(g.meta.runtime.window.runs)],
     );

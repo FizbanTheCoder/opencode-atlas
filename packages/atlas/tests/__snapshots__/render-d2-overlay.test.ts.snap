@@ -20,6 +20,7 @@ classes: {
   error: { style.stroke: "#DC2626"; style.stroke-width: 3 }
   covered: { style.stroke: "#16A34A"; style.stroke-width: 3 }
   indirect: { style.stroke: "#D97706"; style.stroke-dash: 4; style.stroke-width: 3 }
+  stub: { style.stroke: "#7C3AED"; style.stroke-dash: 2; style.stroke-width: 2 }
   uncovered: { style.stroke: "#9CA3AF"; style.stroke-dash: 4; style.stroke-width: 2 }
   failing: { style.fill: "#FECACA"; style.stroke: "#DC2626"; style.stroke-width: 3 }
   invoked: { style.bold: true }
@@ -29,7 +30,7 @@ classes: {
 
 grp_test_summoner: "test-summoner" {
   agent_test_summoner: "test-summoner" {
-    class: [agent; error; uncovered]
+    class: [agent; error; stub]
     tooltip: "Turns a natural-language request into a manual Gauge test c…"
   }
   command_summon: "summon ×5" {
@@ -87,11 +88,12 @@ instruction_file_agents_md -> grp_test_wizard.skill_gauge_spec_guard: mentions
 grp_test_summoner.agent_test_summoner -> external_code_review: uses-skill
 grp_test_wizard.agent_test_wizard -> grp_test_wizard.skill_gauge_spec_guard: uses-skill ×12 { class: runtime }
 
-legend: "Legend — evals 2/5 (40%) +1 indirect, 42 runs (agent-eval)" {
+legend: "Legend — evals 2/5 (40%) +1 stub +1 indirect, 42 runs (agent-eval)" {
   near: bottom-left
   covered: "covered by own eval (last run passed)" { class: [agent; covered] }
   failing: "eval FAILING" { class: [agent; failing] }
   indirect: "indirect only (expected by another spec, no spec of its own)" { class: [agent; indirect] }
+  stub: "stub only (smoke stub, not a real scenario)" { class: [agent; stub] }
   uncovered: "no eval spec" { class: [agent; uncovered] }
   invoked: "invoked ×N in runs" { class: [agent; invoked] }
   declared: "declared" { class: skill }
