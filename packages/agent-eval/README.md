@@ -42,7 +42,7 @@ agent-eval is cross-platform (portable filesystem copies, `git`/`git worktree` v
 | `init` | Initialize project structure | `--from-opencode` |
 | `generate` | Generate eval specs from agent definitions with the LLM bound to the `generate` role (no `opencode serve`) | `--agent`, `--all`, `--append`, `--provider`, `--model` |
 | `map` | Discover and map project agents and skills | `--dir <path>` |
-| `dashboard` | Launch the eval results dashboard | `--port <port>` |
+| `dashboard` | Launch the eval results dashboard (dev server by default; `--prod` for a long-running one) | `--port <port>`, `--prod` |
 
 ### Running a single spec or test case
 
@@ -296,6 +296,15 @@ The results dashboard is a Next.js application for browsing eval runs, comparing
 ```bash
 agent-eval dashboard --port 3000
 ```
+
+**Long-running dashboard: use `--prod` (S15).** `next dev` keeps compilation and HMR caches and its memory only goes up — a
+dashboard left open for a day reached 5.4 GB RSS and starved the machine. `agent-eval dashboard --prod` runs the production
+server (`next start`), which stays flat; it builds on demand when there is no usable build, when `next dev` has overwritten
+`.next` (otherwise `next start` dies with `routesManifest.dataRoutes is not iterable`) or when the sources are newer than the
+build. Measured with the same load (3 SSE map clients, two of them stalled, one file change per second, 4 min, weles-js
+`.opencode` copy): dev 650 → 950 MB and still rising, `--prod` 250 → 320 MB and flat from the second minute; an idle dev
+server stays at 600 MB. The map's SSE stream keeps only the newest graph for a client that stopped reading and serialises
+each rebuild once for all clients; job logs keep their last 400 000 characters.
 
 The dashboard binds `127.0.0.1` (not `0.0.0.0`). The default port is `config.dashboard.port` (3000). The SQLite path is `AGENT_EVAL_DB` if set, otherwise `config.storage`, otherwise `./agent-eval.db`.
 

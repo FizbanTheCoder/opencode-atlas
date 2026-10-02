@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { spawn, spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { existsSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { initDatabase } from '../storage/database.js';
 import { loadConfig } from '../config.js';
 import { resolveDbPath } from './db-path.js';
@@ -24,6 +24,42 @@ function xSpawnSync(command: string, args: string[], cwd: string) {
     return spawnSync('cmd', ['/c', command, ...args], { cwd, stdio: 'inherit' });
   }
   return spawnSync(command, args, { cwd, stdio: 'inherit' });
+}
+
+/** Newest mtime (ms) of the source files `next build` compiles; node_modules and build output are skipped. */
+function newestSourceMtime(dir: string): number {
+  let newest = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.next') continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) newest = Math.max(newest, newestSourceMtime(full));
+    else if (/\.(tsx?|css|json|mjs)$/.test(entry.name) && entry.name !== 'tsconfig.tsbuildinfo') newest = Math.max(newest, statSync(full).mtimeMs);
+  }
+  return newest;
+}
+
+/**
+ * Is there no usable production build in `<dashboardDir>/.next`? (S15) `next start` needs the output of `next build`, and
+ * `next dev --turbopack` writes into the same `.next` directory: after a dev session the manifests no longer match and
+ * `next start` dies with `routesManifest.dataRoutes is not iterable`. A build is also stale when a source file is newer
+ * than it. Returns the reason, or `undefined` when the build can be used.
+ */
+export function prodBuildProblem(dashboardDir: string): string | undefined {
+  const buildId = join(dashboardDir, '.next', 'BUILD_ID');
+  const routes = join(dashboardDir, '.next', 'routes-manifest.json');
+  if (!existsSync(buildId)) return 'no production build yet';
+  try {
+    const manifest = JSON.parse(readFileSync(routes, 'utf-8')) as { dataRoutes?: unknown };
+    if (!Array.isArray(manifest.dataRoutes)) return '.next was overwritten by `next dev` (routes-manifest has no dataRoutes)';
+  } catch {
+    return 'routes-manifest.json is missing or unreadable';
+  }
+  try {
+    if (newestSourceMtime(dashboardDir) > statSync(buildId).mtimeMs) return 'dashboard sources are newer than the build';
+  } catch {
+    return 'could not compare sources with the build';
+  }
+  return undefined;
 }
 
 /** Argv for `npx next …` — always binds loopback so the UI is not on 0.0.0.0. */
@@ -80,6 +116,20 @@ export const dashboardCommand = new Command('dashboard')
         if (result.status !== 0) {
           console.error('Failed to build agent-eval.');
           console.error('Try running `npm run build` from the agent-eval repo root.');
+          process.exit(1);
+        }
+      }
+    }
+
+    // `--prod` (S15): the long-running mode — a dev server keeps growing (compilation caches, HMR); production stays flat.
+    // Build on demand so `--prod` also works right after a dev session or an update.
+    if (opts.prod) {
+      const problem = prodBuildProblem(dashboardDir);
+      if (problem) {
+        console.log(`Building the dashboard for production (${problem})...`);
+        const built = xSpawnSync('npx', ['next', 'build'], dashboardDir);
+        if (built.status !== 0) {
+          console.error('Failed to build the dashboard (next build).');
           process.exit(1);
         }
       }
