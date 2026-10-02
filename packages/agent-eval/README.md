@@ -375,10 +375,13 @@ agent-eval map --dir <project> --atlas-json # raw graph.json
 
 ```bash
 agent-eval export-atlas --project <path|name> [--branch <name>|all] [--since <iso>] \
-                        [--evals-dir <dir>] [--db <sqlite>] [--out atlas-runtime.json|-]
+                        [--evals-dir <dir>] [--db <sqlite> [--db <older.sqlite> ...]] [--out atlas-runtime.json|-]
 # then, in packages/atlas:
 atlas scan <project> --out g.json && atlas overlay g.json atlas-runtime.json --out g.rt.json && atlas coverage g.rt.json
 ```
+
+`--db` can be repeated (S23): runs of all databases are merged, de-duplicated by run id and sorted newest first — use it to keep
+historical runs (an older database, another machine's export) in the window. A database that knows nothing about the project only warns.
 
 Writes `atlas-runtime.json` (contract in `docs/tasks/overlay-coverage.md`):
 
