@@ -14,6 +14,7 @@ interface Project {
   hasOpencode: boolean;
   readOnly?: boolean;
   evalsDir?: string;
+  atlasConfig?: string;
 }
 
 interface StoredProject {
@@ -24,6 +25,8 @@ interface StoredProject {
   readOnly?: boolean;
   /** Evals kept outside the repo (absolute or relative to `path`); default <path>/evals. */
   evalsDir?: string;
+  /** Atlas config kept outside the repo (absolute or relative to `path`). */
+  atlasConfig?: string;
 }
 
 function readProjects(): StoredProject[] {
@@ -55,7 +58,7 @@ export function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json()) as { name?: string; path?: string; readOnly?: boolean; evalsDir?: string };
+    const body = (await request.json()) as { name?: string; path?: string; readOnly?: boolean; evalsDir?: string; atlasConfig?: string };
     const rawPath = (body.path ?? '').trim();
     if (!rawPath) {
       return NextResponse.json({ error: 'path is required' }, { status: 400 });
@@ -78,7 +81,7 @@ export async function POST(request: NextRequest) {
 
     const name = (body.name ?? '').trim() || abs.split('/').filter(Boolean).pop() || abs;
     const evalsDir = body.evalsDir?.trim();
-    const project: StoredProject = { id: randomUUID(), name, path: abs, ...(body.readOnly ? { readOnly: true } : {}), ...(evalsDir ? { evalsDir } : {}) };
+    const project: StoredProject = { id: randomUUID(), name, path: abs, ...(body.readOnly ? { readOnly: true } : {}), ...(evalsDir ? { evalsDir } : {}), ...(body.atlasConfig?.trim() ? { atlasConfig: body.atlasConfig.trim() } : {}) };
     projects.push(project);
     writeProjects(projects);
     return NextResponse.json(decorate(project), { status: 201 });

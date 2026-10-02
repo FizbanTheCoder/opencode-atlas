@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { existingAllowedProject, isInsideProject, projectEvalsDir, resolveAllowedProject, writableEvalsDir } from '../../src/dashboard/lib/allowed-project.js';
+import { existingAllowedProject, isInsideProject, projectAtlasConfig, projectEvalsDir, resolveAllowedProject, writableEvalsDir } from '../../src/dashboard/lib/allowed-project.js';
 
 describe('resolveAllowedProject', () => {
   let dir: string;
@@ -51,6 +51,7 @@ describe('projectEvalsDir / writableEvalsDir (S17: evals outside a read-only cli
         { id: '2', name: 'plain', path: join(dir, 'plain') },
         { id: '3', name: 'ro-inside', path: join(dir, 'ro-inside'), readOnly: true },
         { id: '4', name: 'relative', path: join(dir, 'plain'), evalsDir: 'specs/evals' },
+        { id: '5', name: 'cfg-abs', path: join(dir, 'cfg-proj'), atlasConfig: join(dir, 'external-evals', 'atlas.config.mjs') },
       ]),
     );
     process.env['AGENT_EVAL_PROJECTS'] = join(dir, 'agent-eval.projects.json');
@@ -72,6 +73,14 @@ describe('projectEvalsDir / writableEvalsDir (S17: evals outside a read-only cli
     expect(projectEvalsDir(join(dir, 'unknown'))).toBe(join(dir, 'unknown', 'evals'));
     expect(isInsideProject(join(dir, 'plain', 'evals'), join(dir, 'plain'))).toBe(true);
     expect(isInsideProject(join(dir, 'external-evals'), join(dir, 'client'))).toBe(false);
+  });
+
+  it('atlasConfig (S18): absolute or relative to the project, undefined when the project has none', () => {
+    expect(projectAtlasConfig(join(dir, 'cfg-proj'))).toBe(join(dir, 'external-evals', 'atlas.config.mjs'));
+    expect(projectAtlasConfig(join(dir, 'client'))).toBeUndefined();
+    expect(projectAtlasConfig(join(dir, 'unknown'))).toBeUndefined();
+    writeFileSync(join(dir, 'agent-eval.projects.json'), JSON.stringify([{ id: '1', name: 'rel', path: join(dir, 'plain'), atlasConfig: '../cfg/atlas.config.json' }]));
+    expect(projectAtlasConfig(join(dir, 'plain'))).toBe(join(dir, 'cfg', 'atlas.config.json'));
   });
 
   it('read-only project with an external evalsDir stays writable there; read-only with evals inside is 403; env prefix wins', () => {

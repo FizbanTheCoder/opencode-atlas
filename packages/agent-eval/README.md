@@ -351,11 +351,12 @@ The **Runs** page pages through every matching run (default 50 per page) and fil
 Archive a run to hide it from Overview, Trends, Compare, branch facets, and the main Runs list without deleting it. **Archived** (`/archived`) lists those runs so you can inspect or restore them. Delete removes the run (and its session logs) permanently. Archived runs never count in statistics.
 
 - Projects: runs are tagged automatically from `--project-dir`; override the display name with `--project-name <name>`. Runs without `--project-dir` appear under "Unassigned".
-- `agent-eval.projects.json` (allowlist the dashboard may read, scan and run): `{ id, name, path, readOnly?, evalsDir? }`.
+- `agent-eval.projects.json` (allowlist the dashboard may read, scan and run): `{ id, name, path, readOnly?, evalsDir?, atlasConfig? }`.
   `readOnly: true` (or `AGENT_EVAL_READONLY_PATHS`) blocks every write into the project; `evalsDir` (absolute or relative
   to `path`) points at `*.eval.yaml` kept **outside** the repo. The map, the spec editor, **Generate eval stub** and
   dashboard-started runs all use it (S17: a client repo stays untouched, the evals belong to the architect). CLI
-  equivalent: `run --evals-dir`, `export-atlas --evals-dir`.
+  equivalent: `run --evals-dir`, `export-atlas --evals-dir`. `atlasConfig` (absolute or relative to `path`) is an `atlas.config.*`
+  kept outside the repo — explicit `groups`, lint severities — used by the map, the spec editor and the live watcher (S18).
 - Branches: the branch/commit are captured from the project's git repo, so results map to the changes on that branch. The Runs table shows a Branch column, and the Branch dropdown lists branches that have runs plus the project's live current branch.
 
 Try it against the bundled fixtures in `examples/greeter-project` and `examples/calculator-project`.

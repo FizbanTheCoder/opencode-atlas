@@ -160,10 +160,13 @@ describe("lintGraph on hand-built graphs", () => {
     ];
     const out = lintGraph(nodes, [e("agent:a", "skill:s", "uses-skill")]).filter((i) => i.rule === "group-mismatch");
     expect(out).toHaveLength(2);
-    expect(out[0]).toMatchObject({ severity: "warning", nodeId: "agent:a" });
-    expect(out[0]!.message).toContain('"alpha" (source: config)');
-    expect(out[0]!.message).toContain('proposes "beta" (confidence 0.82)');
-    expect(out[1]).toMatchObject({ nodeId: "agent:b" });
+    // S18: agent:a's group is explicit in the config → a strong disagreement (0.82 >= 0.8) is info, not a warning
+    expect(out[0]).toMatchObject({ severity: "info", nodeId: "agent:a" });
+    expect(out[0]!.message).toContain('"alpha" (explicit in the atlas config)');
+    expect(out[0]!.message).toContain('strongly proposes "beta" (confidence 0.82)');
+    // agent:b's group is a heuristic (prefix) → still a warning
+    expect(out[1]).toMatchObject({ severity: "warning", nodeId: "agent:b" });
+    expect(out[1]!.message).toContain('"alpha" (source: prefix)');
     expect(out[1]!.message).toContain("the LLM layer proposes \"gamma\"");
   });
 
