@@ -7,7 +7,7 @@
  * `applyOverlay` (S5b) is used when the installed atlas build exports it; otherwise the runtime is passed to the
  * client, which applies the same algorithm locally (`applyRuntimeLocally`).
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AtlasGraph, AtlasWatcher } from 'opencode-atlas';
 import { getRepoRoot } from './agent-eval-paths';
@@ -39,12 +39,28 @@ export function runtimeFileCandidates(root: string): string[] {
   ];
 }
 
+/**
+ * Parsed `atlas-runtime.json` per file, valid while mtime + size are unchanged (S15): every graph rebuild of every SSE
+ * client used to re-read and re-parse a multi-megabyte file. One entry per candidate path, so the cache is bounded by
+ * the number of projects.
+ */
+const runtimeCache = new Map<string, { mtimeMs: number; size: number; runtime: AtlasRuntime }>();
+
 export function loadRuntime(root: string): { runtime?: AtlasRuntime; source?: string } {
   for (const file of runtimeFileCandidates(root)) {
-    if (!existsSync(file)) continue;
+    if (!existsSync(file)) {
+      runtimeCache.delete(file);
+      continue;
+    }
     try {
+      const st = statSync(file);
+      const cached = runtimeCache.get(file);
+      if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return { runtime: cached.runtime, source: file };
       const parsed = JSON.parse(readFileSync(file, 'utf-8')) as AtlasRuntime;
-      if (parsed && typeof parsed === 'object' && parsed.nodes) return { runtime: parsed, source: file };
+      if (parsed && typeof parsed === 'object' && parsed.nodes) {
+        runtimeCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, runtime: parsed });
+        return { runtime: parsed, source: file };
+      }
     } catch {
       /* unreadable → treated as absent; the UI says "no runtime data" */
     }

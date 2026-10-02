@@ -25,6 +25,8 @@ export interface JobPublic {
 
 export interface JobRecord extends JobPublic {
   pending: string;
+  /** Characters cut from the head of `log` once it exceeded MAX_JOB_LOG_CHARS (S15). */
+  logTruncated?: number;
   cancelled: boolean;
   child: ChildProcess | null;
 }
@@ -66,7 +68,7 @@ export function toPublicJob(job: JobRecord): JobPublic {
   return {
     id: job.id,
     status: job.status,
-    log: job.log,
+    log: job.logTruncated ? `[… ${job.logTruncated} earlier characters dropped — the log keeps the last ${MAX_JOB_LOG_CHARS}]\n${job.log}` : job.log,
     exitCode: job.exitCode,
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
@@ -78,8 +80,28 @@ export function toPublicJob(job: JobRecord): JobPublic {
   };
 }
 
+/** A job log keeps its tail only (S15): a chatty run must not grow a string the UI polls and re-sends every second. */
+export const MAX_JOB_LOG_CHARS = 400_000;
+/** A line without a newline is cut here instead of buffering forever. */
+export const MAX_PENDING_CHARS = 64_000;
+
+function appendLog(job: JobRecord, text: string): void {
+  job.log += text;
+  if (job.log.length > MAX_JOB_LOG_CHARS) {
+    const dropped = job.log.length - MAX_JOB_LOG_CHARS;
+    job.log = job.log.slice(dropped);
+    job.logTruncated = (job.logTruncated ?? 0) + dropped;
+  }
+}
+
 export function appendJobOutput(job: JobRecord, chunk: string): void {
   job.pending += chunk;
+  if (job.pending.length > MAX_PENDING_CHARS && job.pending.indexOf('\n') < 0) {
+    const head = job.pending.slice(0, MAX_PENDING_CHARS);
+    job.pending = '';
+    ingestLine(job, head);
+    return;
+  }
   let newline = job.pending.indexOf('\n');
   while (newline >= 0) {
     const line = job.pending.slice(0, newline);
@@ -98,7 +120,7 @@ function ingestLine(job: JobRecord, line: string): void {
     }
     return;
   }
-  job.log += `${line}\n`;
+  appendLog(job, `${line}\n`);
 }
 
 function flushPending(job: JobRecord): void {
