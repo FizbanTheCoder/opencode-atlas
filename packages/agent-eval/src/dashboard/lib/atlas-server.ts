@@ -11,6 +11,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AtlasGraph, AtlasWatcher } from 'opencode-atlas';
 import { getRepoRoot } from './agent-eval-paths';
+import { projectAtlasConfig } from './allowed-project';
 import type { AtlasRuntime, MapPayload } from './atlas-client';
 
 type AtlasModule = typeof import('opencode-atlas') & {
@@ -25,7 +26,7 @@ function atlas(): Promise<AtlasModule> {
 
 export async function buildProjectGraph(root: string): Promise<AtlasGraph> {
   const a = await atlas();
-  return a.buildGraph(root, await a.loadConfig(root));
+  return a.buildGraph(root, await a.loadConfig(root, projectAtlasConfig(root)));
 }
 
 /** Candidate locations of the S5a export, first existing wins. */
@@ -115,7 +116,7 @@ async function getEntry(root: string): Promise<WatcherEntry> {
   let entry = registry.get(key);
   if (!entry) {
     const a = await atlas();
-    entry = { watcher: a.watchProject(key), clients: 0 };
+    entry = { watcher: a.loadConfig(key, projectAtlasConfig(key)).then((config) => a.watchProject(key, { config })), clients: 0 };
     registry.set(key, entry);
     entry.watcher.catch(() => registry.delete(key));
   }

@@ -11,7 +11,7 @@ dziennik) → brief strumienia w `docs/tasks/`. Zasady pracy: `docs/tasks/README
 | | |
 |---|---|
 | Repo | `https://github.com/FizbanTheCoder/opencode-atlas` (prywatne), lokalnie `C:/Users/lzie2/src/fizban_open_code_visualization` |
-| Ostatni stabilny stan | tag **`v0.9.3`** (main, 2026-10-02) — S1–S15, S17, S22, S23 zmergowane; CI zielone na `main`; evale weles-js w `C:/Users/lzie2/src/weles-evals` (osobne repo git, lokalne) |
+| Ostatni stabilny stan | tag **`v0.9.6`** (main, 2026-10-02) — S1–S15, S17, S18, S22, S23 zmergowane; CI zielone na `main`; evale weles-js w `C:/Users/lzie2/src/weles-evals` (osobne repo git, lokalne) |
 | Pakiety | `packages/atlas` (CLI `atlas`), `packages/agent-eval` (CLI `agent-eval` + dashboard Next.js), `packages/llm-providers` (biblioteka) |
 | Testy na `v0.9.3` | llm-providers 55 · atlas 218 · agent-eval 670 (+4 skipped na Windows, +3 na Linuksie) · dashboard `tsc` czysty · `next build` OK — to samo liczy CI na Ubuntu i Windows |
 | Tożsamość commitów | **tylko** `Leszek Zieliński <leszek.zielinski@aol.com>` (FizbanTheCoder); repo-lokalny `git config` już ustawiony; w nowym klonie ustaw ręcznie |
@@ -51,7 +51,7 @@ Nie uruchamiaj więcej niż 3 workerów naraz (pamięć; wczoraj 3 Claude + dash
 | ~~S15~~ | ✅ **zmergowane 2026-10-02 (v0.9.2)** — SSE bez backpressure naprawione, limity logów, cache runtime, `dashboard --prod` budujące na żądanie; **dev rośnie, prod jest płaski (250→320 MB)** → długo działający dashboard = `--prod` | `docs/tasks/dashboard-memory.md` | M | — |
 | **S16** | Live-testy dostawców z kluczami: Anthropic, OpenRouter, OpenCode Zen (po ustawieniu kluczy przez Ciebie); keyring systemowy (Windows Credential Manager) jako źródło `credential.kind: "keyring"` | dziś tylko mocki; keyring odłożony w S11 | M | do napisania |
 | ~~S17~~ | ✅ **zmergowane 2026-10-01 (v0.8.0)** — `C:/Users/lzie2/src/weles-evals` (15 stubów + kopia 10 speców), 23 runy w kopiach, overlay: 23/23 (stuby!), 5 delegacji zaobserwowanych, 0 undeclared, 2 failing; dashboard `evalsDir` per projekt | wnioski w `docs/tasks/weles-evals.md` → S22, S23 | M | `docs/tasks/weles-evals.md` |
-| **S18** | Grupy weles-js: `atlas.config.*` poza repo klienta (`--config`) z `groups: { openspec: ["opsx-*"] }`, decyzja o `gauge-*` (sygnały `group-mismatch` z S9) | zamyka 4 sygnały lintu realnym działaniem architekta | S | do napisania |
+| ~~S18~~ | ✅ **zmergowane 2026-10-02 (v0.9.6)** — `weles-evals/atlas.config.mjs` (grupy gauge/shared/coordination/coding), `atlasConfig` w rejestrze dashboardu, `group-mismatch` z konfiguracji = decyzja; weles-js 2 warningi → 0 | `docs/tasks/weles-groups.md` | S | — |
 | **S19** | Budżety i alerty kosztów (kafelek usage → progi per narzędzie/rola, `providers usage --since`, ostrzeżenie w CLI przy przekroczeniu) | naturalne rozwinięcie rejestru użycia z S11 | M | do napisania |
 | **S20** | Publikacja: `CHANGELOG.md` z tagów, wersje pakietów (`0.6.0`), `npm pack`/`npx` dla `atlas`, decyzja o upublicznieniu repo | wygoda użycia poza tą maszyną | S | do napisania |
 | S21 | Faza 5 z planu produktu: overlay runtime z sesji OpenCode (nie tylko z runów agent-eval) — research `~/.local/share/opencode` / `opencode serve` API | poszerza prawdę runtime o codzienną pracę, nie tylko evale | L | research najpierw |

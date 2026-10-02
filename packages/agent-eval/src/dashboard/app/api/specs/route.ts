@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { resolve, join, basename, relative, isAbsolute } from 'node:path';
 import { buildGraph, loadConfig } from 'opencode-atlas';
 import { validateSpecContent, specFileName, isValidSpecName, knownTargetsFromGraph, type KnownTargets } from '../../../lib/spec-validate';
-import { existingAllowedProject, projectEvalsDir } from '../../../lib/allowed-project';
+import { existingAllowedProject, projectAtlasConfig, projectEvalsDir } from '../../../lib/allowed-project';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +17,7 @@ function evalsDirFor(project: string): string {
 async function knownTargetsFor(project: string | null): Promise<KnownTargets | undefined> {
   if (!project) return undefined;
   try {
-    return knownTargetsFromGraph(await buildGraph(project, await loadConfig(project)));
+    return knownTargetsFromGraph(await buildGraph(project, await loadConfig(project, projectAtlasConfig(project))));
   } catch {
     return undefined;
   }

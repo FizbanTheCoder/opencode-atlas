@@ -1,4 +1,7 @@
 import type { LintSeverityOverride } from "../config.js";
+
+/** Structural / LLM confidence from which a disagreement with an explicit (config) group is still reported (S18). */
+const ACKNOWLEDGED_MIN_CONFIDENCE = 0.8;
 import type { AtlasEdge, AtlasNode, IssueSeverity, LintIssue, UnresolvedPathRef } from "./model.js";
 
 
@@ -70,10 +73,17 @@ export function lintGraph(nodes: AtlasNode[], edges: AtlasEdge[]): LintIssue[] {
         if (typeof alt !== "string" || alt === n.group) continue;
         const conf = n.meta[confKey];
         const confText = typeof conf === "number" ? ` (confidence ${conf.toFixed(2)})` : "";
+        // S18: a group the architect assigned in the config is a decision, not a guess. A weak structural disagreement (the
+        // proposal stays on the node as meta.suggestedGroup / llmGroup) no longer asks for a check that was already made;
+        // only a strong one (>= ACKNOWLEDGED_MIN_CONFIDENCE) is still raised, as info. Heuristic groups keep the warning.
+        const fromConfig = n.meta.groupSource === "config";
+        if (fromConfig && !(typeof conf === "number" && conf >= ACKNOWLEDGED_MIN_CONFIDENCE)) continue;
         issues.push({
           rule: "group-mismatch",
-          severity: "warning",
-          message: `${n.kind} "${n.name}" is in group "${n.group}" (source: ${String(n.meta.groupSource ?? "unknown")}) but ${label} proposes "${alt}"${confText} — check whether the family assignment is right`,
+          severity: fromConfig ? "info" : "warning",
+          message: fromConfig
+            ? `${n.kind} "${n.name}" is in group "${n.group}" (explicit in the atlas config) but ${label} strongly proposes "${alt}"${confText} — re-check the decision, or keep it if the coupling is intended`
+            : `${n.kind} "${n.name}" is in group "${n.group}" (source: ${String(n.meta.groupSource ?? "unknown")}) but ${label} proposes "${alt}"${confText} — check whether the family assignment is right`,
           nodeId: n.id,
           ...loc,
         });

@@ -11,6 +11,11 @@ interface StoredProject {
    * evals belong to the architect). Absolute, or relative to `path`. Default: `<path>/evals`.
    */
   evalsDir?: string;
+  /**
+   * Atlas config (`atlas.config.{mjs,js,ts,json}`) kept outside the repo — absolute, or relative to `path` (S18): explicit
+   * `groups`, lint severities … for a client repo the tooling must not write into. Default: the config found in the project.
+   */
+  atlasConfig?: string;
 }
 
 function storedProjects(): StoredProject[] {
@@ -34,6 +39,14 @@ export function projectEvalsDir(rawProject: string): string {
   const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
   const dir = stored?.evalsDir?.trim();
   return dir ? resolve(project, dir) : join(project, 'evals');
+}
+
+/** Atlas config file of an allowlisted project (`atlasConfig` in agent-eval.projects.json), or undefined = the project's own. */
+export function projectAtlasConfig(rawProject: string): string | undefined {
+  const project = resolve(rawProject);
+  const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
+  const file = stored?.atlasConfig?.trim();
+  return file ? resolve(project, file) : undefined;
 }
 
 /** True when `dir` is the project directory itself or lies under it. */

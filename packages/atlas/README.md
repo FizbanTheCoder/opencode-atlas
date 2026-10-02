@@ -376,6 +376,15 @@ nie zmieniają się.
 | `mermaid` | `classDef covered\|stub\|indirect\|uncovered\|failing`, etykieta `"nazwa ×N"` | `-.->` + `linkStyle` pomarańczowy dla runtime, `linkStyle` szary dla never-invoked, `\|kind ×N\|` | komentarze `%% overlay:` (z `+N indirect`) i `%% legend:` na górze |
 | `obsidian` | frontmatter `eval_covered` (własny spec, także stub), `eval_coverage` (`covered\|stub\|indirect\|uncovered\|failing`), `eval_status` (`pass\|fail\|error\|not-run\|none`), `runtime_invocations` (Dataview: `TABLE runtime_invocations WHERE eval_coverage = "uncovered" SORT runtime_invocations DESC`), sekcja **Evals** (dla `indirect`: „expected by” + ostatni run tego speca) | dopiski `_(observed ×N)_`, `⚠️ _(runtime only — undeclared)_`, `⚠️ _(declared, never invoked)_` | sekcja **Eval coverage** w `_atlas.md` (failing, uncovered, **indirect only**, undeclared, never-invoked, unmatched; frontmatter `eval_indirect_nodes`) i skrócona w `<grupa>/_index.md` |
 
+**Grupy zadane jawnie i konfiguracja poza repo klienta (S18).** Gdy repo klienta jest tylko do odczytu, `atlas.config.{mjs,js,ts,json}`
+trzymasz obok i podajesz `--config <plik>` (`scan | lint | render | enrich | watch`); w dashboardzie robi to pole `atlasConfig` projektu
+w `agent-eval.projects.json`. `groups: { shared: ["shared/gauge-spec-validator", "multiline-parameters"] }` przypisuje węzły do
+rodzin i ma pierwszeństwo przed heurystyką (`meta.groupSource: "config"`). Grupa z konfiguracji to **decyzja**, więc
+`group-mismatch` (propozycja Louvain / LLM innej grupy) traktuje ją inaczej niż zgadniętą: słaba niezgodność nie jest zgłaszana
+(propozycja zostaje na węźle jako `meta.suggestedGroup` i widać ją na mapie i w sejfie), a mocna (pewność ≥ 0,8) schodzi
+z warningu do **info** („re-check the decision"). Heurystyczne grupy (`prefix`, `folder`, `parent`, `delegation`) dalej dają warning.
+Przykład na prawdziwym projekcie: `C:/Users/lzie2/src/weles-evals/atlas.config.mjs` (weles-js: 2 warningi → 0).
+
 **Walidacja renderów (S14).** Snapshoty pilnują kształtu, nie poprawności — `tests/render-validate.test.ts` sprawdza wynik
 prawdziwymi narzędziami, dla grafów `small` (z overlayem i bez), `gauge-wizard`, `synthetic` oraz dowolnych dodatkowych
 projektów (`ATLAS_VALIDATE_EXTRA="C:/a;C:/b"`, tylko odczyt) i dla wariantów opcji (pełny, bez krawędzi LLM, tylko węzły z
