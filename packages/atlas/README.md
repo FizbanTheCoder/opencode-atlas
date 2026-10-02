@@ -368,6 +368,15 @@ nie zmieniają się.
 | `mermaid` | `classDef covered\|stub\|indirect\|uncovered\|failing`, etykieta `"nazwa ×N"` | `-.->` + `linkStyle` pomarańczowy dla runtime, `linkStyle` szary dla never-invoked, `\|kind ×N\|` | komentarze `%% overlay:` (z `+N indirect`) i `%% legend:` na górze |
 | `obsidian` | frontmatter `eval_covered` (własny spec, także stub), `eval_coverage` (`covered\|stub\|indirect\|uncovered\|failing`), `eval_status` (`pass\|fail\|error\|not-run\|none`), `runtime_invocations` (Dataview: `TABLE runtime_invocations WHERE eval_coverage = "uncovered" SORT runtime_invocations DESC`), sekcja **Evals** (dla `indirect`: „expected by” + ostatni run tego speca) | dopiski `_(observed ×N)_`, `⚠️ _(runtime only — undeclared)_`, `⚠️ _(declared, never invoked)_` | sekcja **Eval coverage** w `_atlas.md` (failing, uncovered, **indirect only**, undeclared, never-invoked, unmatched; frontmatter `eval_indirect_nodes`) i skrócona w `<grupa>/_index.md` |
 
+**Walidacja renderów (S14).** Snapshoty pilnują kształtu, nie poprawności — `tests/render-validate.test.ts` sprawdza wynik
+prawdziwymi narzędziami, dla grafów `small` (z overlayem i bez), `gauge-wizard`, `synthetic` oraz dowolnych dodatkowych
+projektów (`ATLAS_VALIDATE_EXTRA="C:/a;C:/b"`, tylko odczyt) i dla wariantów opcji (pełny, bez krawędzi LLM, tylko węzły z
+problemami, filtr rodzajów): **Mermaid** — parser `mermaid` (pod `jsdom`), **d2** — kompilacja do SVG prawdziwym `d2` (pomijana
+bez binarki; `scoop install d2` / skrypt z d2lang.com; w CI na Linuksie wymuszona przez `REQUIRE_D2=1`), **Obsidian** —
+frontmatter parsuje się jako YAML, każdy `[[wikilink]]` wskazuje istniejącą notatkę, nazwy plików są legalne na Windows i nie
+kolidują wielkością liter, `eval_coverage` ma dozwoloną wartość. Pierwszy bieg znalazł błąd: opisy komend z `$1` /
+`${ARGUMENTS}` psuły cały diagram d2 (`substitutions must begin on {`) — `$` jest teraz escapowane.
+
 API: `applyOverlay(graph, runtime, {coverageKinds?})`, `hasOverlay`, `nodeEvalStatus` (`covered | failing | stub | indirect |
 uncovered | none`), `nodeHasOwnSpec`, `nodeIsStub`, `nodeIsIndirect`, `nodeIndirectSpecs`, `nodeInvocations` w `src/core/overlay.ts`;
 `coverageReport(graph, {kinds?})` (wiersze `total / covered / stub / indirect / uncovered / percent / failing / neverInvoked`,
