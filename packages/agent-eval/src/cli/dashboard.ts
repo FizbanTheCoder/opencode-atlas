@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { spawn, spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { initDatabase } from '../storage/database.js';
 import { loadConfig } from '../config.js';
@@ -29,13 +29,20 @@ function xSpawnSync(command: string, args: string[], cwd: string) {
 /** Newest mtime (ms) of the source files `next build` compiles; node_modules and build output are skipped. */
 function newestSourceMtime(dir: string): number {
   let newest = 0;
+  if (!existsSync(dir)) return 0;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name === '.next') continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) newest = Math.max(newest, newestSourceMtime(full));
-    else if (/\.(tsx?|css|json|mjs)$/.test(entry.name) && entry.name !== 'tsconfig.tsbuildinfo') newest = Math.max(newest, statSync(full).mtimeMs);
+    else if (/\.(tsx?|jsx?|css|json|mjs|cjs)$/.test(entry.name) && entry.name !== 'tsconfig.tsbuildinfo') newest = Math.max(newest, statSync(full).mtimeMs);
   }
   return newest;
+}
+
+/** `dist/` of the workspace packages the dashboard bundle links in (atlas, llm-providers, agent-eval itself). */
+function defaultWorkspaceDirs(dashboardDir: string): string[] {
+  const packages = resolve(dashboardDir, '..', '..', '..');
+  return [join(packages, 'atlas', 'dist'), join(packages, 'llm-providers', 'dist'), join(packages, 'agent-eval', 'dist')];
 }
 
 /**
@@ -44,7 +51,7 @@ function newestSourceMtime(dir: string): number {
  * `next start` dies with `routesManifest.dataRoutes is not iterable`. A build is also stale when a source file is newer
  * than it. Returns the reason, or `undefined` when the build can be used.
  */
-export function prodBuildProblem(dashboardDir: string): string | undefined {
+export function prodBuildProblem(dashboardDir: string, workspaceDirs: string[] = defaultWorkspaceDirs(dashboardDir)): string | undefined {
   const buildId = join(dashboardDir, '.next', 'BUILD_ID');
   const routes = join(dashboardDir, '.next', 'routes-manifest.json');
   if (!existsSync(buildId)) return 'no production build yet';
@@ -55,7 +62,11 @@ export function prodBuildProblem(dashboardDir: string): string | undefined {
     return 'routes-manifest.json is missing or unreadable';
   }
   try {
-    if (newestSourceMtime(dashboardDir) > statSync(buildId).mtimeMs) return 'dashboard sources are newer than the build';
+    const builtAt = statSync(buildId).mtimeMs;
+    if (newestSourceMtime(dashboardDir) > builtAt) return 'dashboard sources are newer than the build';
+    // The server bundle also contains the workspace libraries (their linked dist/ is compiled in, e.g. opencode-atlas): a
+    // rebuilt library must trigger a rebuild too, otherwise `--prod` keeps serving the old library code.
+    for (const dir of workspaceDirs) if (newestSourceMtime(dir) > builtAt) return `${basename(resolve(dir, '..'))}/${basename(dir)} is newer than the build`;
   } catch {
     return 'could not compare sources with the build';
   }
