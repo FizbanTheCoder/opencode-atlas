@@ -162,10 +162,14 @@ function applyEnv(acc: Acc, tool: Tool, env: NodeJS.ProcessEnv): void {
     else if (provider && current && current.binding.provider !== provider) delete binding.model; // new provider → its default model
     acc.roles.set(role, { binding, origin: { layer: "env", source: provider ? providerSource : modelSource }, ...(model && provider ? { modelSource } : {}) });
   }
-  // Legacy atlas env: ATLAS_MODEL (S3) still selects the enrich model (same provider).
+  // Legacy atlas env: ATLAS_MODEL (S3) selects the enrich model. It predates providers and always meant an Anthropic model id,
+  // so when nobody chose a provider explicitly (file / env) — i.e. the built-in default, OpenCode since D-13 — it keeps that
+  // meaning and binds Anthropic; with an explicitly chosen provider it only sets that provider's model, as before.
   if (tool === "atlas" && env.ATLAS_MODEL?.trim() && !env[envKey(P, "MODEL")] && !env[envKey(P, "ENRICH", "MODEL")]) {
     const current = acc.roles.get("enrich");
-    acc.roles.set("enrich", { binding: { ...(current?.binding ?? { provider: "anthropic" }), model: env.ATLAS_MODEL.trim() }, origin: { layer: "env", source: "ATLAS_MODEL" } });
+    const chosen = current !== undefined && current.origin.layer !== "default";
+    const base: RoleBinding = chosen ? { ...current.binding } : { provider: "anthropic" };
+    acc.roles.set("enrich", { binding: { ...base, model: env.ATLAS_MODEL.trim() }, origin: { layer: "env", source: "ATLAS_MODEL" } });
   }
 }
 

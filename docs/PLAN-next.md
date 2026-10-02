@@ -16,7 +16,7 @@ dziennik) → brief strumienia w `docs/tasks/`. Zasady pracy: `docs/tasks/README
 | Testy na `v0.9.3` | llm-providers 55 · atlas 218 · agent-eval 670 (+4 skipped na Windows, +3 na Linuksie) · dashboard `tsc` czysty · `next build` OK — to samo liczy CI na Ubuntu i Windows |
 | Tożsamość commitów | **tylko** `Leszek Zieliński <leszek.zielinski@aol.com>` (FizbanTheCoder); repo-lokalny `git config` już ustawiony; w nowym klonie ustaw ręcznie |
 | Zakazane | `C:/Users/lzie2/src/1und1` (weles-js) — tylko odczyt; dashboard uruchamiać z `AGENT_EVAL_READONLY_PATHS=C:/Users/lzie2/src/1und1` |
-| Poświadczenia LLM | domyślnie: atlas `enrich` → Anthropic (klucz **nieustawiony**), agent-eval `runner/judge/generate` → OpenCode (harness, `auth.json`); `providers list` pokazuje stan; od S13 `generate` też idzie przez bibliotekę (bez `opencode serve`) |
+| Poświadczenia LLM | domyślnie: atlas `enrich`/`group-suggest` → OpenCode (harness, D-13), agent-eval `runner/judge/generate` → OpenCode (harness, `auth.json`); `providers list` pokazuje stan; od S13 `generate` też idzie przez bibliotekę (bez `opencode serve`) |
 
 Projekty testowe: `packages/agent-eval/examples/*-project` (greeter, orchestrator, calculator, writer, gauge-skill),
 `packages/atlas/fixtures/{gauge-wizard,synthetic}`, realny: weles-js (odczyt). Baza runów: `packages/agent-eval/agent-eval.db`
@@ -66,7 +66,7 @@ lintować plik, nie skanować (dziś przyjmuje tylko katalog); w `docs/conventio
 
 | # | Pytanie | Rekomendacja (zasada: najwięcej wglądu dla architekta) |
 |---|---|---|
-| D-13 | Domyślny dostawca `enrich` w atlasie: Anthropic (klucz) czy OpenCode (harness, bez klucza)? | OpenCode jako domyślny harness (działa od razu u każdego, kto ma OpenCode), Anthropic jako opcja; `providers doctor` i tak pokazuje, co jest skonfigurowane |
+| ~~D-13~~ | ✅ **Zdecydowane 2026-10-02: OpenCode jako domyślny dostawca `enrich`** (Anthropic przez `--provider anthropic`/plik; `ATLAS_MODEL` wciąż wiąże Anthropic, gdy dostawca nie wybrany). Koszt harnessu ~0,035 USD/plik na modelu domyślnym OpenCode — dla dużych projektów ustaw tańszy model | v0.9.5 |
 | D-14 | Czy pokrycie *pośrednie* ma liczyć się do procentu w kafelku? | Nie — osobna liczba `indirect` (jak dziś); procent z własnych speców |
 | D-15 | Nazwa agenta zagnieżdżonego w specach: `folder/name` (kanoniczna) czy krótka? | kanoniczna w nowych stubach, alias krótkiej zostaje; jedna linijka w README |
 | D-16 | Upublicznić repo? | dopiero po S20 i przeglądzie `fixtures/` (klient zanonimizowany, ale sprawdź) |

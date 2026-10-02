@@ -53,7 +53,8 @@ export function parseKinds(spec: string | undefined): NodeKind[] {
 
 /**
  * Cache-key model string: `provider:model`, so results from different providers never collide; an empty model
- * (harness default) is keyed as `provider:default`. The anthropic default keeps the bare model id (S3 caches stay valid).
+ * (harness default) is keyed as `provider:default`. Anthropic keeps the bare model id however it is selected (S3 caches stay valid); the
+ * built-in default provider is OpenCode since D-13, so default runs use `opencode:<model>` keys.
  */
 export function cacheModelKey(settings: ResolvedSettings): string {
   const role = settings.roles.enrich;
@@ -132,7 +133,7 @@ export const register: RegisterCommand = (program) => {
     .option("--dry-run", "only report how many files would be sent to the API")
     .option("--cache-dir <path>", "cache directory (default: ./.opencode-atlas/cache in the current directory)")
     .option("--provider <id>", "LLM provider id from `atlas providers list` (anthropic, opencode, claude-code, openrouter, opencode-zen, …)")
-    .option("--model <id>", `model id for the provider (default: role enrich in atlas.llm.yaml, $ATLAS_MODEL, or ${DEFAULT_MODEL})`)
+    .option("--model <id>", `model id for the provider (default: role enrich in atlas.llm.yaml, or the provider's own default — the OpenCode harness picks its configured model; Anthropic: ${DEFAULT_MODEL})`)
     .option("--concurrency <n>", "parallel API calls", "4")
     .option("--kinds <list>", "comma-separated node kinds to analyse", DEFAULT_ENRICH_KINDS.join(","))
     .option("-q, --quiet", "no per-file progress lines")

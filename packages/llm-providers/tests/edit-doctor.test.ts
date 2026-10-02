@@ -98,15 +98,17 @@ describe("doctor", () => {
     // mode 600: on POSIX a world-readable key file is (correctly) a warning, which would mask the "ok" we assert below
     writeFileSync(path.join(project, "a.key"), "sk-live-0123456789abcdefgh", { mode: 0o600 });
     writeFileSync(path.join(project, ".opencode-atlas", "atlas.llm.yaml"), "providers:\n  - { id: anthropic, type: anthropic, credential: { kind: file, path: a.key } }\n");
-    const ok = doctor(base(project));
+    // bind the roles to Anthropic explicitly: the built-in default is the OpenCode harness (D-13), whose availability depends on the machine
+    const anthropicRoles = { ATLAS_LLM_PROVIDER: "anthropic" };
+    const ok = doctor(base(project, anthropicRoles));
     expect(ok.filter((f) => f.level === "error")).toEqual([]);
     expect(ok.find((f) => f.provider === "anthropic")?.level).toBe("ok");
 
     const clean = path.join(tmp, "proj3");
     mkdirSync(clean);
-    const missing = doctor(base(clean));
+    const missing = doctor(base(clean, anthropicRoles));
     expect(missing.filter((f) => f.level === "error").map((f) => f.message)).toEqual([expect.stringMatching(/^used by enrich, group-suggest but no credential: \$ANTHROPIC_API_KEY \(not set\)/)]);
-    const fine = doctor(base(clean, { ANTHROPIC_API_KEY: "sk-ant-0123456789abcdefgh" }));
+    const fine = doctor(base(clean, { ...anthropicRoles, ANTHROPIC_API_KEY: "sk-ant-0123456789abcdefgh" }));
     expect(fine.map((f) => f.level)).toEqual(["ok", "ok"]);
     expect(fine.at(-1)?.message).toBe("no problems found");
   });

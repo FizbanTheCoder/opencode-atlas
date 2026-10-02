@@ -216,7 +216,8 @@ powstała z `@wzmianki` w agencie bez `permission.task` ma `meta.direction: "unk
 
 ## Enrich (LLM)
 
-`atlas enrich` czyta prozę promptów agentów/skilli/komend przez model Anthropic i dokłada do grafu relacje, których
+`atlas enrich` czyta prozę promptów agentów/skilli/komend przez model LLM (domyślnie przez harness OpenCode — jego własne tokeny,
+bez klucza API; Anthropic, OpenRouter i inne to jedna flaga) i dokłada do grafu relacje, których
 statyczne reguły D1–D17 nie widzą: delegacje opisane słowami („pass the diff to the reviewer"), skille użyte po nazwie
 bez backticków, odczyt/zapis plików stanu z czasownikiem (D-5 opcja b). Każda taka krawędź ma `source: "llm"`,
 `confidence ≤ 0.95` i obowiązkowy `evidence` = dosłowny cytat z pliku. Do tego: `summary` (gdy brak w frontmatterze;
@@ -225,12 +226,19 @@ inaczej `meta.llmSummary`), `group` (tylko gdy węzeł nie ma grupy — D-6; ina
 
 ```bash
 pnpm atlas providers list                                           # skąd idą poświadczenia i jaki model ma rola enrich
-pnpm atlas enrich C:/sciezka/do/projektu --dry-run                 # „N files need an API call, M from cache" — bez klucza
-pnpm atlas enrich C:/sciezka/do/projektu --provider opencode       # bez klucza Anthropic: tokeny OpenCode (auth.json), `opencode run`
-export ANTHROPIC_API_KEY=sk-ant-…                                   # albo ANTHROPIC_AUTH_TOKEN / profil `ant auth login`
-pnpm atlas enrich C:/sciezka/do/projektu --out out/enriched.json   # wywołania API, merge, zapis grafu
+pnpm atlas enrich C:/sciezka/do/projektu --dry-run                 # „N files need an API call, M from cache" — bez wywołań
+pnpm atlas enrich C:/sciezka/do/projektu --out out/enriched.json   # domyślnie: harness OpenCode (`opencode run`, auth.json), bez klucza
+pnpm atlas enrich C:/sciezka/do/projektu --provider anthropic      # Anthropic: ANTHROPIC_API_KEY (albo ANTHROPIC_AUTH_TOKEN / `ant auth login`)
+pnpm atlas providers set --role enrich --provider opencode --model opencode/gpt-5-nano   # tańszy model w harnessie, na stałe
 pnpm atlas enrich C:/sciezka/do/projektu --dry-run                 # 0 files — wszystko w cache
 ```
+
+**Domyślny dostawca to OpenCode (D-13, 2026-10-02)**, tak samo jak w agent-eval: działa u każdego, kto ma OpenCode, bez klucza.
+Koszt: harness dokłada własny prompt systemowy (~13 tys. tokenów na wywołanie), więc przy modelu domyślnym OpenCode dwa pliki
+kosztowały ~0,07 USD (na żywo, `fixtures/synthetic`, komendy) — dla dużego projektu ustaw tańszy model (`providers set`
+powyżej) albo użyj `--provider anthropic` z kluczem. Klucze cache są per dostawca: `opencode:<model>` dla harnessu, goły id modelu
+dla Anthropic (stare cache Anthropic zostają ważne po `--provider anthropic`). Stare `ATLAS_MODEL` (id modelu Anthropic) nadal
+wiąże Anthropic, dopóki dostawca nie został wybrany jawnie.
 
 Opcje: `--out <plik>` (domyślnie `graph.json`), `--force` (ignoruj cache przy odczycie, ale zapisuj), `--dry-run`,
 `--cache-dir <katalog>`, `--provider <id>` i `--model <id>` (warstwa CLI ustawień LLM — patrz niżej), `--concurrency <n>` (4),
