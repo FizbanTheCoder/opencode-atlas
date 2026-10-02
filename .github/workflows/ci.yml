@@ -51,8 +51,18 @@ jobs:
       - name: Typecheck dashboard (Next.js)
         run: pnpm --filter agent-eval-dashboard exec tsc --noEmit
 
+      # Render validation compiles the d2 output with the real binary (S14). Linux installs it and REQUIRE_D2 turns a
+      # missing binary into a failure; Windows runs without d2 and skips only that test (Mermaid + Obsidian still run).
+      - name: Install d2 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://d2lang.com/install.sh | sh -s -- --version v0.7.1
+          d2 --version
+
       - name: Test (3 packages)
         run: pnpm test
+        env:
+          REQUIRE_D2: ${{ runner.os == 'Linux' && '1' || '' }}
 
       # The fixture intentionally contains lint errors (exit code 1); the smoke only checks that the scan + lint run
       # end-to-end on the built CLI and produce a non-empty JSON issue list.

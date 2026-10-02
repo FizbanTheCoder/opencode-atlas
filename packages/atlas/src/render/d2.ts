@@ -57,7 +57,9 @@ export const D2_OVERLAY_STYLES = {
   neverInvokedEdge: { stroke: "#D1D5DB" },
 } as const;
 
-const quote = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`;
+// d2 reads `$` inside a double-quoted string as the start of a substitution (`${var}`): command descriptions such as
+// "Deploy for environment $1" made the whole diagram uncompilable ("substitutions must begin on {"), so it is escaped too (S14).
+const quote = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/\r?\n/g, " ")}"`;
 
 export const truncate = (s: string, max = 60): string => (s.length <= max ? s : s.slice(0, max - 1).trimEnd() + "…");
 
