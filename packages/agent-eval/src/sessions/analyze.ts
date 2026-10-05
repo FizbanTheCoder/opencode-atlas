@@ -1,3 +1,4 @@
+import type { ExpectLookup } from './expect.js';
 import { applyTriage, type TriageEntry } from './triage.js';
 import type { AtlasGraph } from 'opencode-atlas';
 import { DEFAULT_THRESHOLDS, RULE_BY_ID, type Finding, type Severity, type SessionThresholds } from './findings.js';
@@ -41,6 +42,8 @@ export interface SessionReport {
   importedAt?: number;
   source: Session['source'];
   role: 'root' | 'child';
+  /** 0 = the conversation with the human, 1 = a subagent of it, 2 = a subagent of a subagent ... */
+  depth: number;
   parentId?: string;
   agent?: string;
   model?: string;
@@ -137,6 +140,8 @@ export interface AnalysisResult {
 }
 
 export interface AnalyzeOptions {
+  /** Expected behaviour (S25d): required steps per agent, stage order. */
+  expect?: ExpectLookup;
   /** Triage decisions (S25a): dismissed kinds of finding are removed, accepted ones are marked. */
   triage?: TriageEntry[];
   graph?: AtlasGraph;
@@ -312,21 +317,21 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
 
   // Only the roots and their loaded descendants take part; stray children without a root are analysed as roots too.
   const included = new Map<string, Session>();
-  const roleOf = new Map<string, { role: 'root' | 'child'; parentId?: string }>();
+  const roleOf = new Map<string, { role: 'root' | 'child'; parentId?: string; depth: number }>();
   for (const r of roots) {
     included.set(r.id, r);
-    roleOf.set(r.id, { role: 'root' });
-    const walk = (s: Session): void => {
+    roleOf.set(r.id, { role: 'root', depth: 0 });
+    const walk = (s: Session, depth: number): void => {
       for (const id of s.children) {
         const child = byId.get(id);
         if (child && !included.has(child.id)) {
           included.set(child.id, child);
-          roleOf.set(child.id, { role: 'child', parentId: s.id });
-          walk(child);
+          roleOf.set(child.id, { role: 'child', parentId: s.id, depth: depth + 1 });
+          walk(child, depth + 1);
         }
       }
     };
-    walk(r);
+    walk(r, 0);
   }
   const staged = withInheritedStages(roots, byId);
   const all = [...included.values()].map((s) => staged.get(s.id) ?? s);
@@ -341,7 +346,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
   };
 
   const findings: Finding[] = [];
-  for (const s of all) findings.push(...runRules(s, byId, structure, thresholds, roleOf.get(s.id)!.role === 'root'));
+  for (const s of all) findings.push(...runRules(s, byId, structure, thresholds, roleOf.get(s.id)!.role === 'root', options.expect));
   if (structure) findings.push(...aggregateStructureFindings(all, structure, rootOfSession));
   findings.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || a.sessionId.localeCompare(b.sessionId) || (a.turnIndex ?? 1e9) - (b.turnIndex ?? 1e9));
   const triaged = applyTriage(findings, options.triage ?? []);
@@ -369,6 +374,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
       ...(s.importedAt !== undefined ? { importedAt: s.importedAt } : {}),
       source: s.source,
       role: role.role,
+      depth: role.depth,
       ...(role.parentId ? { parentId: role.parentId } : {}),
       ...(s.agent ? { agent: s.agent } : {}),
       ...(s.model ? { model: s.model } : {}),

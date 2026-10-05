@@ -32,7 +32,8 @@ interface Header {
 interface TriageEntry { key: string; rule: string; agent?: string; tool?: string; status: 'dismissed' | 'accepted'; note?: string; at: string }
 interface Draft { fileName: string; agent: string; yaml: string; covers: string[]; notCovered: Array<{ rule: string }>; cases: number; written: boolean; skipped?: string }
 
-const MAX_SELECTED = 10;
+// root flows analysed together; subagent sessions (any depth) never count
+const MAX_SELECTED = 50;
 const card: React.CSSProperties = { backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.25rem', marginBottom: '1.25rem' };
 const h2: React.CSSProperties = { fontSize: '1rem', fontWeight: 600, margin: '0 0 0.75rem', color: '#e2e8f0' };
 const input: React.CSSProperties = { backgroundColor: '#0f172a', color: '#e2e8f0', border: '1px solid #334155', borderRadius: '0.375rem', padding: '0.4rem 0.6rem', fontSize: '0.85rem' };
@@ -207,6 +208,14 @@ export default function SessionsPage() {
       setSimilar(r.groups);
     });
 
+  const autolink = () =>
+    run('autolink', async () => {
+      const r = await api<{ linked: Array<{ child: string; parent: string }>; ambiguous: Array<{ child: string }>; unmatched: string[] }>('/api/sessions/autolink', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project }) });
+      await refresh(project);
+      setAnalysis(null);
+      setMessage({ kind: r.ambiguous.length || r.unmatched.length ? 'err' : 'ok', text: `${r.linked.length} subagent session(s) linked to the delegation that started them${r.ambiguous.length ? `; ${r.ambiguous.length} ambiguous (link by hand with “Make subagent of…”)` : ''}${r.unmatched.length ? `; ${r.unmatched.length} without a matching delegation` : ''}` });
+    });
+
   const genEvals = (write: boolean) =>
     run('evals', async () => {
       const r = await api<{ drafts: Draft[]; directory?: string }>('/api/sessions/evals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected, write }) });
@@ -219,6 +228,22 @@ export default function SessionsPage() {
   const allTags = [...new Set(allRoots.flatMap((h) => h.tags ?? []))].sort();
   const roots = tagFilter ? allRoots.filter((h) => h.tags?.includes(tagFilter)) : allRoots;
   const childrenOf = (h: Header) => h.childIds.map((id) => headers.find((x) => x.id === id)).filter((x): x is Header => !!x);
+  /** All stored descendants of a session with their depth (1 = direct subagent), parents before children. */
+  const descendantsOf = (h: Header): Array<{ h: Header; depth: number }> => {
+    const out: Array<{ h: Header; depth: number }> = [];
+    const seen = new Set([h.id]);
+    const walk = (x: Header, depth: number): void => {
+      for (const c of childrenOf(x)) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        out.push({ h: c, depth });
+        walk(c, depth + 1);
+      }
+    };
+    walk(h, 1);
+    return out;
+  };
+  const maybeOrphans = allRoots.filter((h) => /\(@?[^()\s]+\s+subagent\)\s*$/i.test(h.title)).length;
 
   return (
     <div>
@@ -275,7 +300,7 @@ export default function SessionsPage() {
                         <td style={td}>{h.turns}</td>
                         <td style={td}>{h.toolCalls}</td>
                         <td style={td}>{h.tokensEstimated ? '~' : ''}{fmtTok(h.tokens)}</td>
-                        <td style={td}>{childrenOf(h).length}/{h.childIds.length} imported</td>
+                        <td style={td}>{descendantsOf(h).length} stored{h.childIds.length > childrenOf(h).length ? `, ${h.childIds.length - childrenOf(h).length} direct not imported` : ''}</td>
                         <td style={td}>
                           <button style={btnGhost} disabled={!!busy} onClick={() => rename(h)}>Name</button>{' '}
                           <button style={btnGhost} disabled={!!busy} onClick={() => editTags(h)}>Tags</button>{' '}
@@ -286,8 +311,8 @@ export default function SessionsPage() {
                           <button style={btnGhost} disabled={!!busy} onClick={() => { void remove(h.id); }}>Remove</button>
                         </td>
                       </tr>
-                      {childrenOf(h).map((c) => (
-                        <tr key={c.id}><td style={td}></td><td style={{ ...td, paddingLeft: '1.6rem' }}>└ {c.label ? <strong>{c.label}</strong> : c.title || c.id}<div style={muted}>{c.id}</div></td><td style={td}>{fmtDate(c.importedAt)}</td><td style={td}>{c.agent ?? '?'}</td><td style={td}>{c.turns}</td><td style={td}>{c.toolCalls}</td><td style={td}>{c.tokensEstimated ? '~' : ''}{fmtTok(c.tokens)}</td><td style={td}></td><td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => rename(c)}>Name</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void patch({ id: c.id, parentId: null }); }}>Detach</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void remove(c.id); }}>Remove</button></td></tr>
+                      {descendantsOf(h).map(({ h: c, depth }) => (
+                        <tr key={c.id}><td style={td}></td><td style={{ ...td, paddingLeft: `${0.6 + depth * 1.2}rem` }}>└ {c.label ? <strong>{c.label}</strong> : c.title || c.id}<div style={muted}>{c.id}</div></td><td style={td}>{fmtDate(c.importedAt)}</td><td style={td}>{c.agent ?? '?'}</td><td style={td}>{c.turns}</td><td style={td}>{c.toolCalls}</td><td style={td}>{c.tokensEstimated ? '~' : ''}{fmtTok(c.tokens)}</td><td style={td}></td><td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => rename(c)}>Name</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void patch({ id: c.id, parentId: null }); }}>Detach</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void remove(c.id); }}>Remove</button></td></tr>
                       ))}
                     </React.Fragment>
                   ))}
@@ -322,9 +347,10 @@ export default function SessionsPage() {
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
               <button style={btnGhost} disabled={selected.length < 2 || !!busy} onClick={() => { void compare({ ids: selected }); }}>{busy === 'compare' ? 'Comparing…' : `Compare ${selected.length >= 2 ? selected.length : ''} selected`}</button>
               <button style={btnGhost} disabled={allRoots.length < 2 || !!busy} onClick={() => { void suggest(); }}>Find similar sessions</button>
+              {maybeOrphans > 0 && <button style={btnGhost} disabled={!!busy} onClick={() => { void autolink(); }}>Link {maybeOrphans} loose subagent session(s)</button>}
               <button style={btn} disabled={selected.length === 0 || !!busy} onClick={analyze}>{busy === 'analyze' ? 'Analysing…' : `Analyse ${selected.length || ''} session(s)`}</button>
               <button style={btnGhost} disabled={roots.length === 0} onClick={() => setSelected(roots.filter((h) => !h.unreadable).slice(0, MAX_SELECTED).map((h) => h.id))}>Select newest {MAX_SELECTED}{tagFilter ? ` tagged ${tagFilter}` : ''}</button>
-              {roots.length > MAX_SELECTED && <span style={muted}>You can store more; analyse up to {MAX_SELECTED} at a time. A subagent session attached to a session is analysed together with it as one whole and does not count towards the {MAX_SELECTED}.</span>}
+              {roots.length > MAX_SELECTED && <span style={muted}>You can store more; analyse up to {MAX_SELECTED} main sessions at a time. Subagent sessions, at any depth, are analysed together with the session that started them and never count towards the {MAX_SELECTED}.</span>}
             </div>
           </div>
         </>
@@ -405,10 +431,12 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
         {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} onDecide={busy ? undefined : onDecide} />)}
       </div>
 
+      {a.sessions.some((x) => x.depth > 0) && <HierarchyView a={a} onOpen={setOpenSession} />}
+
       <div style={card}>
         <h2 style={h2}>What happened, step by step</h2>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-          {a.sessions.map((s) => <button key={s.id} style={openSession === s.id ? btn : btnGhost} onClick={() => setOpenSession(s.id)}>{s.role === 'child' ? '└ ' : ''}{s.label ?? s.agent ?? s.title ?? s.id} <span style={{ opacity: 0.7 }}>({s.findingIds.length})</span></button>)}
+          {a.sessions.map((s) => <button key={s.id} style={openSession === s.id ? btn : btnGhost} onClick={() => setOpenSession(s.id)}>{s.depth > 0 ? `${'· '.repeat(s.depth - 1)}└ ` : ''}{s.label ?? s.agent ?? s.title ?? s.id} <span style={{ opacity: 0.7 }}>({s.findingIds.length})</span></button>)}
         </div>
         {report ? <Timeline report={report} findings={byId} /> : <p style={muted}>Choose a session above.</p>}
       </div>
@@ -656,6 +684,44 @@ function CompareView({ c }: { c: CompareResult }) {
           </table>
         </details>
       )}
+    </div>
+  );
+}
+
+function HierarchyView({ a, onOpen }: { a: AnalysisResult; onOpen: (id: string) => void }) {
+  const kids = (id: string): SessionReport[] => a.sessions.filter((x) => x.parentId === id);
+  const roots = a.sessions.filter((x) => x.depth === 0);
+  const total = Math.max(1, a.aggregate.totals.tokens.input + a.aggregate.totals.tokens.output + a.aggregate.totals.tokens.reasoning + a.aggregate.totals.tokens.cacheRead + a.aggregate.totals.tokens.cacheWrite);
+  const levels = Math.max(...a.sessions.map((x) => x.depth)) + 1;
+  const est = a.aggregate.totals.tokensEstimated ? '~' : '';
+  const rows: Array<{ s: SessionReport; depth: number }> = [];
+  const walk = (s: SessionReport, depth: number): void => {
+    rows.push({ s, depth });
+    for (const k of kids(s.id)) walk(k, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return (
+    <div style={card}>
+      <h2 style={h2}>Hierarchy ({levels} level{levels === 1 ? '' : 's'}, {a.sessions.length} sessions)</h2>
+      <p style={muted}>Own = this session alone; subtree = it and every subagent below it. Share = of all tokens in the analysis.</p>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead><tr><th style={th}>Session</th><th style={th}>Own tokens</th><th style={th}>Subtree tokens</th><th style={th}>Share</th><th style={th}>Subtree time</th><th style={th}>Findings (own)</th></tr></thead>
+        <tbody>
+          {rows.map(({ s, depth }) => {
+            const sub = sumTok(s.withChildren.tokens);
+            return (
+              <tr key={s.id}>
+                <td style={{ ...td, paddingLeft: `${0.6 + depth * 1.4}rem` }}>{depth > 0 ? '└ ' : ''}<a style={{ color: '#7dd3fc', cursor: 'pointer' }} onClick={() => onOpen(s.id)}>{s.label ?? s.agent ?? s.title ?? s.id}</a>{depth > 0 && s.agent && s.label ? <span style={muted}> · {s.agent}</span> : null}</td>
+                <td style={td}>{est}{fmtTok(sumTok(s.totals.tokens))}</td>
+                <td style={td}>{est}{fmtTok(sub)}</td>
+                <td style={td}>{Math.round((sub / total) * 100)}%</td>
+                <td style={td}>{fmtMs(s.withChildren.durationMs)}</td>
+                <td style={td}>{s.findingIds.length}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

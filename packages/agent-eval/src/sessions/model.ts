@@ -120,4 +120,5 @@ export const addTokens = (a: TokenCounts, b: Partial<TokenCounts> | undefined): 
 /** Total tokens counted the way providers bill the prompt side: fresh input + cache reads + cache writes + output + reasoning. */
 export const totalTokens = (t: TokenCounts): number => t.input + t.output + t.reasoning + t.cacheRead + t.cacheWrite;
 
-export const MAX_SESSIONS_PER_ANALYSIS = 10;
+/** Root flows analysed together. Subagent sessions (any depth) never count towards it. */
+export const MAX_SESSIONS_PER_ANALYSIS = 50;

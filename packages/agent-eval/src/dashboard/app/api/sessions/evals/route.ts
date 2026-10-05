@@ -30,6 +30,7 @@ export async function POST(request: NextRequest) {
       ...(Array.isArray(body.ids) ? { ids: body.ids.map(String) } : {}),
       ...(scope.atlasConfig ? { atlasConfig: scope.atlasConfig } : {}),
       ...(scope.thresholds ? { thresholds: scope.thresholds } : {}),
+      ...(scope.expect ? { expect: scope.expect } : {}),
     });
     const drafts = generateEvalDrafts(sessions, analysis.findings);
     const out = drafts.map((d) => ({ fileName: d.fileName, agent: d.agent, yaml: d.yaml, covers: d.covers, notCovered: d.notCovered, cases: d.spec.test_cases.length, written: false, skipped: undefined as string | undefined }));

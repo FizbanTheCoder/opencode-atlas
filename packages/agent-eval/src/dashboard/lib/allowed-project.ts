@@ -18,6 +18,8 @@ interface StoredProject {
   atlasConfig?: string;
   /** Overrides of the session-analysis rule thresholds (S25a), e.g. { "largeToolOutputChars": 50000 }. */
   sessionThresholds?: Record<string, unknown>;
+  /** Expected behaviour for the session analyser (S25d): { stages, agents: { name: { requireSkills, requireDelegations, requireTools, forbidTools } }, mineInstructions }. */
+  sessionExpect?: Record<string, unknown>;
 }
 
 function storedProjects(): StoredProject[] {
@@ -56,6 +58,14 @@ export function projectSessionThresholds(rawProject: string): Record<string, unk
   const project = resolve(rawProject);
   const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
   const t = stored?.sessionThresholds;
+  return t && typeof t === 'object' && !Array.isArray(t) ? t : undefined;
+}
+
+/** Expected-behaviour config of an allowlisted project (validated later by the analyser), or undefined. */
+export function projectSessionExpect(rawProject: string): Record<string, unknown> | undefined {
+  const project = resolve(rawProject);
+  const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
+  const t = stored?.sessionExpect;
   return t && typeof t === 'object' && !Array.isArray(t) ? t : undefined;
 }
 

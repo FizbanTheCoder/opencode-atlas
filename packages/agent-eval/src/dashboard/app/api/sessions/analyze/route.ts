@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
       ...(Array.isArray(body.ids) ? { ids: body.ids.map(String) } : {}),
       ...(scope.atlasConfig ? { atlasConfig: scope.atlasConfig } : {}),
       ...(scope.thresholds ? { thresholds: scope.thresholds } : {}),
+      ...(scope.expect ? { expect: scope.expect } : {}),
     });
     return NextResponse.json({ analysis, ...(warning ? { warning } : {}) });
   } catch (e) {

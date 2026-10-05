@@ -15,7 +15,7 @@ import { median } from './util.js';
 // ---------- path ----------
 
 export interface PathStep {
-  /** `agent:<name>` (an agent starts working), `task→<subagent>`, `skill:<name>`, or a tool name. */
+  /** `agent:<name>` (an agent starts working), `stage:<name>` (the orchestrator enters a stage), `task→<subagent>`, `skill:<name>`, or a tool name. */
   key: string;
   /** Consecutive repeats are collapsed. */
   count: number;
@@ -36,8 +36,13 @@ export function pathOf(root: Session, byId: ReadonlyMap<string, Session>): PathS
     if (seen.has(s.id) || steps.length > MAX_PATH_STEPS) return;
     seen.add(s.id);
     let agent: string | undefined;
+    let stage: string | undefined;
     for (const turn of s.turns) {
       if (turn.role !== 'assistant') continue;
+      if (turn.stage && turn.stage !== stage && s === root) {
+        stage = turn.stage;
+        push(`stage:${stage}`);
+      }
       if (turn.agent && turn.agent !== agent) {
         agent = turn.agent;
         push(`agent:${agent}`);

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
-import { analyzeStored, compareStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
+import { analyzeStored, autoLinkSubagents, compareStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
 import { clearTriage, loadTriage, setTriage } from '../sessions/triage.js';
 import { attachSession, cleanTags, labelSession, setTags, deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
 import { resolveDbPath } from './db-path.js';
@@ -78,12 +78,13 @@ common(sessionsCommand.command('analyze').description('Analyse stored sessions (
   .argument('[ids...]', 'root session ids (1-10)')
   .option('--atlas-config <file>', 'atlas config kept outside the project (groups etc.)')
   .option('--thresholds <file>', 'JSON file overriding rule thresholds, e.g. {"largeToolOutputChars": 50000}')
+  .option('--expect <file>', 'JSON file with expected behaviour: {"stages": [...], "agents": {"name": {"requireSkills": [...]}}}')
   .option('--format <fmt>', 'table | md | json', 'table')
   .option('--out <file>', 'write the report to a file instead of stdout')
-  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; format: string; out?: string }) => {
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; expect?: string; format: string; out?: string }) => {
     try {
       const { dir, key, project } = setup(opts);
-      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}) });
+      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}), ...(opts.expect ? { expect: JSON.parse(readFileSync(resolve(opts.expect), 'utf-8')) as unknown } : {}) });
       if (warning) console.error(`warning: ${warning}`);
       const text = opts.format === 'json' ? JSON.stringify(analysis, null, 2) + '\n' : formatAnalysis(analysis, opts.format === 'md' ? 'md' : 'table');
       if (opts.out) {
@@ -100,12 +101,13 @@ common(sessionsCommand.command('evals').description('Generate eval drafts from t
   .argument('[ids...]', 'root session ids (1-10)')
   .option('--atlas-config <file>', 'atlas config kept outside the project')
   .option('--thresholds <file>', 'JSON file overriding rule thresholds')
+  .option('--expect <file>', 'JSON file with expected behaviour (see analyze --help)')
   .option('--evals-dir <dir>', 'evals directory (default: <project>/evals, then config evals_dir)')
   .option('--dry-run', 'print what would be written')
-  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; evalsDir?: string; dryRun?: boolean }) => {
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; expect?: string; evalsDir?: string; dryRun?: boolean }) => {
     try {
       const { dir, key, project } = setup(opts);
-      const { analysis, sessions } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}) });
+      const { analysis, sessions } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}), ...(opts.expect ? { expect: JSON.parse(readFileSync(resolve(opts.expect), 'utf-8')) as unknown } : {}) });
       const drafts = generateEvalDrafts(sessions, analysis.findings);
       if (drafts.length === 0) return void console.log('no draft: the sessions have no root agent or no user message to replay');
       const evalsDir = resolve(opts.evalsDir ?? (existsSync(join(project, 'evals')) ? join(project, 'evals') : loadConfig().evals_dir));
@@ -209,6 +211,16 @@ common(sessionsCommand.command('compare').description('Compare sessions (each id
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;
     }
+  });
+
+common(sessionsCommand.command('autolink').description('Link subagent sessions (titled "... (@agent subagent)") to the delegation that started them, at any depth'))
+  .action((opts: Common) => {
+    const { dir, key } = setup(opts);
+    const r = autoLinkSubagents(dir, key);
+    for (const l of r.linked) console.log(`linked ${l.child} -> ${l.parent} (${l.how})`);
+    for (const a of r.ambiguous) console.log(`ambiguous ${a.child}: could belong to ${a.candidates.join(', ')} — use \`sessions attach\``);
+    for (const u of r.unmatched) console.log(`no delegation found for ${u}`);
+    if (r.linked.length + r.ambiguous.length + r.unmatched.length === 0) console.log('nothing to link');
   });
 
 common(sessionsCommand.command('rm').description('Remove stored sessions')).argument('<ids...>').action((ids: string[], opts: Common) => {

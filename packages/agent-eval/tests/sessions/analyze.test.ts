@@ -81,8 +81,8 @@ describe('analyzeSessions', () => {
     const cheap = (n: number) => session(`ses_c${n}`, [U('x'), A('ok', { cost: 0.01, durationMs: 1000 })]);
     const costly = session('ses_big', [U('x'), A('ok', { cost: 0.5, durationMs: 90_000 })]);
     expect(analyzeSessions([cheap(1), cheap(2), costly]).aggregate.outliers.some((o) => o.includes('cost'))).toBe(true);
-    expect(() => analyzeSessions(Array.from({ length: MAX_SESSIONS_PER_ANALYSIS + 1 }, (_, i) => cheap(i)))).toThrow(/at most 10 sessions/);
-    expect(analyzeSessions(Array.from({ length: MAX_SESSIONS_PER_ANALYSIS }, (_, i) => cheap(i))).rootCount).toBe(10);
+    expect(() => analyzeSessions(Array.from({ length: MAX_SESSIONS_PER_ANALYSIS + 1 }, (_, i) => cheap(i)))).toThrow(/at most 50 sessions/);
+    expect(analyzeSessions(Array.from({ length: MAX_SESSIONS_PER_ANALYSIS }, (_, i) => cheap(i))).rootCount).toBe(MAX_SESSIONS_PER_ANALYSIS);
   });
 
   it('a subagent session inherits the stage the parent was in when it delegated; agent working time is reported next to wall-clock', () => {
