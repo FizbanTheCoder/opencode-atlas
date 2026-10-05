@@ -32,6 +32,9 @@ interface Header {
 interface TriageEntry { key: string; rule: string; agent?: string; tool?: string; status: 'dismissed' | 'accepted'; note?: string; at: string }
 interface FixText { text: string; problems: number; omitted: number; tokens: number }
 interface FixOpts { format: 'prompt' | 'issue'; lang: 'en' | 'pl'; minSeverity: 'error' | 'warning' | 'info'; findingIds?: string[] }
+interface ReviewPreviewT { items: Array<{ id: string; label: string; chars: number; text: string }>; totalChars: number; estTokens: number }
+interface ReviewResultT { id: string; target: string; mode: 'verify' | 'opinion'; verdict: string; reason: string; clarity?: number; problems?: string[] }
+interface ReviewResp { sent: boolean; preview: ReviewPreviewT; results?: ReviewResultT[]; errors?: Array<{ id: string; error: string }>; tokens?: { input: number; output: number }; provider: string; model: string }
 interface Draft { fileName: string; agent: string; yaml: string; covers: string[]; notCovered: Array<{ rule: string }>; cases: number; written: boolean; skipped?: string }
 
 // root flows analysed together; subagent sessions (any depth) never count
@@ -80,6 +83,7 @@ export default function SessionsPage() {
   const [triage, setTriage] = useState<TriageEntry[]>([]);
   const [tagFilter, setTagFilter] = useState('');
   const [fix, setFix] = useState<FixText | null>(null);
+  const [review, setReview] = useState<ReviewResp | null>(null);
   const [comparison, setComparison] = useState<CompareResult | null>(null);
   const [similar, setSimilar] = useState<Array<{ ids: string[]; title: string }> | null>(null);
   const [compareTags, setCompareTags] = useState<string[]>([]);
@@ -193,6 +197,7 @@ export default function SessionsPage() {
       setAnalysis(r.analysis);
       setComparison(null);
       setFix(null);
+      setReview(null);
       setWarning(r.warning ?? '');
       setDrafts(null);
       setOpenSession((cur) => (r.analysis.sessions.some((s) => s.id === cur) ? cur : (r.analysis.sessions.find((s) => s.role === 'root')?.id ?? '')));
@@ -225,6 +230,12 @@ export default function SessionsPage() {
       const r = await api<FixText>('/api/sessions/fixprompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected, ...o }) });
       setFix(r);
       setTimeout(() => document.getElementById('fix-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    });
+
+  const doReview = (mode: 'verify' | 'opinion', confirm: boolean, findingIds?: string[]) =>
+    run('review', async () => {
+      const r = await api<ReviewResp>('/api/sessions/review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected, mode, confirm, ...(findingIds ? { findingIds } : {}) }) });
+      setReview(r);
     });
 
   const genEvals = (write: boolean) =>
@@ -382,12 +393,12 @@ export default function SessionsPage() {
 
       {comparison && <CompareView c={comparison} />}
 
-      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} fix={fix} onFix={makeFix} />}
+      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} fix={fix} onFix={makeFix} review={review} onReview={doReview} />}
     </div>
   );
 }
 
-function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide, fix, onFix }: {
+function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide, fix, onFix, review, onReview }: {
   analysis: AnalysisResult;
   warning: string;
   openSession: string;
@@ -398,6 +409,8 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
   onDecide: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void;
   fix: FixText | null;
   onFix: (o: FixOpts) => void;
+  review: ReviewResp | null;
+  onReview: (mode: 'verify' | 'opinion', confirm: boolean, findingIds?: string[]) => void;
 }) {
   const a = analysis;
   const est = a.aggregate.totals.tokensEstimated ? '~' : '';
@@ -409,6 +422,8 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
   const [fixLang, setFixLang] = useState<'en' | 'pl'>('en');
   const [fixSev, setFixSev] = useState<'error' | 'warning' | 'info'>('warning');
   const [copied, setCopied] = useState(false);
+  const [reviewMode, setReviewMode] = useState<'verify' | 'opinion'>('verify');
+  const verdicts = new Map((review?.results ?? []).filter((x) => x.mode === 'verify').map((x) => [x.target, x]));
 
   return (
     <>
@@ -445,7 +460,7 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
         </div>
         {shown.length === 0 && <p style={muted}>No findings in this view.</p>}
         {a.suppressed > 0 && <p style={muted}>{a.suppressed} finding(s) hidden: those kinds were dismissed as false alarms (see Triage decisions above).</p>}
-        {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} onDecide={busy ? undefined : onDecide} onFix={busy ? undefined : () => onFix({ format: fixFormat, lang: fixLang, minSeverity: 'info', findingIds: [f.id] })} />)}
+        {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} onDecide={busy ? undefined : onDecide} onFix={busy ? undefined : () => onFix({ format: fixFormat, lang: fixLang, minSeverity: 'info', findingIds: [f.id] })} verdict={verdicts.get(f.id)} />)}
       </div>
 
       <div id="fix-card" style={card}>
@@ -463,6 +478,26 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
             <p style={muted}>{fix.problems} problem(s){fix.omitted ? `, ${fix.omitted} more omitted` : ''} · ~{fix.tokens} tokens</p>
             <textarea readOnly value={fix.text} style={{ ...input, width: '100%', height: '18rem', boxSizing: 'border-box', fontFamily: 'ui-monospace, monospace', fontSize: '0.78rem' }} />
           </>
+        )}
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>Ask a model to double-check (optional)</h2>
+        <p style={muted}>Off by default. “Preview” shows exactly what would be sent and to which model; nothing leaves this machine until you press “Send”. Uses the <code>judge</code> role of agent-eval (see Settings), costs tokens, and the answers are the opinion of a model — shown as such, they never change a finding.</p>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <select style={input} value={reviewMode} onChange={(e) => setReviewMode(e.target.value as 'verify' | 'opinion')}><option value="verify">Verify warnings and errors (false alarm?)</option><option value="opinion">Opinion on the final reply of each session</option></select>
+          <button style={btnGhost} disabled={!!busy} onClick={() => onReview(reviewMode, false)}>Preview what would be sent</button>
+          {review && !review.sent && review.preview.items.length > 0 && <button style={btn} disabled={!!busy} onClick={() => onReview(reviewMode, true)}>Send {review.preview.items.length} item(s) to {review.provider}/{review.model}</button>}
+        </div>
+        {review && (
+          <div style={{ marginTop: '0.6rem' }}>
+            <p style={muted}>{review.sent ? 'Sent' : 'Would send'} {review.preview.items.length} item(s) · ~{review.preview.estTokens} input tokens · {review.provider}/{review.model}{review.tokens ? ` · used ${review.tokens.input} in / ${review.tokens.output} out` : ''}</p>
+            {review.preview.items.length === 0 && <p style={muted}>Nothing to review for this mode.</p>}
+            {!review.sent && review.preview.items.map((i) => <details key={i.id}><summary style={{ cursor: 'pointer', fontSize: '0.82rem' }}>{i.label} <span style={muted}>({i.chars} chars)</span></summary><pre style={pre}>{i.text}</pre></details>)}
+            {review.results?.filter((x) => x.mode === 'opinion').map((x) => <div key={x.id} style={{ fontSize: '0.82rem', marginBottom: '0.3rem' }}><strong>{x.target}</strong>: served the request — {x.verdict}{x.clarity ? `, clarity ${x.clarity}/5` : ''} — {x.reason}{x.problems?.length ? ` (${x.problems.join('; ')})` : ''}</div>)}
+            {review.results?.filter((x) => x.mode === 'verify').map((x) => <div key={x.id} style={{ fontSize: '0.82rem' }}>{x.id.replace('verify:', '')}: <strong>{x.verdict}</strong> — {x.reason}</div>)}
+            {review.errors?.map((e) => <div key={e.id} style={{ ...muted, color: '#f87171' }}>failed {e.id}: {e.error}</div>)}
+          </div>
         )}
       </div>
 
@@ -525,7 +560,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   return <div><div style={{ fontSize: '1.3rem', fontWeight: 600 }}>{value}</div><div style={muted}>{label}</div>{sub && <div style={muted}>{sub}</div>}</div>;
 }
 
-function FindingCard({ f, onOpen, onDecide, onFix }: { f: Finding; onOpen?: () => void; onDecide?: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void; onFix?: () => void }) {
+function FindingCard({ f, onOpen, onDecide, onFix, verdict }: { f: Finding; onOpen?: () => void; onDecide?: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void; onFix?: () => void; verdict?: ReviewResultT }) {
   return (
     <div style={{ borderLeft: `3px solid ${SEV_COLOR[f.severity] ?? '#64748b'}`, padding: '0.4rem 0.8rem', marginBottom: '0.8rem' }}>
       <div><Badge sev={f.severity} /><strong>{f.title}</strong> <span style={muted}>{f.rule}</span></div>
@@ -538,6 +573,7 @@ function FindingCard({ f, onOpen, onDecide, onFix }: { f: Finding; onOpen?: () =
       {f.evidence && <pre style={pre}>{f.evidence}</pre>}
       {f.impact && <div style={muted}>Impact{f.impact.estimated ? ' (estimated)' : ''}: {[f.impact.tokens ? `~${fmtTok(f.impact.tokens)} tokens` : '', f.impact.ms ? `~${fmtMs(f.impact.ms)}` : ''].filter(Boolean).join(', ')}</div>}
       <div style={{ fontSize: '0.82rem', color: '#7dd3fc', marginTop: '0.25rem' }}>→ {f.recommendation}</div>
+      {verdict && <div style={{ ...muted, color: verdict.verdict === 'false-alarm' ? '#4ade80' : verdict.verdict === 'real' ? '#f87171' : '#94a3b8' }}>Model opinion: {verdict.verdict}{verdict.reason ? ` — ${verdict.reason}` : ''}</div>}
       {f.triage && <div style={{ ...muted, color: '#fbbf24' }}>Known problem{f.triage.note ? `: ${f.triage.note}` : ''}</div>}
       {onDecide && !f.triage && (
         <div style={{ marginTop: '0.3rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
