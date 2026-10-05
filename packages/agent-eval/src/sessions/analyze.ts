@@ -41,6 +41,8 @@ export interface SessionReport {
   createdAt?: number;
   updatedAt?: number;
   totals: Session['totals'];
+  /** Sum of the assistant turns’ durations (time agents worked, delegations included) — `totals.durationMs` is wall-clock incl. human waiting. */
+  agentMs: number;
   /** This session plus every loaded descendant. */
   withChildren: { tokens: TokenCounts; cost: number; durationMs: number; sessions: number; tokensEstimated: boolean };
   /** Child sessions the tool calls refer to, and whether they were imported. */
@@ -115,7 +117,7 @@ export interface AnalysisResult {
   sessions: SessionReport[];
   findings: Finding[];
   aggregate: {
-    totals: { tokens: TokenCounts; cost: number; durationMs: number; turns: number; toolCalls: number; tokensEstimated: boolean };
+    totals: { tokens: TokenCounts; cost: number; durationMs: number; agentMs: number; turns: number; toolCalls: number; tokensEstimated: boolean };
     agents: AgentStat[];
     delegations: DelegationStat[];
     stages: StageStat[];
@@ -224,8 +226,31 @@ function selfMs(turn: Turn): number {
   return Math.max(0, turn.durationMs - waiting);
 }
 
+/** Root sessions an agent must have run in before “declared but never used” is a verdict rather than a coincidence. */
+export const MIN_ROOTS_FOR_UNUSED = 2;
+
+/**
+ * Child sessions (a subagent's work) carry no `phase:` line of their own: every turn without a stage inherits the stage the parent was
+ * in when it made the delegation, so “what happened at which stage” also covers the subagents. Returns clones; inputs are untouched.
+ */
+function withInheritedStages(roots: Session[], byId: ReadonlyMap<string, Session>): Map<string, Session> {
+  const out = new Map<string, Session>();
+  const visit = (s: Session, inherited: string | undefined): void => {
+    const withStage = inherited ? { ...s, turns: s.turns.map((t) => (t.stage ? t : { ...t, stage: inherited })) } : s;
+    out.set(s.id, withStage);
+    for (const t of s.turns) {
+      for (const c of t.toolCalls) {
+        const child = c.childSessionId ? byId.get(c.childSessionId) : undefined;
+        if (child && !out.has(child.id)) visit(child, stageBefore(withStage.turns, t.index) ?? inherited);
+      }
+    }
+  };
+  for (const r of roots) visit(r, undefined);
+  return out;
+}
+
 /** Findings that need several sessions to be credible: declared but never used skills / delegations. */
-function aggregateStructureFindings(sessions: Session[], structure: GraphStructure): Finding[] {
+function aggregateStructureFindings(sessions: Session[], structure: GraphStructure, rootOf: (sessionId: string) => string): Finding[] {
   const ran = new Map<string, { id: string; name: string; turns: number; sessions: Set<string>; first: Session }>();
   const loadedSkills = new Map<string, Set<string>>();
   const delegated = new Map<string, Set<string>>();
@@ -236,7 +261,7 @@ function aggregateStructureFindings(sessions: Session[], structure: GraphStructu
       if (!id) continue;
       const entry = ran.get(id) ?? ran.set(id, { id, name: t.agent, turns: 0, sessions: new Set(), first: s }).get(id)!;
       entry.turns++;
-      entry.sessions.add(s.id);
+      entry.sessions.add(rootOf(s.id));
       for (const c of t.toolCalls) {
         const skill = c.tool === 'skill' ? c.skill : /[\\/]skills[\\/]([^\\/]+)[\\/]SKILL\.md/i.exec(String(c.input['filePath'] ?? c.input['path'] ?? ''))?.[1];
         const sid = skill ? structure.skillId(skill) : undefined;
@@ -248,7 +273,8 @@ function aggregateStructureFindings(sessions: Session[], structure: GraphStructu
   }
   const out: Finding[] = [];
   for (const a of ran.values()) {
-    const where = `ran ${a.turns} turn(s) in ${a.sessions.size} session(s)`;
+    if (a.sessions.size < MIN_ROOTS_FOR_UNUSED) continue; // one flow proves nothing: the agent may legitimately not need the skill / delegation there
+    const where = `ran ${a.turns} turn(s) across ${a.sessions.size} separate sessions`;
     for (const skillId of structure.declaredSkills(a.name)) {
       if (loadedSkills.get(a.id)?.has(skillId)) continue;
       out.push(aggregateFinding('skill-never-loaded', a, `${structure.nodeName(a.id)} never loaded ${structure.nodeName(skillId)}`, `${structure.nodeName(a.id)} declares the skill ${structure.nodeName(skillId)} but ${where} without loading it.`, structure));
@@ -292,11 +318,21 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
     };
     walk(r);
   }
-  const all = [...included.values()];
+  const staged = withInheritedStages(roots, byId);
+  const all = [...included.values()].map((s) => staged.get(s.id) ?? s);
+  const rootOfSession = (id: string): string => {
+    let cur = id;
+    for (let i = 0; i < 20; i++) {
+      const parent = roleOf.get(cur)?.parentId;
+      if (!parent) return cur;
+      cur = parent;
+    }
+    return cur;
+  };
 
   const findings: Finding[] = [];
   for (const s of all) findings.push(...runRules(s, byId, structure, thresholds, roleOf.get(s.id)!.role === 'root'));
-  if (structure) findings.push(...aggregateStructureFindings(all, structure));
+  if (structure) findings.push(...aggregateStructureFindings(all, structure, rootOfSession));
   findings.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || a.sessionId.localeCompare(b.sessionId) || (a.turnIndex ?? 1e9) - (b.turnIndex ?? 1e9));
 
   const reports: SessionReport[] = all.map((s) => {
@@ -323,6 +359,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
       ...(s.createdAt !== undefined ? { createdAt: s.createdAt } : {}),
       ...(s.updatedAt !== undefined ? { updatedAt: s.updatedAt } : {}),
       totals: s.totals,
+      agentMs: s.turns.reduce((n, t) => n + (t.role === 'assistant' ? t.durationMs ?? 0 : 0), 0),
       withChildren,
       children: s.children.map((id) => ({ id, loaded: byId.has(id), ...(subagentOf.has(id) ? { subagent: subagentOf.get(id)! } : {}) })),
       warnings: s.warnings,
@@ -341,6 +378,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
   let totalsTokens = EMPTY_TOKENS;
   let totalsCost = 0;
   let totalsMs = 0;
+  let totalsAgentMs = 0;
   let totalsTurns = 0;
   let totalsCalls = 0;
   let estimated = false;
@@ -348,7 +386,10 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
   let childrenLoaded = 0;
 
   for (const s of all) {
-    if (roleOf.get(s.id)!.role === 'root') totalsMs += s.totals.durationMs;
+    if (roleOf.get(s.id)!.role === 'root') {
+      totalsMs += s.totals.durationMs;
+      totalsAgentMs += s.turns.reduce((n, t) => n + (t.role === 'assistant' ? t.durationMs ?? 0 : 0), 0);
+    }
     totalsTokens = addTokens(totalsTokens, s.totals.tokens);
     totalsCost += s.totals.cost;
     totalsTurns += s.totals.turns;
@@ -434,7 +475,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
     sessions: reports,
     findings,
     aggregate: {
-      totals: { tokens: totalsTokens, cost: totalsCost, durationMs: totalsMs, turns: totalsTurns, toolCalls: totalsCalls, tokensEstimated: estimated },
+      totals: { tokens: totalsTokens, cost: totalsCost, durationMs: totalsMs, agentMs: totalsAgentMs, turns: totalsTurns, toolCalls: totalsCalls, tokensEstimated: estimated },
       agents: [...agents.values()].sort((a, b) => totalTokens(b.tokens) - totalTokens(a.tokens)),
       delegations: delegationList,
       stages: [...stages.values()],

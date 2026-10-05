@@ -98,11 +98,15 @@ describe('generateEvalDrafts', () => {
     expect(d!.covers).toEqual([]);
   });
 
-  it('skill-never-loaded becomes an expect_skills assertion for the agent that declares it', () => {
-    const s = session('ses_skill0000', [U('go'), A('Done.', { agent: 'orchestrator' })]);
-    const a = analyzeSessions([s], { graph: miniGraph(), now: NOW });
-    const [d] = generateEvalDrafts([s], a.findings, { now: NOW });
-    expect(d!.spec.test_cases[0]!.assert).toContainEqual({ type: 'invocation', expect_skills: ['guard'] });
+  it('skill-never-loaded (needs two root sessions) becomes an expect_skills assertion for the agent that declares it', () => {
+    const one = session('ses_skill0001', [U('go'), A('Done.', { agent: 'orchestrator' })]);
+    const two = session('ses_skill0002', [U('go again'), A('Done again.', { agent: 'orchestrator' })]);
+    expect(analyzeSessions([one], { graph: miniGraph(), now: NOW }).findings.filter((f) => f.rule === 'skill-never-loaded')).toEqual([]); // one flow is no verdict
+    const a = analyzeSessions([one, two], { graph: miniGraph(), now: NOW });
+    const drafts2 = generateEvalDrafts([one, two], a.findings, { now: NOW });
+    const d = drafts2.find((x) => x.agent === 'orchestrator')!;
+    expect(d.spec.test_cases).toHaveLength(2);
+    expect(d.spec.test_cases[0]!.assert).toContainEqual({ type: 'invocation', expect_skills: ['guard'] });
   });
 
   it('sessions without a root agent or a user message produce no draft', () => {

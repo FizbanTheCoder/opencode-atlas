@@ -1,0 +1,130 @@
+import { Command } from 'commander';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { loadConfig } from '../config.js';
+import { generateEvalDrafts } from '../sessions/evalgen.js';
+import { importFromOpenCode } from '../sessions/import-opencode.js';
+import { analyzeStored, formatAnalysis, importText } from '../sessions/service.js';
+import { deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
+import { resolveDbPath } from './db-path.js';
+
+/**
+ * `agent-eval sessions …` (S24): import recorded OpenCode sessions, analyse them, and turn the findings into eval drafts.
+ * Nothing here touches the project under analysis: sessions go to the session store, drafts to `<evals>/drafts/`.
+ */
+
+interface Common {
+  project: string;
+}
+
+function setup(opts: Common): { dir: string; key: string; project: string } {
+  const project = resolve(opts.project);
+  const config = loadConfig();
+  return { dir: resolveSessionsDir({ dbPath: resolveDbPath({ configStorage: config.storage }) }), key: projectKey(project), project };
+}
+
+const common = (c: Command): Command => c.option('--project <dir>', 'Project the sessions belong to (a directory with .opencode/)', '.');
+
+export const sessionsCommand = new Command('sessions').description('Analyse recorded OpenCode sessions: problems, token burn, structure links, eval drafts');
+
+common(sessionsCommand.command('import').description('Import session exports: files (`opencode export` JSON or the TUI markdown) and/or --id <sessionId> via the local opencode CLI (children are fetched too)'))
+  .argument('[files...]', 'session export files')
+  .option('--id <sessionId...>', 'import by id with `opencode export`')
+  .option('--no-children', 'with --id: do not fetch subagent sessions')
+  .action(async (files: string[], opts: Common & { id?: string[]; children: boolean }) => {
+    const { dir, key, project } = setup(opts);
+    let n = 0;
+    for (const file of files) {
+      try {
+        if (!existsSync(file)) throw new Error('file not found');
+        const { session, replaced } = importText(dir, key, readFileSync(file, 'utf-8'));
+        console.log(`${replaced ? 'updated ' : 'imported'} ${session.id}  ${session.title}  (${session.source}, ${session.totals.turns} turns, ${session.children.length} child session(s))${session.totals.tokensEstimated ? '  tokens estimated' : ''}`);
+        for (const w of session.warnings) console.log(`  note: ${w}`);
+        n++;
+      } catch (err) {
+        console.error(`${file}: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 1;
+      }
+    }
+    for (const id of opts.id ?? []) {
+      try {
+        const r = await importFromOpenCode(id, project, { withChildren: opts.children });
+        for (const s of r.sessions) {
+          const { replaced } = putSession(dir, key, s);
+          console.log(`${replaced ? 'updated ' : 'imported'} ${s.id}  ${s.title}  (${s.turns.length} turns)`);
+          n++;
+        }
+        for (const f of r.failed) console.error(`  child ${f.id} not imported: ${f.error}`);
+      } catch (err) {
+        console.error(`${id}: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 1;
+      }
+    }
+    if (n === 0 && !process.exitCode) console.error('nothing to import: pass files and/or --id <sessionId>');
+  });
+
+common(sessionsCommand.command('list').description('List stored sessions of the project')).action((opts: Common) => {
+  const { dir, key } = setup(opts);
+  const rows = listSessions(dir, key);
+  if (rows.length === 0) return void console.log('no sessions stored for this project');
+  for (const r of rows) console.log(`${r.root ? 'root ' : '  └ '} ${r.id}  ${r.title}  [${r.agent ?? '?'}]  ${r.turns} turns, ${r.toolCalls} tool calls, $${r.cost.toFixed(4)}${r.tokensEstimated ? ' (tokens estimated)' : ''}${r.childIds.length ? `, ${r.childIds.length} child` : ''}${r.unreadable ? '  UNREADABLE' : ''}`);
+});
+
+common(sessionsCommand.command('analyze').description('Analyse stored sessions (default: the 10 newest roots) and print problems, token burn and structure links'))
+  .argument('[ids...]', 'root session ids (1-10)')
+  .option('--atlas-config <file>', 'atlas config kept outside the project (groups etc.)')
+  .option('--format <fmt>', 'table | md | json', 'table')
+  .option('--out <file>', 'write the report to a file instead of stdout')
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; format: string; out?: string }) => {
+    try {
+      const { dir, key, project } = setup(opts);
+      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}) });
+      if (warning) console.error(`warning: ${warning}`);
+      const text = opts.format === 'json' ? JSON.stringify(analysis, null, 2) + '\n' : formatAnalysis(analysis, opts.format === 'md' ? 'md' : 'table');
+      if (opts.out) {
+        writeFileSync(resolve(opts.out), text, 'utf-8');
+        console.log(`written: ${resolve(opts.out)}  (${analysis.findings.length} finding(s))`);
+      } else process.stdout.write(text);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
+
+common(sessionsCommand.command('evals').description('Generate eval drafts from the findings into <evals-dir>/drafts/ (never overwrites, nothing runs until you move a draft up)'))
+  .argument('[ids...]', 'root session ids (1-10)')
+  .option('--atlas-config <file>', 'atlas config kept outside the project')
+  .option('--evals-dir <dir>', 'evals directory (default: <project>/evals, then config evals_dir)')
+  .option('--dry-run', 'print what would be written')
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; evalsDir?: string; dryRun?: boolean }) => {
+    try {
+      const { dir, key, project } = setup(opts);
+      const { analysis, sessions } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}) });
+      const drafts = generateEvalDrafts(sessions, analysis.findings);
+      if (drafts.length === 0) return void console.log('no draft: the sessions have no root agent or no user message to replay');
+      const evalsDir = resolve(opts.evalsDir ?? (existsSync(join(project, 'evals')) ? join(project, 'evals') : loadConfig().evals_dir));
+      const draftsDir = join(evalsDir, 'drafts');
+      for (const d of drafts) {
+        const target = join(draftsDir, d.fileName);
+        if (opts.dryRun) {
+          console.log(`--- ${target}\n${d.yaml}`);
+          continue;
+        }
+        if (existsSync(target)) {
+          console.error(`skipped ${target} — already exists (review or delete it first)`);
+          continue;
+        }
+        mkdirSync(draftsDir, { recursive: true });
+        writeFileSync(target, d.yaml, 'utf-8');
+        console.log(`wrote ${target}  (${d.spec.test_cases.length} case(s); covers: ${d.covers.join(', ') || 'budgets and happy-path only'}${d.notCovered.length ? `; not covered: ${d.notCovered.map((n) => n.rule).join(', ')}` : ''})`);
+      }
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
+
+common(sessionsCommand.command('rm').description('Remove stored sessions')).argument('<ids...>').action((ids: string[], opts: Common) => {
+  const { dir, key } = setup(opts);
+  for (const id of ids) console.log(deleteSession(dir, key, id) ? `removed ${id}` : `${id}: not found`);
+});

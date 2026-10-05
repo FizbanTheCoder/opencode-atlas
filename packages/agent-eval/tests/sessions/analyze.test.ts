@@ -85,6 +85,37 @@ describe('analyzeSessions', () => {
     expect(analyzeSessions(Array.from({ length: MAX_SESSIONS_PER_ANALYSIS }, (_, i) => cheap(i))).rootCount).toBe(10);
   });
 
+  it('a subagent session inherits the stage the parent was in when it delegated; agent working time is reported next to wall-clock', () => {
+    const parent = session('ses_p', [
+      U('start'),
+      A('STATE phase: PLAN', { durationMs: 1000 }),
+      A('', { tools: [task('team/analyzer', 'p', '{}', { child: 'ses_k2', durationMs: 4000 })], durationMs: 5000 }),
+      A('STATE phase: BUILD', { durationMs: 1000 }),
+    ]);
+    const child = session('ses_k2', [U('x'), A('', { agent: 'team/analyzer', tools: [{ tool: 'bash', input: { command: 'node s.js' }, output: 'Error: boom' }], durationMs: 3000 })], { agent: 'team/analyzer' });
+    const r = analyzeSessions([parent, child], { graph: miniGraph() });
+    const kidReport = r.sessions.find((s) => s.id === 'ses_k2')!;
+    expect(kidReport.timeline.filter((e) => e.kind !== 'user').every((e) => e.stage === 'PLAN')).toBe(true);
+    expect(r.findings.find((f) => f.rule === 'tool-error')).toMatchObject({ sessionId: 'ses_k2', stage: 'PLAN', agent: 'team/analyzer' });
+    expect(r.aggregate.stages.find((x) => x.stage === 'PLAN')!.turns).toBe(3); // the parent's two PLAN turns… and the subagent's turn
+    expect(r.sessions[0]!.agentMs).toBe(1000 + 5000 + 1000);
+    expect(r.aggregate.totals.agentMs).toBe(7000);
+    expect(parent.turns.every((t) => t.stage === undefined || ['PLAN', 'BUILD'].includes(t.stage))).toBe(true); // inputs are not mutated
+    expect(child.turns.every((t) => t.stage === undefined)).toBe(true);
+  });
+
+  it('“declared but never used” needs the agent in at least two separate root sessions', () => {
+    const one = session('ses_one', [U('x'), A('done', { agent: 'orchestrator' })]);
+    expect(analyzeSessions([one], { graph: miniGraph() }).findings.filter((f) => f.id.includes(':*:'))).toEqual([]);
+    const two = session('ses_two2', [U('y'), A('done', { agent: 'orchestrator' })]);
+    expect(analyzeSessions([one, two], { graph: miniGraph() }).findings.filter((f) => f.id.includes(':*:')).length).toBe(3); // validator + analyzer delegations, guard skill
+    // subagent sessions of ONE flow are separate sessions but not separate flows
+    const parent = session('ses_pp', [U('x'), A('', { agent: 'orchestrator', tools: [task('team/analyzer', 'a', 'ok', { child: 'ses_c1' }), task('team/analyzer', 'b', 'ok', { child: 'ses_c2' })] })]);
+    const c1 = session('ses_c1', [U('a'), A('ok', { agent: 'team/analyzer' })], { agent: 'team/analyzer' });
+    const c2 = session('ses_c2', [U('b'), A('ok', { agent: 'team/analyzer' })], { agent: 'team/analyzer' });
+    expect(analyzeSessions([parent, c1, c2], { graph: miniGraph() }).findings.filter((f) => f.id.includes(':*:') && f.agent === 'team/analyzer')).toEqual([]);
+  });
+
   it('markdown sessions are analysed too, with estimated tokens flagged in the totals', () => {
     const md = parseSession('# T\n\n**Session ID:** ses_md\n\n---\n\n## User\n\nhi\n\n---\n\n## Assistant (Agent · Model · 2.0s)\n\n{"status":"completed","a":1,"b":2}\n');
     const r = analyzeSessions([md]);
