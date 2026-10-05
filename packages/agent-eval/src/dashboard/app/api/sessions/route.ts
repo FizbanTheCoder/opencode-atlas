@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { errorMessage, sessionsScope } from '../../../lib/sessions-server';
 import { importFromOpenCode } from '../../../../../dist/sessions/import-opencode.js';
 import { importText } from '../../../../../dist/sessions/service.js';
-import { attachSession, deleteSession, labelSession, listSessions, putSession } from '../../../../../dist/sessions/store.js';
+import { attachSession, deleteSession, labelSession, listSessions, putSession, setTags } from '../../../../../dist/sessions/store.js';
 import { MAX_SESSION_INPUT_CHARS } from '../../../../../dist/sessions/parse.js';
 
 export const dynamic = 'force-dynamic';
@@ -64,12 +64,12 @@ export function DELETE(request: NextRequest) {
 }
 
 /**
- * PATCH /api/sessions  body { project, id, name?: string, parentId?: string | null }
+ * PATCH /api/sessions  body { project, id, name?: string, parentId?: string | null, tags?: string[] }
  * `name` renames the session (empty clears it); `parentId` makes it a subagent session of another stored session
  * (analysed as one whole), `null` makes it a standalone root again.
  */
 export async function PATCH(request: NextRequest) {
-  let body: { project?: string; id?: string; name?: string; parentId?: string | null };
+  let body: { project?: string; id?: string; name?: string; parentId?: string | null; tags?: string[] };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -80,6 +80,7 @@ export async function PATCH(request: NextRequest) {
   const id = body.id ?? '';
   try {
     if (typeof body.name === 'string' && !labelSession(scope.dir, scope.key, id, body.name)) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
+    if (Array.isArray(body.tags) && !setTags(scope.dir, scope.key, id, body.tags.map(String))) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     if (body.parentId !== undefined) attachSession(scope.dir, scope.key, id, body.parentId ?? undefined);
     return NextResponse.json({ updated: id });
   } catch (e) {

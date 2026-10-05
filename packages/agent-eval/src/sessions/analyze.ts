@@ -1,3 +1,4 @@
+import { applyTriage, type TriageEntry } from './triage.js';
 import type { AtlasGraph } from 'opencode-atlas';
 import { DEFAULT_THRESHOLDS, RULE_BY_ID, type Finding, type Severity, type SessionThresholds } from './findings.js';
 import { structureFromGraph, type GraphStructure } from './link.js';
@@ -35,6 +36,7 @@ export interface SessionReport {
   title: string;
   /** Name given by the user, when set. */
   label?: string;
+  tags?: string[];
   /** When the record was imported (epoch ms). */
   importedAt?: number;
   source: Session['source'];
@@ -115,6 +117,8 @@ export interface RuleStat {
 
 export interface AnalysisResult {
   generatedAt: string;
+  /** Findings removed because the architect dismissed that kind of finding (false alarms). */
+  suppressed: number;
   /** Root sessions analysed (≤ MAX_SESSIONS_PER_ANALYSIS); children come on top of them. */
   rootCount: number;
   graphAvailable: boolean;
@@ -133,6 +137,8 @@ export interface AnalysisResult {
 }
 
 export interface AnalyzeOptions {
+  /** Triage decisions (S25a): dismissed kinds of finding are removed, accepted ones are marked. */
+  triage?: TriageEntry[];
   graph?: AtlasGraph;
   thresholds?: Partial<SessionThresholds>;
   now?: () => string;
@@ -338,6 +344,9 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
   for (const s of all) findings.push(...runRules(s, byId, structure, thresholds, roleOf.get(s.id)!.role === 'root'));
   if (structure) findings.push(...aggregateStructureFindings(all, structure, rootOfSession));
   findings.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || a.sessionId.localeCompare(b.sessionId) || (a.turnIndex ?? 1e9) - (b.turnIndex ?? 1e9));
+  const triaged = applyTriage(findings, options.triage ?? []);
+  findings.length = 0;
+  findings.push(...triaged.kept);
 
   const reports: SessionReport[] = all.map((s) => {
     const own = findings.filter((f) => f.sessionId === s.id);
@@ -356,6 +365,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
       id: s.id,
       title: s.title,
       ...(s.label ? { label: s.label } : {}),
+      ...(s.tags?.length ? { tags: s.tags } : {}),
       ...(s.importedAt !== undefined ? { importedAt: s.importedAt } : {}),
       source: s.source,
       role: role.role,
@@ -475,6 +485,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
   }
 
   return {
+    suppressed: triaged.suppressed.length,
     generatedAt: (options.now ?? (() => new Date().toISOString()))(),
     rootCount: rootReports.length,
     graphAvailable: structure !== undefined,

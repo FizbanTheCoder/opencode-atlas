@@ -55,3 +55,7 @@ Każdy etap: nowa gałąź od `main`, testy (jak S24: fixtury, brak zależności
 - **P1 — oczekiwane zachowanie:** wszystkie trzy źródła (korpus + instrukcje agentów + opcjonalny config). Domyślnie działają dwa pierwsze bez konfiguracji; config nadpisuje.
 - **P2 — recenzent LLM:** tak, **opt-in per analiza**: osobny przycisk, podgląd tego, co zostanie wysłane (po maskowaniu sekretów), licznik tokenów analizy, domyślnie wyłączony.
 - **P3 — porównania:** wszystkie trzy scenariusze, więc S25c obejmuje: (1) grupy przed/po przez tagi lub daty, (2) klastry „to samo zadanie, wiele przebiegów” z auto-podobieństwa, (3) porównanie różnych agentów/modeli na tym samym wejściu (podobieństwo nie wymaga równego agenta głównego — agent staje się wymiarem porównania, nie warunkiem).
+
+## Status
+
+- **S25a — fundament:** ✅ triage znalezisk (`rule|agent|tool`, odrzucone znikają z analiz, liczb i evali; zaakceptowane oznaczone), tagi sesji (filtr w UI), progi per projekt (`sessionThresholds` / `--thresholds`), licznik zamaskowanych sekretów (baza pod `secret-in-output`).

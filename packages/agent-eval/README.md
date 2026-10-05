@@ -435,10 +435,12 @@ agent-eval sessions list --project ./my-project
 agent-eval sessions analyze --project ./my-project [ids...] [--format table|md|json] [--out report.md]
 agent-eval sessions name <id> "run name"                                      # also: import --name "..."
 agent-eval sessions attach <child> <parent> [--detach]                       # treat a session as a subagent of another: analysed as one whole (also: import --parent)
+agent-eval sessions tag <id> before-fix v2                                   # tags group sessions (filter in the dashboard, comparison later)
+agent-eval sessions triage dismiss <rule> [--agent a] [--tool t] [--note why]   # false alarm: hidden from analyses and evals; `accept` marks a known problem; `list` / `clear <key>`
 agent-eval sessions evals --project ./my-project [ids...] [--dry-run]       # writes <evals>/drafts/<agent>.from-sessions.eval.yaml
 ```
 
-The dashboard has the same flow on the **Sessions** page (add 1-10 sessions, timeline per session, structure/delegation/stage tables, eval drafts). Each session has a date added and an optional name; costs are not shown, only tokens. Sessions are stored beside the eval DB (`agent-eval.sessions/`, override with `AGENT_EVAL_SESSIONS`), secrets are masked on import, nothing is written into the analysed project, and drafts go to `drafts/`, which the runner ignores until you move a file up. Markdown exports carry no token counts or tool timings: those numbers are estimated and marked `~`. Structure rules need the project graph (`.opencode/` or an external `atlasConfig`) and at least two root sessions before declaring something "never used".
+The dashboard has the same flow on the **Sessions** page (add 1-10 sessions, timeline per session, structure/delegation/stage tables, eval drafts). Each session has a date added and an optional name; costs are not shown, only tokens. Sessions are stored beside the eval DB (`agent-eval.sessions/`, override with `AGENT_EVAL_SESSIONS`), secrets are masked on import, nothing is written into the analysed project, and drafts go to `drafts/`, which the runner ignores until you move a file up. Markdown exports carry no token counts or tool timings: those numbers are estimated and marked `~`. Rule thresholds can be overridden per project (`sessionThresholds` in `agent-eval.projects.json`, or `analyze --thresholds file.json`; unknown or invalid keys are reported, not applied). The number of masked secrets is recorded per session. Structure rules need the project graph (`.opencode/` or an external `atlasConfig`) and at least two root sessions before declaring something "never used".
 
 ## Budgets
 

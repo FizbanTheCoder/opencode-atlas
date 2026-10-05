@@ -16,7 +16,22 @@ const PATTERNS: Array<[RegExp, (m: string, ...g: string[]) => string]> = [
   [/\b((?:api[_-]?key|secret|token|password|passwd)\s*[:=]\s*["']?)([^\s"',;]{8,})/gi, (_m, head, value) => `${head}${mask(value)}`],
 ];
 
+let counter: { n: number } | undefined;
+
+/** Runs `fn` and reports how many strings were masked while it ran (parsers are synchronous). */
+export function countRedactions<T>(fn: () => T): { value: T; count: number } {
+  const outer = counter;
+  const mine = { n: 0 };
+  counter = mine;
+  try {
+    return { value: fn(), count: mine.n };
+  } finally {
+    counter = outer;
+  }
+}
+
 function mask(value: string): string {
+  if (counter) counter.n++;
   return value.length < 12 ? '…' : `${value.slice(0, 4)}…${value.slice(-4)}`;
 }
 

@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
       project: scope.project,
       ...(Array.isArray(body.ids) ? { ids: body.ids.map(String) } : {}),
       ...(scope.atlasConfig ? { atlasConfig: scope.atlasConfig } : {}),
+      ...(scope.thresholds ? { thresholds: scope.thresholds } : {}),
     });
     return NextResponse.json({ analysis, ...(warning ? { warning } : {}) });
   } catch (e) {

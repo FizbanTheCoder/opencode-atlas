@@ -15,6 +15,8 @@ interface Header {
   id: string;
   title: string;
   label?: string;
+  tags?: string[];
+  redactions?: number;
   importedAt?: number;
   agent?: string;
   root: boolean;
@@ -26,6 +28,7 @@ interface Header {
   parentId?: string;
   unreadable?: boolean;
 }
+interface TriageEntry { key: string; rule: string; agent?: string; tool?: string; status: 'dismissed' | 'accepted'; note?: string; at: string }
 interface Draft { fileName: string; agent: string; yaml: string; covers: string[]; notCovered: Array<{ rule: string }>; cases: number; written: boolean; skipped?: string }
 
 const MAX_SELECTED = 10;
@@ -70,6 +73,8 @@ export default function SessionsPage() {
   const [warning, setWarning] = useState('');
   const [drafts, setDrafts] = useState<{ drafts: Draft[]; directory?: string } | null>(null);
   const [openSession, setOpenSession] = useState('');
+  const [triage, setTriage] = useState<TriageEntry[]>([]);
+  const [tagFilter, setTagFilter] = useState('');
 
   const hasProject = project.startsWith('/') || /^[A-Za-z]:[\\/]/.test(project);
   const q = encodeURIComponent(project);
@@ -80,6 +85,8 @@ export default function SessionsPage() {
       const r = await api<{ sessions: Header[] }>(`/api/sessions?project=${encodeURIComponent(p)}`);
       setHeaders(r.sessions);
       setSelected((cur) => cur.filter((id) => r.sessions.some((s) => s.id === id && s.root)));
+      const t = await api<{ entries: TriageEntry[] }>(`/api/sessions/triage?project=${encodeURIComponent(p)}`);
+      setTriage(t.entries);
     } catch (e) {
       setMessage({ kind: 'err', text: e instanceof Error ? e.message : String(e) });
     }
@@ -134,11 +141,31 @@ export default function SessionsPage() {
       setMessage({ kind: r.failed?.length ? 'err' : 'ok', text: `${r.imported.length} session(s) imported via opencode export${r.failed?.length ? `; not imported: ${r.failed.map((f) => `${f.id} (${f.error})`).join(', ')}` : ''}` });
     });
 
-  const patch = (body: { id: string; name?: string; parentId?: string | null }) =>
+  const patch = (body: { id: string; name?: string; parentId?: string | null; tags?: string[] }) =>
     run('update', async () => {
       await api('/api/sessions', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ...body }) });
       setAnalysis(null);
       await refresh(project);
+    });
+
+  const editTags = (h: Header) => {
+    const text = window.prompt('Tags, separated by spaces (e.g. before-fix v2). Empty clears them:', (h.tags ?? []).join(' '));
+    if (text !== null) void patch({ id: h.id, tags: text.split(/[\s,]+/).filter(Boolean) });
+  };
+
+  const decide = (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) =>
+    run('triage', async () => {
+      const note = window.prompt(status === 'dismissed' ? 'Why is this a false alarm? (optional)' : 'Note (optional):') ?? '';
+      await api('/api/sessions/triage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, rule: f.rule, ...(scopeToAgent && f.agent ? { agent: f.agent } : {}), status, ...(note ? { note } : {}) }) });
+      await refresh(project);
+      await analyzeNow();
+    });
+
+  const clearDecision = (key: string) =>
+    run('triage', async () => {
+      await api(`/api/sessions/triage?project=${q}&key=${encodeURIComponent(key)}`, { method: 'DELETE' });
+      await refresh(project);
+      if (analysis) await analyzeNow();
     });
 
   const rename = (h: Header) => {
@@ -153,14 +180,14 @@ export default function SessionsPage() {
       await refresh(project);
     });
 
-  const analyze = () =>
-    run('analyze', async () => {
+  const analyzeNow = async () => {
       const r = await api<{ analysis: AnalysisResult; warning?: string }>('/api/sessions/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected }) });
       setAnalysis(r.analysis);
       setWarning(r.warning ?? '');
       setDrafts(null);
-      setOpenSession(r.analysis.sessions.find((s) => s.role === 'root')?.id ?? '');
-    });
+      setOpenSession((cur) => (r.analysis.sessions.some((s) => s.id === cur) ? cur : (r.analysis.sessions.find((s) => s.role === 'root')?.id ?? '')));
+  };
+  const analyze = () => run('analyze', analyzeNow);
 
   const genEvals = (write: boolean) =>
     run('evals', async () => {
@@ -170,7 +197,9 @@ export default function SessionsPage() {
     });
 
   const toggle = (id: string) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= MAX_SELECTED ? cur : [...cur, id]));
-  const roots = headers.filter((h) => h.root);
+  const allRoots = headers.filter((h) => h.root);
+  const allTags = [...new Set(allRoots.flatMap((h) => h.tags ?? []))].sort();
+  const roots = tagFilter ? allRoots.filter((h) => h.tags?.includes(tagFilter)) : allRoots;
   const childrenOf = (h: Header) => h.childIds.map((id) => headers.find((x) => x.id === id)).filter((x): x is Header => !!x);
 
   return (
@@ -213,7 +242,7 @@ export default function SessionsPage() {
           {message && <div style={{ ...card, padding: '0.7rem 1rem', borderLeft: `4px solid ${message.kind === 'ok' ? '#22c55e' : '#ef4444'}` }}>{message.text}</div>}
 
           <div style={card}>
-            <h2 style={h2}>Stored sessions ({roots.length}) — selected {selected.length}/{MAX_SELECTED}</h2>
+            <h2 style={h2}>Stored sessions ({roots.length}{tagFilter ? ` of ${allRoots.length}` : ''}) — selected {selected.length}/{MAX_SELECTED}</h2>
             {roots.length === 0 ? <p style={muted}>None yet. Add a file above.</p> : (
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead><tr><th style={th}></th><th style={th}>Session</th><th style={th}>Added</th><th style={th}>Agent</th><th style={th}>Turns</th><th style={th}>Tool calls</th><th style={th}>Tokens</th><th style={th}>Subagent sessions</th><th style={th}></th></tr></thead>
@@ -222,7 +251,7 @@ export default function SessionsPage() {
                     <React.Fragment key={h.id}>
                       <tr>
                         <td style={td}><input type="checkbox" checked={selected.includes(h.id)} disabled={h.unreadable || (!selected.includes(h.id) && selected.length >= MAX_SELECTED)} onChange={() => toggle(h.id)} /></td>
-                        <td style={td}><div>{h.label ? <strong>{h.label}</strong> : h.title || h.id}</div><div style={muted}>{h.label ? `${h.title} · ` : ''}{h.id}{h.unreadable ? ' — UNREADABLE' : ''}</div></td>
+                        <td style={td}><div>{h.label ? <strong>{h.label}</strong> : h.title || h.id}</div><div style={muted}>{h.label ? `${h.title} · ` : ''}{h.id}{h.unreadable ? ' — UNREADABLE' : ''}</div>{(h.tags?.length ?? 0) > 0 && <div>{h.tags!.map((t) => <span key={t} style={{ ...muted, border: '1px solid #475569', borderRadius: '0.75rem', padding: '0 0.45rem', marginRight: '0.3rem' }}>{t}</span>)}</div>}{!!h.redactions && <div style={{ ...muted, color: '#fbbf24' }}>{h.redactions} secret-looking string(s) were masked on import</div>}</td>
                         <td style={td}>{fmtDate(h.importedAt)}</td>
                         <td style={td}>{h.agent ?? '?'}</td>
                         <td style={td}>{h.turns}</td>
@@ -231,6 +260,7 @@ export default function SessionsPage() {
                         <td style={td}>{childrenOf(h).length}/{h.childIds.length} imported</td>
                         <td style={td}>
                           <button style={btnGhost} disabled={!!busy} onClick={() => rename(h)}>Name</button>{' '}
+                          <button style={btnGhost} disabled={!!busy} onClick={() => editTags(h)}>Tags</button>{' '}
                           <select style={input} value="" disabled={!!busy} onChange={(e) => { if (e.target.value) void patch({ id: h.id, parentId: e.target.value }); }}>
                             <option value="">Make subagent of…</option>
                             {roots.filter((x) => x.id !== h.id).map((x) => <option key={x.id} value={x.id}>{x.label || x.title || x.id}</option>)}
@@ -246,21 +276,41 @@ export default function SessionsPage() {
                 </tbody>
               </table>
             )}
+            {allTags.length > 0 && (
+              <div style={{ margin: '0.5rem 0' }}>
+                <span style={muted}>Filter by tag: </span>
+                <button style={tagFilter === '' ? btn : btnGhost} onClick={() => setTagFilter('')}>all</button>{' '}
+                {allTags.map((t) => <button key={t} style={tagFilter === t ? btn : btnGhost} onClick={() => setTagFilter(t)}>{t}</button>)}
+              </div>
+            )}
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
               <button style={btn} disabled={selected.length === 0 || !!busy} onClick={analyze}>{busy === 'analyze' ? 'Analysing…' : `Analyse ${selected.length || ''} session(s)`}</button>
-              <button style={btnGhost} disabled={roots.length === 0} onClick={() => setSelected(roots.filter((h) => !h.unreadable).slice(0, MAX_SELECTED).map((h) => h.id))}>Select newest {MAX_SELECTED}</button>
+              <button style={btnGhost} disabled={roots.length === 0} onClick={() => setSelected(roots.filter((h) => !h.unreadable).slice(0, MAX_SELECTED).map((h) => h.id))}>Select newest {MAX_SELECTED}{tagFilter ? ` tagged ${tagFilter}` : ''}</button>
               {roots.length > MAX_SELECTED && <span style={muted}>You can store more; analyse up to {MAX_SELECTED} at a time. A subagent session attached to a session is analysed together with it as one whole and does not count towards the {MAX_SELECTED}.</span>}
             </div>
           </div>
         </>
       )}
 
-      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} />}
+      {hasProject && triage.length > 0 && (
+        <div style={card}>
+          <h2 style={h2}>Triage decisions ({triage.length})</h2>
+          <p style={muted}>Dismissed kinds of finding are hidden and left out of eval drafts; accepted ones stay and are marked as known.</p>
+          {triage.map((e) => (
+            <div key={e.key} style={{ fontSize: '0.82rem', marginBottom: '0.3rem' }}>
+              <Badge sev={e.status === 'dismissed' ? 'info' : 'warning'} />{e.status}: {e.rule}{e.agent ? ` · agent ${e.agent}` : ''}{e.tool ? ` · ${e.tool}` : ''}{e.note ? ` — ${e.note}` : ''}{' '}
+              <button style={{ ...btnGhost, padding: '0 0.4rem', fontSize: '0.72rem' }} disabled={!!busy} onClick={() => { void clearDecision(e.key); }}>undo</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} />}
     </div>
   );
 }
 
-function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy }: {
+function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide }: {
   analysis: AnalysisResult;
   warning: string;
   openSession: string;
@@ -268,6 +318,7 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
   onEvals: (write: boolean) => void;
   drafts: { drafts: Draft[]; directory?: string } | null;
   busy: string;
+  onDecide: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void;
 }) {
   const a = analysis;
   const est = a.aggregate.totals.tokensEstimated ? '~' : '';
@@ -310,7 +361,8 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
           {(['all', 'error', 'warning', 'info'] as const).map((s) => <button key={s} style={filter === s ? btn : btnGhost} onClick={() => setFilter(s)}>{s}</button>)}
         </div>
         {shown.length === 0 && <p style={muted}>No findings in this view.</p>}
-        {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} />)}
+        {a.suppressed > 0 && <p style={muted}>{a.suppressed} finding(s) hidden: those kinds were dismissed as false alarms (see Triage decisions above).</p>}
+        {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} onDecide={busy ? undefined : onDecide} />)}
       </div>
 
       <div style={card}>
@@ -370,7 +422,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   return <div><div style={{ fontSize: '1.3rem', fontWeight: 600 }}>{value}</div><div style={muted}>{label}</div>{sub && <div style={muted}>{sub}</div>}</div>;
 }
 
-function FindingCard({ f, onOpen }: { f: Finding; onOpen?: () => void }) {
+function FindingCard({ f, onOpen, onDecide }: { f: Finding; onOpen?: () => void; onDecide?: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void }) {
   return (
     <div style={{ borderLeft: `3px solid ${SEV_COLOR[f.severity] ?? '#64748b'}`, padding: '0.4rem 0.8rem', marginBottom: '0.8rem' }}>
       <div><Badge sev={f.severity} /><strong>{f.title}</strong> <span style={muted}>{f.rule}</span></div>
@@ -383,6 +435,14 @@ function FindingCard({ f, onOpen }: { f: Finding; onOpen?: () => void }) {
       {f.evidence && <pre style={pre}>{f.evidence}</pre>}
       {f.impact && <div style={muted}>Impact{f.impact.estimated ? ' (estimated)' : ''}: {[f.impact.tokens ? `~${fmtTok(f.impact.tokens)} tokens` : '', f.impact.ms ? `~${fmtMs(f.impact.ms)}` : ''].filter(Boolean).join(', ')}</div>}
       <div style={{ fontSize: '0.82rem', color: '#7dd3fc', marginTop: '0.25rem' }}>→ {f.recommendation}</div>
+      {f.triage && <div style={{ ...muted, color: '#fbbf24' }}>Known problem{f.triage.note ? `: ${f.triage.note}` : ''}</div>}
+      {onDecide && !f.triage && (
+        <div style={{ marginTop: '0.3rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={() => onDecide(f, 'dismissed', !!f.agent)}>False alarm{f.agent ? ` for ${f.agent}` : ''}</button>
+          {f.agent && <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={() => onDecide(f, 'dismissed', false)}>False alarm everywhere</button>}
+          <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={() => onDecide(f, 'accepted', !!f.agent)}>Known problem</button>
+        </div>
+      )}
     </div>
   );
 }

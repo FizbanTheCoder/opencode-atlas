@@ -1,6 +1,7 @@
 import type { Session } from './model.js';
 import { parseOpenCodeJson } from './parse-json.js';
 import { parseOpenCodeMarkdown } from './parse-markdown.js';
+import { countRedactions } from './redact.js';
 
 /** Upload cap (characters of text); larger exports are rejected before parsing. */
 export const MAX_SESSION_INPUT_CHARS = 20 * 1024 * 1024;
@@ -16,6 +17,11 @@ export function detectSessionFormat(text: string): SessionFormat | undefined {
 
 /** Parses an OpenCode session export, JSON or markdown (auto-detected). Throws a readable error for anything else. */
 export function parseSession(text: string): Session {
+  const { value, count } = countRedactions(() => parseUncounted(text));
+  return count > 0 ? { ...value, redactions: count } : value;
+}
+
+function parseUncounted(text: string): Session {
   if (text.length > MAX_SESSION_INPUT_CHARS) throw new Error(`session file is too large (${Math.round(text.length / 1024 / 1024)} MB, limit ${MAX_SESSION_INPUT_CHARS / 1024 / 1024} MB)`);
   const format = detectSessionFormat(text);
   if (format === 'json') {
