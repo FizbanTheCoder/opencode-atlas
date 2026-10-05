@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { getCurrentProject } from '../../lib/current-project';
 import type { AnalysisResult, SessionReport, TimelineEvent } from '../../../../dist/sessions/analyze.js';
 import type { Finding } from '../../../../dist/sessions/findings.js';
+import type { CompareResult } from '../../../../dist/sessions/compare.js';
 
 /**
  * Sessions (S24): add 1-10 recorded OpenCode sessions, see what happened at which stage and in which agent, find
@@ -75,6 +76,9 @@ export default function SessionsPage() {
   const [openSession, setOpenSession] = useState('');
   const [triage, setTriage] = useState<TriageEntry[]>([]);
   const [tagFilter, setTagFilter] = useState('');
+  const [comparison, setComparison] = useState<CompareResult | null>(null);
+  const [similar, setSimilar] = useState<Array<{ ids: string[]; title: string }> | null>(null);
+  const [compareTags, setCompareTags] = useState<string[]>([]);
 
   const hasProject = project.startsWith('/') || /^[A-Za-z]:[\\/]/.test(project);
   const q = encodeURIComponent(project);
@@ -183,11 +187,25 @@ export default function SessionsPage() {
   const analyzeNow = async () => {
       const r = await api<{ analysis: AnalysisResult; warning?: string }>('/api/sessions/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected }) });
       setAnalysis(r.analysis);
+      setComparison(null);
       setWarning(r.warning ?? '');
       setDrafts(null);
       setOpenSession((cur) => (r.analysis.sessions.some((s) => s.id === cur) ? cur : (r.analysis.sessions.find((s) => s.role === 'root')?.id ?? '')));
   };
   const analyze = () => run('analyze', analyzeNow);
+
+  const compare = (body: { ids?: string[]; tags?: string[] }) =>
+    run('compare', async () => {
+      const r = await api<{ comparison: CompareResult; warning?: string }>('/api/sessions/compare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ...body }) });
+      setComparison(r.comparison);
+      setAnalysis(null);
+    });
+
+  const suggest = () =>
+    run('similar', async () => {
+      const r = await api<{ groups: Array<{ ids: string[]; title: string }> }>(`/api/sessions/compare?project=${q}`);
+      setSimilar(r.groups);
+    });
 
   const genEvals = (write: boolean) =>
     run('evals', async () => {
@@ -276,6 +294,24 @@ export default function SessionsPage() {
                 </tbody>
               </table>
             )}
+            {allTags.length > 1 && (
+              <div style={{ margin: '0.5rem 0' }}>
+                <span style={muted}>Compare tag groups (e.g. before / after): </span>
+                {allTags.map((t) => <label key={t} style={{ ...muted, marginRight: '0.6rem' }}><input type="checkbox" checked={compareTags.includes(t)} onChange={() => setCompareTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]))} /> {t}</label>)}
+                <button style={btnGhost} disabled={compareTags.length < 2 || !!busy} onClick={() => { void compare({ tags: compareTags }); }}>Compare tags</button>
+              </div>
+            )}
+            {similar && (
+              <div style={{ margin: '0.5rem 0' }}>
+                <div style={muted}>{similar.length === 0 ? 'No similar sessions found.' : 'These look like the same task (first request, path, stages):'}</div>
+                {similar.map((g) => (
+                  <div key={g.ids.join(',')} style={{ fontSize: '0.82rem', margin: '0.25rem 0' }}>
+                    {g.ids.length} sessions — <span style={muted}>{g.title}</span>{' '}
+                    <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={() => { setTagFilter(''); setSelected(g.ids.slice(0, MAX_SELECTED)); }}>select{g.ids.length > MAX_SELECTED ? ` first ${MAX_SELECTED}` : ''}</button>
+                  </div>
+                ))}
+              </div>
+            )}
             {allTags.length > 0 && (
               <div style={{ margin: '0.5rem 0' }}>
                 <span style={muted}>Filter by tag: </span>
@@ -284,6 +320,8 @@ export default function SessionsPage() {
               </div>
             )}
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+              <button style={btnGhost} disabled={selected.length < 2 || !!busy} onClick={() => { void compare({ ids: selected }); }}>{busy === 'compare' ? 'Comparing…' : `Compare ${selected.length >= 2 ? selected.length : ''} selected`}</button>
+              <button style={btnGhost} disabled={allRoots.length < 2 || !!busy} onClick={() => { void suggest(); }}>Find similar sessions</button>
               <button style={btn} disabled={selected.length === 0 || !!busy} onClick={analyze}>{busy === 'analyze' ? 'Analysing…' : `Analyse ${selected.length || ''} session(s)`}</button>
               <button style={btnGhost} disabled={roots.length === 0} onClick={() => setSelected(roots.filter((h) => !h.unreadable).slice(0, MAX_SELECTED).map((h) => h.id))}>Select newest {MAX_SELECTED}{tagFilter ? ` tagged ${tagFilter}` : ''}</button>
               {roots.length > MAX_SELECTED && <span style={muted}>You can store more; analyse up to {MAX_SELECTED} at a time. A subagent session attached to a session is analysed together with it as one whole and does not count towards the {MAX_SELECTED}.</span>}
@@ -304,6 +342,8 @@ export default function SessionsPage() {
           ))}
         </div>
       )}
+
+      {comparison && <CompareView c={comparison} />}
 
       {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} />}
     </div>
@@ -486,6 +526,136 @@ function Timeline({ report, findings }: { report: SessionReport; findings: Map<s
           );
         })}
       </div>
+    </div>
+  );
+}
+
+const SEL = '#0ea5e9';
+
+function delta(v: number, base: number): string {
+  if (base === 0 || v === base) return '';
+  const pct = Math.round(((v - base) / base) * 100);
+  return ` (${pct > 0 ? '+' : ''}${pct}%)`;
+}
+
+function CompareView({ c }: { c: CompareResult }) {
+  const base = c.columns[0]!;
+  const metricRows: Array<[string, (m: CompareResult['columns'][number]['metrics']) => number, (n: number) => string]> = [
+    ['turns', (m) => m.turns, String],
+    ['tool calls', (m) => m.toolCalls, String],
+    ['tokens (all)', (m) => m.tokens, fmtTok],
+    ['tokens (fresh)', (m) => m.freshTokens, fmtTok],
+    ['agents worked', (m) => m.agentMs, fmtMs],
+    ['wall-clock', (m) => m.wallMs, fmtMs],
+    ['delegations', (m) => m.delegations, String],
+    ['findings', (m) => m.findings, String],
+  ];
+  const keysOf = (f: (x: CompareResult['columns'][number]) => Record<string, number>): string[] => [...new Set(c.columns.flatMap((x) => Object.keys(f(x))))];
+  const rules = keysOf((x) => x.rules).sort();
+  const stages = keysOf((x) => x.stageTokens);
+  const agents = keysOf((x) => x.agentTokens);
+  const steps = keysOf((x) => x.stepShare).filter((k) => c.columns.some((x) => (x.stepShare[k] ?? 0) !== (base.stepShare[k] ?? 0)));
+  const nameOf = (id: string): string => c.columns.find((x) => x.ids.includes(id))?.name ?? id;
+  const cell = (hot: boolean): React.CSSProperties => ({ ...td, color: hot ? '#fbbf24' : undefined, fontWeight: hot ? 600 : 400 });
+  const head = (
+    <tr><th style={th}></th>{c.columns.map((x) => <th key={x.name} style={th}>{x.name}<div style={muted}>{x.ids.length > 1 ? `${x.ids.length} sessions, medians` : '1 session'}</div></th>)}</tr>
+  );
+  return (
+    <div style={card}>
+      <h2 style={h2}>Comparison</h2>
+      <p style={muted}>Deltas are against the first column. A column with several sessions shows medians. Tokens only, no money.</p>
+      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
+        <thead>{head}</thead>
+        <tbody>
+          {metricRows.map(([label, get, fmt]) => (
+            <tr key={label}><td style={td}>{label}</td>{c.columns.map((x, i) => {
+              const v = get(x.metrics);
+              const b = get(base.metrics);
+              return <td key={x.name} style={cell(i > 0 && b > 0 && Math.abs(v - b) / b >= 0.25)}>{fmt(v)}{i > 0 ? delta(v, b) : ''}</td>;
+            })}</tr>
+          ))}
+        </tbody>
+      </table>
+
+      {rules.length > 0 && (
+        <>
+          <h3 style={{ ...h2, fontSize: '0.9rem' }}>Problems (sessions having the rule)</h3>
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
+            <thead>{head}</thead>
+            <tbody>{rules.map((rule) => (
+              <tr key={rule}><td style={td}>{rule}</td>{c.columns.map((x) => <td key={x.name} style={cell((x.rules[rule] ?? 0) !== (base.rules[rule] ?? 0))}>{x.rules[rule] ?? 0}/{x.ids.length}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+
+      {stages.length > 0 && (
+        <>
+          <h3 style={{ ...h2, fontSize: '0.9rem' }}>Tokens per stage</h3>
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
+            <thead>{head}</thead>
+            <tbody>{stages.map((st) => (
+              <tr key={st}><td style={td}>{st}</td>{c.columns.map((x, i) => <td key={x.name} style={td}>{fmtTok(x.stageTokens[st] ?? 0)}{i > 0 ? delta(x.stageTokens[st] ?? 0, base.stageTokens[st] ?? 0) : ''}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+
+      {agents.length > 0 && (
+        <>
+          <h3 style={{ ...h2, fontSize: '0.9rem' }}>Tokens per agent</h3>
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
+            <thead>{head}</thead>
+            <tbody>{agents.map((a) => (
+              <tr key={a}><td style={td}>{a}</td>{c.columns.map((x, i) => <td key={x.name} style={td}>{fmtTok(x.agentTokens[a] ?? 0)}{i > 0 ? delta(x.agentTokens[a] ?? 0, base.agentTokens[a] ?? 0) : ''}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+
+      {steps.length > 0 && (
+        <>
+          <h3 style={{ ...h2, fontSize: '0.9rem' }}>Steps that differ (share of the column's sessions that take the step)</h3>
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
+            <thead>{head}</thead>
+            <tbody>{steps.map((k) => (
+              <tr key={k}><td style={td}>{k}</td>{c.columns.map((x) => <td key={x.name} style={cell((x.stepShare[k] ?? 0) !== (base.stepShare[k] ?? 0))}>{Math.round((x.stepShare[k] ?? 0) * 100)}%</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+
+      {c.pathDiffs.map((d) => (
+        <details key={d.column} style={{ marginBottom: '0.75rem' }} open>
+          <summary style={{ cursor: 'pointer' }}>Path: {base.name} vs {d.column} — {Math.round(d.sameShare * 100)}% in common{d.divergenceAt === undefined ? ', identical' : `, they part at step ${d.divergenceAt + 1}`}{d.truncated ? ' (long paths are cut)' : ''}</summary>
+          <p style={muted}>Compared: {nameOf(d.a)} ({d.a}) and {nameOf(d.b)} ({d.b}). “−” only in {base.name}, “+” only in {d.column}.</p>
+          <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: '0.78rem', lineHeight: 1.5 }}>
+            {d.ops.map((o, i) => (
+              <div key={i} style={{ color: o.op === 'same' ? '#94a3b8' : o.op === 'onlyA' ? '#f87171' : '#4ade80', borderLeft: i === d.divergenceAt ? `3px solid ${SEL}` : '3px solid transparent', paddingLeft: '0.4rem' }}>
+                {o.op === 'same' ? '  ' : o.op === 'onlyA' ? '− ' : '+ '}{o.key}{o.op === 'same' ? (o.a !== o.b ? `  (×${o.a} vs ×${o.b})` : o.a > 1 ? `  ×${o.a}` : '') : (('a' in o ? o.a : o.b) > 1 ? `  ×${'a' in o ? o.a : o.b}` : '')}
+              </div>
+            ))}
+          </div>
+        </details>
+      ))}
+
+      {c.deviations.length > 0 && (
+        <>
+          <h3 style={{ ...h2, fontSize: '0.9rem' }}>Skipped what similar sessions do</h3>
+          {c.deviations.map((d) => <div key={`${d.sessionId}${d.step}`} style={{ fontSize: '0.82rem' }}><Badge sev="warning" />{nameOf(d.sessionId)} skipped <strong>{d.step}</strong> — {Math.round(d.presence * 100)}% of its {d.group.length - 1} similar sessions have it</div>)}
+        </>
+      )}
+      {c.note && <p style={muted}>{c.note}</p>}
+
+      {c.roots.length > 2 && (
+        <details style={{ marginTop: '0.75rem' }}>
+          <summary style={{ cursor: 'pointer' }}>How alike the sessions are (0–100%)</summary>
+          <table style={{ borderCollapse: 'collapse', marginTop: '0.5rem' }}>
+            <thead><tr><th style={th}></th>{c.roots.map((id) => <th key={id} style={th}>{nameOf(id).slice(0, 14)}</th>)}</tr></thead>
+            <tbody>{c.roots.map((id, i) => <tr key={id}><td style={td}>{nameOf(id).slice(0, 14)}</td>{c.matrix[i]!.map((v, j) => <td key={j} style={td}>{Math.round(v * 100)}</td>)}</tr>)}</tbody>
+          </table>
+        </details>
+      )}
     </div>
   );
 }
