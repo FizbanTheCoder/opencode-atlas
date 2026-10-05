@@ -30,6 +30,8 @@ interface Header {
   unreadable?: boolean;
 }
 interface TriageEntry { key: string; rule: string; agent?: string; tool?: string; status: 'dismissed' | 'accepted'; note?: string; at: string }
+interface FixText { text: string; problems: number; omitted: number; tokens: number }
+interface FixOpts { format: 'prompt' | 'issue'; lang: 'en' | 'pl'; minSeverity: 'error' | 'warning' | 'info'; findingIds?: string[] }
 interface Draft { fileName: string; agent: string; yaml: string; covers: string[]; notCovered: Array<{ rule: string }>; cases: number; written: boolean; skipped?: string }
 
 // root flows analysed together; subagent sessions (any depth) never count
@@ -77,6 +79,7 @@ export default function SessionsPage() {
   const [openSession, setOpenSession] = useState('');
   const [triage, setTriage] = useState<TriageEntry[]>([]);
   const [tagFilter, setTagFilter] = useState('');
+  const [fix, setFix] = useState<FixText | null>(null);
   const [comparison, setComparison] = useState<CompareResult | null>(null);
   const [similar, setSimilar] = useState<Array<{ ids: string[]; title: string }> | null>(null);
   const [compareTags, setCompareTags] = useState<string[]>([]);
@@ -189,6 +192,7 @@ export default function SessionsPage() {
       const r = await api<{ analysis: AnalysisResult; warning?: string }>('/api/sessions/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected }) });
       setAnalysis(r.analysis);
       setComparison(null);
+      setFix(null);
       setWarning(r.warning ?? '');
       setDrafts(null);
       setOpenSession((cur) => (r.analysis.sessions.some((s) => s.id === cur) ? cur : (r.analysis.sessions.find((s) => s.role === 'root')?.id ?? '')));
@@ -214,6 +218,13 @@ export default function SessionsPage() {
       await refresh(project);
       setAnalysis(null);
       setMessage({ kind: r.ambiguous.length || r.unmatched.length ? 'err' : 'ok', text: `${r.linked.length} subagent session(s) linked to the delegation that started them${r.ambiguous.length ? `; ${r.ambiguous.length} ambiguous (link by hand with “Make subagent of…”)` : ''}${r.unmatched.length ? `; ${r.unmatched.length} without a matching delegation` : ''}` });
+    });
+
+  const makeFix = (o: FixOpts) =>
+    run('fix', async () => {
+      const r = await api<FixText>('/api/sessions/fixprompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected, ...o }) });
+      setFix(r);
+      setTimeout(() => document.getElementById('fix-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     });
 
   const genEvals = (write: boolean) =>
@@ -371,12 +382,12 @@ export default function SessionsPage() {
 
       {comparison && <CompareView c={comparison} />}
 
-      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} />}
+      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} fix={fix} onFix={makeFix} />}
     </div>
   );
 }
 
-function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide }: {
+function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide, fix, onFix }: {
   analysis: AnalysisResult;
   warning: string;
   openSession: string;
@@ -385,6 +396,8 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
   drafts: { drafts: Draft[]; directory?: string } | null;
   busy: string;
   onDecide: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void;
+  fix: FixText | null;
+  onFix: (o: FixOpts) => void;
 }) {
   const a = analysis;
   const est = a.aggregate.totals.tokensEstimated ? '~' : '';
@@ -392,6 +405,10 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
   const [filter, setFilter] = useState<'all' | 'error' | 'warning' | 'info'>('all');
   const shown = a.findings.filter((f) => filter === 'all' || f.severity === filter);
   const report = a.sessions.find((s) => s.id === openSession);
+  const [fixFormat, setFixFormat] = useState<'prompt' | 'issue'>('prompt');
+  const [fixLang, setFixLang] = useState<'en' | 'pl'>('en');
+  const [fixSev, setFixSev] = useState<'error' | 'warning' | 'info'>('warning');
+  const [copied, setCopied] = useState(false);
 
   return (
     <>
@@ -428,7 +445,25 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
         </div>
         {shown.length === 0 && <p style={muted}>No findings in this view.</p>}
         {a.suppressed > 0 && <p style={muted}>{a.suppressed} finding(s) hidden: those kinds were dismissed as false alarms (see Triage decisions above).</p>}
-        {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} onDecide={busy ? undefined : onDecide} />)}
+        {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} onDecide={busy ? undefined : onDecide} onFix={busy ? undefined : () => onFix({ format: fixFormat, lang: fixLang, minSeverity: 'info', findingIds: [f.id] })} />)}
+      </div>
+
+      <div id="fix-card" style={card}>
+        <h2 style={h2}>Prompt to fix / issue description</h2>
+        <p style={muted}>A compact text for the warnings and errors above, to paste into Claude or OpenCode (prompt) or into a tracker such as Jira (issue). Nothing is sent anywhere; it is built from this analysis, without session dumps.</p>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <select style={input} value={fixFormat} onChange={(e) => setFixFormat(e.target.value as 'prompt' | 'issue')}><option value="prompt">Prompt for an LLM</option><option value="issue">Issue description</option></select>
+          <select style={input} value={fixSev} onChange={(e) => setFixSev(e.target.value as 'error' | 'warning' | 'info')}><option value="error">errors only</option><option value="warning">warnings and errors</option><option value="info">everything</option></select>
+          <select style={input} value={fixLang} onChange={(e) => setFixLang(e.target.value as 'en' | 'pl')}><option value="en">English</option><option value="pl">Polski</option></select>
+          <button style={btn} disabled={!!busy} onClick={() => onFix({ format: fixFormat, lang: fixLang, minSeverity: fixSev })}>Generate</button>
+          {fix && <button style={btnGhost} onClick={() => { void navigator.clipboard.writeText(fix.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? 'Copied' : 'Copy'}</button>}
+        </div>
+        {fix && (
+          <>
+            <p style={muted}>{fix.problems} problem(s){fix.omitted ? `, ${fix.omitted} more omitted` : ''} · ~{fix.tokens} tokens</p>
+            <textarea readOnly value={fix.text} style={{ ...input, width: '100%', height: '18rem', boxSizing: 'border-box', fontFamily: 'ui-monospace, monospace', fontSize: '0.78rem' }} />
+          </>
+        )}
       </div>
 
       {a.sessions.some((x) => x.depth > 0) && <HierarchyView a={a} onOpen={setOpenSession} />}
@@ -490,7 +525,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   return <div><div style={{ fontSize: '1.3rem', fontWeight: 600 }}>{value}</div><div style={muted}>{label}</div>{sub && <div style={muted}>{sub}</div>}</div>;
 }
 
-function FindingCard({ f, onOpen, onDecide }: { f: Finding; onOpen?: () => void; onDecide?: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void }) {
+function FindingCard({ f, onOpen, onDecide, onFix }: { f: Finding; onOpen?: () => void; onDecide?: (f: Finding, status: 'dismissed' | 'accepted', scopeToAgent: boolean) => void; onFix?: () => void }) {
   return (
     <div style={{ borderLeft: `3px solid ${SEV_COLOR[f.severity] ?? '#64748b'}`, padding: '0.4rem 0.8rem', marginBottom: '0.8rem' }}>
       <div><Badge sev={f.severity} /><strong>{f.title}</strong> <span style={muted}>{f.rule}</span></div>
@@ -509,6 +544,7 @@ function FindingCard({ f, onOpen, onDecide }: { f: Finding; onOpen?: () => void;
           <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={() => onDecide(f, 'dismissed', !!f.agent)}>False alarm{f.agent ? ` for ${f.agent}` : ''}</button>
           {f.agent && <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={() => onDecide(f, 'dismissed', false)}>False alarm everywhere</button>}
           <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={() => onDecide(f, 'accepted', !!f.agent)}>Known problem</button>
+          {onFix && <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} onClick={onFix}>Prompt / issue for this</button>}
         </div>
       )}
     </div>
