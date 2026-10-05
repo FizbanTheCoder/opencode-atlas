@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
-import { analyzeStored, formatAnalysis, importText } from '../sessions/service.js';
+import { analyzeStored, compareStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
 import { clearTriage, loadTriage, setTriage } from '../sessions/triage.js';
 import { attachSession, cleanTags, labelSession, setTags, deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
 import { resolveDbPath } from './db-path.js';
@@ -187,6 +187,29 @@ common(triage.command('clear').description('Remove a decision (key as shown by `
   const { dir, key } = setup(opts);
   console.log(clearTriage(dir, key, k) ? `cleared ${k}` : `${k}: no such decision`);
 });
+
+common(sessionsCommand.command('similar').description('Suggest which stored sessions look like the same task (to compare them)')).action((opts: Common) => {
+  const { dir, key } = setup(opts);
+  const groups = suggestGroups(dir, key);
+  if (groups.length === 0) return void console.log('no similar sessions found');
+  groups.forEach((g, i) => console.log(`group ${i + 1}: ${g.ids.join(' ')}\n  ${g.title}`));
+});
+
+common(sessionsCommand.command('compare').description('Compare sessions (each id a column), or groups by tag (--tags before after): metrics, rules, stages, agents, path divergence'))
+  .argument('[ids...]', 'root session ids')
+  .option('--tags <tags...>', 'one column per tag, e.g. --tags before-fix after-fix')
+  .option('--atlas-config <file>', 'atlas config kept outside the project')
+  .option('--format <fmt>', 'table | json', 'table')
+  .action(async (ids: string[], opts: Common & { tags?: string[]; atlasConfig?: string; format: string }) => {
+    try {
+      const { dir, key, project } = setup(opts);
+      const r = await compareStored(dir, key, { ids, ...(opts.tags ? { tags: opts.tags } : {}) }, { project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}) });
+      process.stdout.write(opts.format === 'json' ? JSON.stringify(r.comparison, null, 2) + '\n' : formatComparison(r.comparison));
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
 
 common(sessionsCommand.command('rm').description('Remove stored sessions')).argument('<ids...>').action((ids: string[], opts: Common) => {
   const { dir, key } = setup(opts);
