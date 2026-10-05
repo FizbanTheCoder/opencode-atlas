@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
         ...(Array.isArray(body.tags) ? { tags: body.tags.map(String) } : {}),
         ...(Array.isArray(body.groups) ? { groups: body.groups.map((g) => ({ ...(g.name ? { name: String(g.name) } : {}), ids: (g.ids ?? []).map(String) })) } : {}),
       },
-      { project: scope.project, ...(scope.atlasConfig ? { atlasConfig: scope.atlasConfig } : {}), ...(scope.thresholds ? { thresholds: scope.thresholds } : {}) },
+      { project: scope.project, ...(scope.atlasConfig ? { atlasConfig: scope.atlasConfig } : {}), ...(scope.thresholds ? { thresholds: scope.thresholds } : {}), ...(scope.expect ? { expect: scope.expect } : {}) },
     );
     return NextResponse.json(r);
   } catch (e) {

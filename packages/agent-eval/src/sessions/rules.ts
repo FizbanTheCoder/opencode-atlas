@@ -1,4 +1,5 @@
 import { DEFAULT_THRESHOLDS, type Finding, type SessionThresholds } from './findings.js';
+import type { ExpectLookup } from './expect.js';
 import { EXTRA_RULES } from './rules-extra.js';
 import { callTokens, flatCalls, mk, preview, uniq, type FlatCall, type RuleContext, type StructureLookup } from './rule-kit.js';
 import { totalTokens, type Session, type ToolCall, type Turn } from './model.js';
@@ -362,8 +363,8 @@ export const SESSION_RULES: Array<(ctx: RuleContext) => Finding[]> = [
   ruleStructure,
 ];
 
-export function runRules(session: Session, loaded: ReadonlyMap<string, Session>, structure: StructureLookup | undefined, thresholds: SessionThresholds = DEFAULT_THRESHOLDS, root = true): Finding[] {
-  const ctx: RuleContext = { session, loaded, thresholds, root, ...(structure ? { structure } : {}) };
+export function runRules(session: Session, loaded: ReadonlyMap<string, Session>, structure: StructureLookup | undefined, thresholds: SessionThresholds = DEFAULT_THRESHOLDS, root = true, expect?: ExpectLookup): Finding[] {
+  const ctx: RuleContext = { session, loaded, thresholds, root, ...(structure ? { structure } : {}), ...(expect ? { expect } : {}) };
   const sev = { error: 0, warning: 1, info: 2 } as const;
   return SESSION_RULES.flatMap((r) => r(ctx)).sort((a, b) => sev[a.severity] - sev[b.severity] || (a.turnIndex ?? 1e9) - (b.turnIndex ?? 1e9));
 }

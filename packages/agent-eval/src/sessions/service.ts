@@ -2,9 +2,11 @@ import { buildGraph, loadConfig, type AtlasGraph } from 'opencode-atlas';
 import { analyzeSessions, type AnalysisResult } from './analyze.js';
 import { MAX_SESSIONS_PER_ANALYSIS, totalTokens, type Session } from './model.js';
 import { parseSession } from './parse.js';
+import { buildExpectLookup, loadObligations, sanitizeExpect, type ExpectLookup } from './expect.js';
+import { structureFromGraph } from './link.js';
 import { sanitizeThresholds, type Finding, type SessionThresholds } from './findings.js';
 import { clusterSignatures, compareSessions, signatureOf, type CompareColumnInput, type CompareResult } from './compare.js';
-import { getSession, listSessions, loadWithDescendants, putSession } from './store.js';
+import { attachSession, getSession, listSessionIds, listSessions, loadWithDescendants, putSession } from './store.js';
 import { loadTriage } from './triage.js';
 
 /**
@@ -39,7 +41,15 @@ export function chooseRoots(dir: string, key: string, ids?: string[], limit = MA
   return listSessions(dir, key).filter((h) => h.root && !h.unreadable).slice(0, limit).map((h) => h.id);
 }
 
-export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph; thresholds?: unknown } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; warning?: string }> {
+/** Expected behaviour of a project: obligations mined from the agents' instructions (read-only) plus the explicit config. */
+function buildExpectations(graph: AtlasGraph | undefined, project: string | undefined, config: ReturnType<typeof sanitizeExpect>['expect']): ExpectLookup | undefined {
+  const structure = graph ? structureFromGraph(graph) : undefined;
+  const mined = structure && project && config.mineInstructions !== false ? loadObligations(project, structure) : [];
+  if (mined.length === 0 && !config.agents && !config.stages) return undefined;
+  return buildExpectLookup(structure, mined, config);
+}
+
+export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph; thresholds?: unknown; expect?: unknown } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; warning?: string }> {
   const roots = chooseRoots(dir, key, opts.ids);
   if (roots.length === 0) throw new Error('no sessions to analyse — import some first');
   const sessions = loadWithDescendants(dir, key, roots);
@@ -51,9 +61,76 @@ export async function analyzeStored(dir: string, key: string, opts: { ids?: stri
     warning = loaded.warning;
   }
   const { thresholds, ignored } = sanitizeThresholds(opts.thresholds);
-  const notes = [warning, ignored.length ? `ignored threshold settings: ${ignored.join(', ')}` : undefined].filter(Boolean).join('; ');
-  const analysis = analyzeSessions(sessions, { ...(graph ? { graph } : {}), thresholds, triage: loadTriage(dir, key) });
+  const { expect: expectConfig, ignored: ignoredExpect } = sanitizeExpect(opts.expect);
+  const expectLookup = buildExpectations(graph, opts.project, expectConfig);
+  const notes = [warning, ignored.length ? `ignored threshold settings: ${ignored.join(', ')}` : undefined, ignoredExpect.length ? `ignored expectation settings: ${ignoredExpect.join(', ')}` : undefined].filter(Boolean).join('; ');
+  const analysis = analyzeSessions(sessions, { ...(graph ? { graph } : {}), thresholds, triage: loadTriage(dir, key), ...(expectLookup ? { expect: expectLookup } : {}) });
   return { analysis, sessions, ...(notes ? { warning: notes } : {}) };
+}
+
+// ---------- linking subagent sessions ----------
+
+export interface AutoLinkResult {
+  linked: Array<{ child: string; parent: string; how: 'time' | 'only-candidate' }>;
+  /** Several equally good parents and nothing to tell them apart: link by hand. */
+  ambiguous: Array<{ child: string; candidates: string[] }>;
+  /** Looks like a subagent session, but no delegation to that agent was found. */
+  unmatched: string[];
+}
+
+const SUBAGENT_TITLE = /\(@?([^()\s]+)\s+subagent\)\s*$/i;
+const LINK_WINDOW_MS = 60_000;
+const shortName = (n: string): string => n.toLowerCase().split('/').pop()!;
+
+/**
+ * Sessions imported one by one often lose the link to their parent (the parent's export may not carry the child id, or the
+ * child was exported on its own). OpenCode titles a subagent session "… (@agent subagent)" — such a stored session without a
+ * parent is matched to a `task` call of another stored session that delegated to that agent at that time (or, without
+ * timestamps, to the only still-unclaimed delegation to it). Works at any depth: the parent may itself be a subagent session.
+ * Never guesses between equals.
+ */
+export function autoLinkSubagents(dir: string, key: string): AutoLinkResult {
+  const sessions = listSessionIds(dir, key).map((id) => getSession(dir, key, id)).filter((s): s is Session => !!s);
+  const referenced = new Set(sessions.flatMap((s) => s.children));
+  const claimed = new Set<string>(); // task call ids already bound to a child
+  for (const s of sessions) for (const t of s.turns) for (const c of t.toolCalls) if (c.childSessionId) claimed.add(`${s.id}/${c.id}`);
+  const orphans = sessions
+    .filter((s) => !referenced.has(s.id) && !s.parentSessionId)
+    .map((s) => ({ s, name: SUBAGENT_TITLE.exec(s.title)?.[1] }))
+    .filter((o): o is { s: Session; name: string } => !!o.name)
+    .sort((a, b) => (a.s.createdAt ?? 0) - (b.s.createdAt ?? 0));
+  const result: AutoLinkResult = { linked: [], ambiguous: [], unmatched: [] };
+  for (const { s: orphan, name } of orphans) {
+    const cands: Array<{ parent: Session; callId: string; gap: number | undefined }> = [];
+    for (const p of sessions) {
+      if (p.id === orphan.id) continue;
+      for (const t of p.turns) for (const c of t.toolCalls) {
+        if (c.tool !== 'task' || !c.subagent || shortName(c.subagent) !== shortName(name) || claimed.has(`${p.id}/${c.id}`)) continue;
+        let gap: number | undefined;
+        if (orphan.createdAt !== undefined && c.startedAt !== undefined) {
+          const end = c.endedAt ?? c.startedAt;
+          gap = orphan.createdAt < c.startedAt ? c.startedAt - orphan.createdAt : orphan.createdAt > end ? orphan.createdAt - end : 0;
+          if (gap > LINK_WINDOW_MS) continue;
+        }
+        cands.push({ parent: p, callId: c.id, gap });
+      }
+    }
+    if (cands.length === 0) { result.unmatched.push(orphan.id); continue; }
+    const timed = cands.filter((c) => c.gap !== undefined).sort((a, b) => a.gap! - b.gap!);
+    let pick: (typeof cands)[number] | undefined;
+    let how: 'time' | 'only-candidate' = 'time';
+    if (timed.length > 0 && (timed.length === 1 || timed[0]!.gap! < timed[1]!.gap!)) pick = timed[0];
+    else if (cands.length === 1) { pick = cands[0]; how = 'only-candidate'; }
+    if (!pick) { result.ambiguous.push({ child: orphan.id, candidates: [...new Set(cands.map((c) => c.parent.id))] }); continue; }
+    try {
+      attachSession(dir, key, orphan.id, pick.parent.id, pick.callId);
+      claimed.add(`${pick.parent.id}/${pick.callId}`);
+      result.linked.push({ child: orphan.id, parent: pick.parent.id, how });
+    } catch {
+      result.ambiguous.push({ child: orphan.id, candidates: [pick.parent.id] }); // e.g. it would form a cycle
+    }
+  }
+  return result;
 }
 
 // ---------- comparison (S25c) ----------
@@ -86,7 +163,7 @@ export function resolveColumns(dir: string, key: string, req: CompareRequest): C
 }
 
 /** Analyses the roots of all columns together (at most 10 in total) and compares the columns. */
-export async function compareStored(dir: string, key: string, req: CompareRequest, opts: { project?: string; atlasConfig?: string; thresholds?: unknown } = {}): Promise<{ analysis: AnalysisResult; comparison: CompareResult; warning?: string }> {
+export async function compareStored(dir: string, key: string, req: CompareRequest, opts: { project?: string; atlasConfig?: string; thresholds?: unknown; expect?: unknown } = {}): Promise<{ analysis: AnalysisResult; comparison: CompareResult; warning?: string }> {
   const columns = resolveColumns(dir, key, req);
   if (columns.length < 2) throw new Error('comparison needs at least two sessions, groups or tags');
   const ids = columns.flatMap((c) => c.ids);

@@ -307,6 +307,79 @@ export function ruleTinyStepBigContext(ctx: RuleContext): Finding[] {
   })];
 }
 
+// ---------- expected behaviour (S25d) ----------
+
+const VERB = { skill: 'load the skill', delegation: 'delegate to', tool: 'use the tool', 'forbid-tool': 'avoid the tool' } as const;
+
+export function ruleExpectedStep(ctx: RuleContext): Finding[] {
+  if (!ctx.expect) return [];
+  const out: Finding[] = [];
+  const byAgent = new Map<string, Turn[]>();
+  for (const t of ctx.session.turns) if (t.role === 'assistant' && t.agent) byAgent.set(t.agent, [...(byAgent.get(t.agent) ?? []), t]);
+  for (const [agent, turns] of byAgent) {
+    const requirements = ctx.expect.requirementsFor(agent);
+    if (requirements.length === 0) continue;
+    const calls = turns.flatMap((t) => t.toolCalls.map((call) => ({ turn: t, call })));
+    for (const r of requirements) {
+      const hits = calls.filter((c) => r.matches(c.call));
+      if (r.kind === 'forbid-tool') {
+        for (const h of hits) {
+          out.push(mk(ctx, 'forbidden-tool-used', h.turn, h.call, {
+            title: `${agent} used ${r.target}, which is forbidden for it`,
+            detail: `The expectations (config) forbid ${agent} from using ${r.target}.`,
+            evidence: preview(h.call.inputText),
+          }));
+        }
+        continue;
+      }
+      if (hits.length > 0) continue;
+      const first = turns[0]!;
+      out.push(mk(ctx, 'expected-step-missing', first, undefined, {
+        id: `expected-step-missing:${ctx.session.id}:${agent}:${r.kind}:${r.target}`,
+        title: `${agent} did not ${VERB[r.kind]} ${r.target}`,
+        detail: r.source === 'instructions'
+          ? `The instructions of ${agent} require it (“${preview(r.evidence ?? '', 160)}”), but across its ${turns.length} turn(s) in this session it never did.`
+          : `The expectations (config) require ${agent} to ${VERB[r.kind]} ${r.target}, but across its ${turns.length} turn(s) in this session it never did.`,
+        ...(r.evidence ? { evidence: preview(r.evidence) } : {}),
+      }));
+    }
+  }
+  return out;
+}
+
+export function ruleStageOrder(ctx: RuleContext): Finding[] {
+  const expected = ctx.expect?.stages;
+  if (!ctx.root || !expected) return [];
+  const index = new Map(expected.map((s, i) => [s, i]));
+  const first = new Map<string, Turn>();
+  for (const t of ctx.session.turns) if (t.stage && index.has(t.stage) && !first.has(t.stage)) first.set(t.stage, t);
+  if (first.size === 0) return [];
+  const seen = [...first.entries()].sort((a, b) => a[1].index - b[1].index);
+  const out: Finding[] = [];
+  const maxSeen = Math.max(...seen.map(([s]) => index.get(s)!));
+  for (const stage of expected.slice(0, maxSeen)) {
+    if (first.has(stage)) continue;
+    const after = seen.find(([s]) => index.get(s)! > index.get(stage)!)!;
+    out.push(mk(ctx, 'stage-skipped', after[1], undefined, {
+      id: `stage-skipped:${ctx.session.id}:${stage}`,
+      title: `Stage ${stage} was skipped`,
+      detail: `The expected order is ${expected.join(' → ')}, but ${after[0]} began (turn ${after[1].index}) without ${stage} ever appearing.`,
+    }));
+  }
+  let top = -1;
+  for (const [stage, turn] of seen) {
+    const i = index.get(stage)!;
+    if (i < top) {
+      out.push(mk(ctx, 'stage-out-of-order', turn, undefined, {
+        id: `stage-out-of-order:${ctx.session.id}:${stage}`,
+        title: `Stage ${stage} appeared after a later stage`,
+        detail: `${stage} first appeared at turn ${turn.index}, after ${expected[top]} — the expected order is ${expected.join(' → ')}.`,
+      }));
+    } else top = i;
+  }
+  return out;
+}
+
 export const EXTRA_RULES: Array<(ctx: RuleContext) => Finding[]> = [
   ruleSecretInOutput,
   rulePermissionDenied,
@@ -321,4 +394,6 @@ export const EXTRA_RULES: Array<(ctx: RuleContext) => Finding[]> = [
   ruleTruncated,
   ruleFatBaselineContext,
   ruleTinyStepBigContext,
+  ruleExpectedStep,
+  ruleStageOrder,
 ];

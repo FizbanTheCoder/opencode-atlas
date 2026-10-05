@@ -2,6 +2,7 @@ import { RULE_BY_ID, type Finding, type SessionThresholds } from './findings.js'
 import { totalTokens, type Session, type ToolCall, type Turn } from './model.js';
 import { stageBefore } from './stage.js';
 import { estimateTokens } from './util.js';
+import type { ExpectLookup } from './expect.js';
 
 /** Structure queries the rules need; built from the atlas graph by link.ts (rules never import the graph themselves). */
 export interface StructureLookup {
@@ -22,6 +23,8 @@ export interface RuleContext {
    * what the *user* sees (raw JSON, “?”, no final answer) do not apply to it — its reply being JSON is the contract, not a flaw.
    */
   root: boolean;
+  /** Expected behaviour (S25d): required steps per agent and the stage order; absent = those rules stay silent. */
+  expect?: ExpectLookup;
 }
 
 export interface FlatCall {
