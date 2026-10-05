@@ -15,3 +15,4 @@ src/dashboard/tsconfig.tsbuildinfo
 *.db-shm
 *.db-wal
 *.db.old
+agent-eval.sessions/

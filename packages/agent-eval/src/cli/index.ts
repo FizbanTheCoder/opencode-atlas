@@ -8,6 +8,7 @@ import { generateCommand } from './generate.js';
 import { mapCommand } from './map.js';
 import { exportAtlasCommand } from './export-atlas.js';
 import { providersCommand } from './providers.js';
+import { sessionsCommand } from './sessions.js';
 
 const program = new Command()
   .name('agent-eval')
@@ -23,5 +24,6 @@ program.addCommand(generateCommand);
 program.addCommand(mapCommand);
 program.addCommand(exportAtlasCommand);
 program.addCommand(providersCommand);
+program.addCommand(sessionsCommand);
 
 await program.parseAsync(process.argv);

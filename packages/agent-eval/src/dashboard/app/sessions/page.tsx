@@ -1,0 +1,395 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { getCurrentProject } from '../../lib/current-project';
+import type { AnalysisResult, SessionReport, TimelineEvent } from '../../../../dist/sessions/analyze.js';
+import type { Finding } from '../../../../dist/sessions/findings.js';
+
+/**
+ * Sessions (S24): add 1-10 recorded OpenCode sessions, see what happened at which stage and in which agent, find
+ * problems (rule-based hypotheses with evidence), and turn them into eval drafts. Everything that comes from a session
+ * is rendered as plain text (React escapes it) — a recorded session is untrusted input.
+ */
+
+interface Header {
+  id: string;
+  title: string;
+  agent?: string;
+  root: boolean;
+  turns: number;
+  toolCalls: number;
+  cost: number;
+  tokensEstimated: boolean;
+  childIds: string[];
+  unreadable?: boolean;
+}
+interface Draft { fileName: string; agent: string; yaml: string; covers: string[]; notCovered: Array<{ rule: string }>; cases: number; written: boolean; skipped?: string }
+
+const MAX_SELECTED = 10;
+const card: React.CSSProperties = { backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.25rem', marginBottom: '1.25rem' };
+const h2: React.CSSProperties = { fontSize: '1rem', fontWeight: 600, margin: '0 0 0.75rem', color: '#e2e8f0' };
+const input: React.CSSProperties = { backgroundColor: '#0f172a', color: '#e2e8f0', border: '1px solid #334155', borderRadius: '0.375rem', padding: '0.4rem 0.6rem', fontSize: '0.85rem' };
+const btn: React.CSSProperties = { backgroundColor: '#0369a1', color: '#fff', border: 'none', borderRadius: '0.375rem', padding: '0.45rem 0.9rem', cursor: 'pointer', fontSize: '0.85rem' };
+const btnGhost: React.CSSProperties = { ...btn, backgroundColor: 'transparent', border: '1px solid #475569', color: '#cbd5e1' };
+const muted: React.CSSProperties = { color: '#94a3b8', fontSize: '0.8rem' };
+const th: React.CSSProperties = { textAlign: 'left', padding: '0.35rem 0.6rem', color: '#94a3b8', fontWeight: 500, fontSize: '0.78rem', borderBottom: '1px solid #334155' };
+const td: React.CSSProperties = { padding: '0.35rem 0.6rem', fontSize: '0.82rem', borderBottom: '1px solid #243146', verticalAlign: 'top' };
+const pre: React.CSSProperties = { margin: '0.35rem 0 0', padding: '0.5rem', backgroundColor: '#0f172a', borderRadius: '0.25rem', fontSize: '0.75rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '14rem', overflow: 'auto', color: '#cbd5e1' };
+
+const SEV_COLOR: Record<string, string> = { error: '#ef4444', warning: '#f59e0b', info: '#38bdf8' };
+const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s` : `${(ms / 1000).toFixed(1)}s`);
+const fmtTok = (n: number): string => (n >= 10_000 ? `${(n / 1000).toFixed(0)}k` : String(n));
+const sumTok = (t: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }): number => t.input + t.output + t.reasoning + t.cacheRead + t.cacheWrite;
+
+function Badge({ sev }: { sev: string }) {
+  return <span style={{ backgroundColor: SEV_COLOR[sev] ?? '#64748b', color: '#0f172a', borderRadius: '0.25rem', padding: '0 0.4rem', fontSize: '0.72rem', fontWeight: 700, marginRight: '0.4rem' }}>{sev}</span>;
+}
+
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
+
+export default function SessionsPage() {
+  const [project, setProject] = useState('');
+  const [headers, setHeaders] = useState<Header[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [paste, setPaste] = useState('');
+  const [ocId, setOcId] = useState('');
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
+  const [warning, setWarning] = useState('');
+  const [drafts, setDrafts] = useState<{ drafts: Draft[]; directory?: string } | null>(null);
+  const [openSession, setOpenSession] = useState('');
+
+  const hasProject = project.startsWith('/') || /^[A-Za-z]:[\\/]/.test(project);
+  const q = encodeURIComponent(project);
+
+  const refresh = useCallback(async (p: string) => {
+    if (!p) return;
+    try {
+      const r = await api<{ sessions: Header[] }>(`/api/sessions?project=${encodeURIComponent(p)}`);
+      setHeaders(r.sessions);
+      setSelected((cur) => cur.filter((id) => r.sessions.some((s) => s.id === id && s.root)));
+    } catch (e) {
+      setMessage({ kind: 'err', text: e instanceof Error ? e.message : String(e) });
+    }
+  }, []);
+
+  useEffect(() => {
+    const p = getCurrentProject();
+    setProject(p);
+    if (p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p)) void refresh(p);
+  }, [refresh]);
+
+  const run = async (label: string, fn: () => Promise<void>) => {
+    setBusy(label);
+    setMessage(null);
+    try {
+      await fn();
+    } catch (e) {
+      setMessage({ kind: 'err', text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const importTexts = (texts: Array<{ name: string; text: string }>) =>
+    run('import', async () => {
+      const done: string[] = [];
+      const errors: string[] = [];
+      for (const t of texts) {
+        try {
+          const r = await api<{ imported: Array<{ id: string; replaced: boolean }> }>('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, text: t.text }) });
+          done.push(...r.imported.map((i) => i.id));
+        } catch (e) {
+          errors.push(`${t.name}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      await refresh(project);
+      setSelected((cur) => [...new Set([...cur, ...done])].slice(0, MAX_SELECTED));
+      setMessage({ kind: errors.length ? 'err' : 'ok', text: `${done.length} session(s) imported${errors.length ? `; ${errors.join('; ')}` : ''}` });
+    });
+
+  const onFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    await importTexts(await Promise.all([...files].map(async (f) => ({ name: f.name, text: await f.text() }))));
+  };
+
+  const importById = () =>
+    run('import', async () => {
+      const r = await api<{ imported: Array<{ id: string }>; failed?: Array<{ id: string; error: string }> }>('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, openCodeId: ocId }) });
+      await refresh(project);
+      setOcId('');
+      setMessage({ kind: r.failed?.length ? 'err' : 'ok', text: `${r.imported.length} session(s) imported via opencode export${r.failed?.length ? `; not imported: ${r.failed.map((f) => `${f.id} (${f.error})`).join(', ')}` : ''}` });
+    });
+
+  const remove = (id: string) =>
+    run('delete', async () => {
+      await api(`/api/sessions?project=${q}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setAnalysis(null);
+      await refresh(project);
+    });
+
+  const analyze = () =>
+    run('analyze', async () => {
+      const r = await api<{ analysis: AnalysisResult; warning?: string }>('/api/sessions/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected }) });
+      setAnalysis(r.analysis);
+      setWarning(r.warning ?? '');
+      setDrafts(null);
+      setOpenSession(r.analysis.sessions.find((s) => s.role === 'root')?.id ?? '');
+    });
+
+  const genEvals = (write: boolean) =>
+    run('evals', async () => {
+      const r = await api<{ drafts: Draft[]; directory?: string }>('/api/sessions/evals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected, write }) });
+      setDrafts(r);
+      if (write) setMessage({ kind: 'ok', text: `${r.drafts.filter((d) => d.written).length} draft(s) written to ${r.directory ?? 'drafts/'}` });
+    });
+
+  const toggle = (id: string) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= MAX_SELECTED ? cur : [...cur, id]));
+  const roots = headers.filter((h) => h.root);
+  const childrenOf = (h: Header) => h.childIds.map((id) => headers.find((x) => x.id === id)).filter((x): x is Header => !!x);
+
+  return (
+    <div>
+      <h1 style={{ marginTop: 0, fontSize: '1.4rem' }}>Sessions</h1>
+      <p style={muted}>Add recorded OpenCode sessions (up to {MAX_SELECTED} analysed together) to find errors, wasted tokens, loops and unclear replies, see where in the structure they happened, and turn them into evals. Findings are hypotheses with evidence, not verdicts.</p>
+
+      {!hasProject && <div style={{ ...card, color: '#fbbf24' }}>Pick a saved project in the selector at the top right (not “All projects”) — sessions are kept per project.</div>}
+
+      {hasProject && (
+        <>
+          <div style={card}>
+            <h2 style={h2}>Add sessions</h2>
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <label style={btnGhost}>
+                Choose files (.json / .md)
+                <input type="file" multiple accept=".json,.md,.markdown,.txt" style={{ display: 'none' }} onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
+              </label>
+              <span style={muted}>or by OpenCode session id (runs the local <code>opencode export</code>, subagent sessions included):</span>
+              <input style={{ ...input, width: '16rem' }} placeholder="ses_…" value={ocId} onChange={(e) => setOcId(e.target.value)} />
+              <button style={btn} disabled={!ocId.trim() || !!busy} onClick={importById}>Import by id</button>
+            </div>
+            <details style={{ marginTop: '0.75rem' }}>
+              <summary style={{ ...muted, cursor: 'pointer' }}>Paste an export</summary>
+              <textarea style={{ ...input, width: '100%', height: '8rem', marginTop: '0.5rem', boxSizing: 'border-box' }} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="opencode export JSON or the markdown from the TUI" />
+              <button style={{ ...btn, marginTop: '0.4rem' }} disabled={!paste.trim() || !!busy} onClick={() => { void importTexts([{ name: 'pasted text', text: paste }]).then(() => setPaste('')); }}>Import pasted text</button>
+            </details>
+            <p style={{ ...muted, marginBottom: 0 }}>Secrets (API keys, tokens) are masked on import. Markdown exports carry no token counts or tool timings, so those numbers are estimated and marked with “~”. Nothing is written into the project.</p>
+          </div>
+
+          {message && <div style={{ ...card, padding: '0.7rem 1rem', borderLeft: `4px solid ${message.kind === 'ok' ? '#22c55e' : '#ef4444'}` }}>{message.text}</div>}
+
+          <div style={card}>
+            <h2 style={h2}>Stored sessions ({roots.length}) — selected {selected.length}/{MAX_SELECTED}</h2>
+            {roots.length === 0 ? <p style={muted}>None yet. Add a file above.</p> : (
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead><tr><th style={th}></th><th style={th}>Session</th><th style={th}>Agent</th><th style={th}>Turns</th><th style={th}>Tool calls</th><th style={th}>Cost</th><th style={th}>Subagent sessions</th><th style={th}></th></tr></thead>
+                <tbody>
+                  {roots.map((h) => (
+                    <React.Fragment key={h.id}>
+                      <tr>
+                        <td style={td}><input type="checkbox" checked={selected.includes(h.id)} disabled={h.unreadable || (!selected.includes(h.id) && selected.length >= MAX_SELECTED)} onChange={() => toggle(h.id)} /></td>
+                        <td style={td}><div>{h.title || h.id}</div><div style={muted}>{h.id}{h.unreadable ? ' — UNREADABLE' : ''}</div></td>
+                        <td style={td}>{h.agent ?? '?'}</td>
+                        <td style={td}>{h.turns}</td>
+                        <td style={td}>{h.toolCalls}</td>
+                        <td style={td}>{h.tokensEstimated ? '~' : ''}${h.cost.toFixed(4)}</td>
+                        <td style={td}>{childrenOf(h).length}/{h.childIds.length} imported</td>
+                        <td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => { void remove(h.id); }}>Remove</button></td>
+                      </tr>
+                      {childrenOf(h).map((c) => (
+                        <tr key={c.id}><td style={td}></td><td style={{ ...td, paddingLeft: '1.6rem' }}>└ {c.title || c.id}<div style={muted}>{c.id}</div></td><td style={td}>{c.agent ?? '?'}</td><td style={td}>{c.turns}</td><td style={td}>{c.toolCalls}</td><td style={td}>${c.cost.toFixed(4)}</td><td style={td}></td><td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => { void remove(c.id); }}>Remove</button></td></tr>
+                      ))}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+              <button style={btn} disabled={selected.length === 0 || !!busy} onClick={analyze}>{busy === 'analyze' ? 'Analysing…' : `Analyse ${selected.length || ''} session(s)`}</button>
+              {roots.length > MAX_SELECTED && <span style={muted}>At most {MAX_SELECTED} sessions are analysed together.</span>}
+            </div>
+          </div>
+        </>
+      )}
+
+      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} />}
+    </div>
+  );
+}
+
+function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy }: {
+  analysis: AnalysisResult;
+  warning: string;
+  openSession: string;
+  setOpenSession: (id: string) => void;
+  onEvals: (write: boolean) => void;
+  drafts: { drafts: Draft[]; directory?: string } | null;
+  busy: string;
+}) {
+  const a = analysis;
+  const est = a.aggregate.totals.tokensEstimated ? '~' : '';
+  const byId = useMemo(() => new Map(a.findings.map((f) => [f.id, f])), [a.findings]);
+  const [filter, setFilter] = useState<'all' | 'error' | 'warning' | 'info'>('all');
+  const shown = a.findings.filter((f) => filter === 'all' || f.severity === filter);
+  const report = a.sessions.find((s) => s.id === openSession);
+
+  return (
+    <>
+      <div style={card}>
+        <h2 style={h2}>Summary</h2>
+        <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
+          <Stat label="sessions" value={`${a.rootCount} (+${a.sessions.length - a.rootCount} subagent)`} />
+          <Stat label="findings" value={String(a.findings.length)} />
+          <Stat label="tokens" value={`${est}${fmtTok(sumTok(a.aggregate.totals.tokens))}`} sub={`fresh ${fmtTok(a.aggregate.totals.tokens.input + a.aggregate.totals.tokens.output + a.aggregate.totals.tokens.reasoning)}, cache read ${fmtTok(a.aggregate.totals.tokens.cacheRead)}`} />
+          <Stat label="cost" value={`$${a.aggregate.totals.cost.toFixed(4)}`} />
+          <Stat label="agents worked" value={fmtMs(a.aggregate.totals.agentMs)} sub={`of ${fmtMs(a.aggregate.totals.durationMs)} wall-clock`} />
+        </div>
+        {a.aggregate.totals.tokensEstimated && <p style={muted}>~ = estimated from text length (markdown exports carry no token counts).</p>}
+        {!a.graphAvailable && <p style={{ ...muted, color: '#fbbf24' }}>No project graph, so structure links and structure rules are off.{warning ? ` ${warning}` : ''}</p>}
+        {a.aggregate.coverage.childrenReferenced > a.aggregate.coverage.childrenLoaded && <p style={{ ...muted, color: '#fbbf24' }}>{a.aggregate.coverage.childrenReferenced - a.aggregate.coverage.childrenLoaded} of {a.aggregate.coverage.childrenReferenced} subagent session(s) are not imported; their tokens and costs are missing from the numbers.</p>}
+        {a.aggregate.outliers.length > 0 && <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem', fontSize: '0.82rem' }}>{a.aggregate.outliers.map((o) => <li key={o}>{o}</li>)}</ul>}
+      </div>
+
+      {a.aggregate.rules.length > 0 && (
+        <div style={card}>
+          <h2 style={h2}>Problem classes found</h2>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr><th style={th}>Rule</th><th style={th}>Severity</th><th style={th}>Occurrences</th><th style={th}>Sessions</th><th style={th}>Est. waste</th></tr></thead>
+            <tbody>{a.aggregate.rules.map((r) => (
+              <tr key={r.rule}><td style={td}>{r.rule}</td><td style={td}><Badge sev={r.severity} /></td><td style={td}>{r.count}</td><td style={td}>{r.sessions}</td><td style={td}>{[r.impactTokens ? `~${fmtTok(r.impactTokens)} tokens` : '', r.impactMs ? `~${fmtMs(r.impactMs)}` : ''].filter(Boolean).join(', ') || '—'}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+
+      <div style={card}>
+        <h2 style={h2}>Findings ({shown.length})</h2>
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          {(['all', 'error', 'warning', 'info'] as const).map((s) => <button key={s} style={filter === s ? btn : btnGhost} onClick={() => setFilter(s)}>{s}</button>)}
+        </div>
+        {shown.length === 0 && <p style={muted}>No findings in this view.</p>}
+        {shown.map((f) => <FindingCard key={f.id} f={f} onOpen={f.sessionId !== '*' ? () => setOpenSession(f.sessionId) : undefined} />)}
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>What happened, step by step</h2>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+          {a.sessions.map((s) => <button key={s.id} style={openSession === s.id ? btn : btnGhost} onClick={() => setOpenSession(s.id)}>{s.role === 'child' ? '└ ' : ''}{s.agent ?? s.title ?? s.id} <span style={{ opacity: 0.7 }}>({s.findingIds.length})</span></button>)}
+        </div>
+        {report ? <Timeline report={report} findings={byId} /> : <p style={muted}>Choose a session above.</p>}
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>Structure: agents, delegations, stages</h2>
+        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
+          <thead><tr><th style={th}>Agent</th><th style={th}>Turns</th><th style={th}>Own time</th><th style={th}>Tokens</th><th style={th}>Cost</th><th style={th}>Findings</th><th style={th}>In project graph</th></tr></thead>
+          <tbody>{a.aggregate.agents.map((g) => (
+            <tr key={g.agent}><td style={td}>{g.agent}</td><td style={td}>{g.turns}</td><td style={td}>{fmtMs(g.selfMs)}</td><td style={td}>{est}{fmtTok(sumTok(g.tokens))}</td><td style={td}>${g.cost.toFixed(4)}</td><td style={td}>{g.findings}</td><td style={td}>{g.nodeId ? g.nodeId : a.graphAvailable ? 'not in graph' : 'n/a'}</td></tr>
+          ))}</tbody>
+        </table>
+        {a.aggregate.delegations.length > 0 && (
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
+            <thead><tr><th style={th}>Delegation</th><th style={th}>Count</th><th style={th}>Failed</th><th style={th}>Avg time</th><th style={th}>Subagent tokens</th><th style={th}>Subagent cost</th><th style={th}>Declared in config</th></tr></thead>
+            <tbody>{a.aggregate.delegations.map((d) => (
+              <tr key={`${d.from}>${d.to}`}><td style={td}>{d.from} → {d.to}</td><td style={td}>{d.count}</td><td style={td}>{d.failed}</td><td style={td}>{fmtMs(d.avgMs)}</td><td style={td}>{d.measured ? fmtTok(d.tokens) : 'not imported'}</td><td style={td}>{d.measured ? `$${d.cost.toFixed(4)}` : '—'}</td><td style={td}>{d.unknown ? 'UNKNOWN AGENT' : d.declared === false ? 'not declared' : d.declared ? 'yes' : 'n/a'}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr><th style={th}>Stage</th><th style={th}>Turns</th><th style={th}>Time</th><th style={th}>Tokens</th><th style={th}>Cost</th></tr></thead>
+          <tbody>{a.aggregate.stages.map((s) => (
+            <tr key={s.stage}><td style={td}>{s.stage}</td><td style={td}>{s.turns}</td><td style={td}>{fmtMs(s.ms)}</td><td style={td}>{est}{fmtTok(sumTok(s.tokens))}</td><td style={td}>${s.cost.toFixed(4)}</td></tr>
+          ))}</tbody>
+        </table>
+        <p style={muted}>Stages come from markers in the replies (<code>phase: X</code>, <code>cycle n/m</code>); a subagent inherits the stage its parent was in when it delegated.</p>
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>Evals from these findings</h2>
+        <p style={muted}>Drafts are real scenarios with assertions derived from the findings; they are saved to <code>drafts/</code> inside the evals directory, which the runner ignores until you move a file up. Review every assertion first.</p>
+        <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <button style={btnGhost} disabled={!!busy} onClick={() => onEvals(false)}>Preview drafts</button>
+          <button style={btn} disabled={!!busy} onClick={() => onEvals(true)}>Write drafts</button>
+        </div>
+        {drafts && drafts.drafts.length === 0 && <p style={muted}>No draft: the sessions have no root agent or user message to replay.</p>}
+        {drafts?.drafts.map((d) => (
+          <details key={d.fileName} style={{ marginTop: '0.75rem' }}>
+            <summary style={{ cursor: 'pointer' }}>{d.fileName} — {d.cases} case(s){d.written ? ' — written' : ''}{d.skipped ? ` — skipped: ${d.skipped}` : ''}</summary>
+            <p style={muted}>Covers: {d.covers.join(', ') || 'budgets and happy path only'}. {d.notCovered.length > 0 && `Not covered by an assertion: ${d.notCovered.map((n) => n.rule).join(', ')}.`}</p>
+            <pre style={pre}>{d.yaml}</pre>
+          </details>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return <div><div style={{ fontSize: '1.3rem', fontWeight: 600 }}>{value}</div><div style={muted}>{label}</div>{sub && <div style={muted}>{sub}</div>}</div>;
+}
+
+function FindingCard({ f, onOpen }: { f: Finding; onOpen?: () => void }) {
+  return (
+    <div style={{ borderLeft: `3px solid ${SEV_COLOR[f.severity] ?? '#64748b'}`, padding: '0.4rem 0.8rem', marginBottom: '0.8rem' }}>
+      <div><Badge sev={f.severity} /><strong>{f.title}</strong> <span style={muted}>{f.rule}</span></div>
+      <div style={muted}>
+        {f.sessionId !== '*' && <>session {f.sessionId}{f.turnIndex !== undefined ? ` · turn ${f.turnIndex}` : ''} </>}
+        {f.stage && <>· stage {f.stage} </>}{f.agent && <>· agent {f.agent} </>}{f.tool && <>· {f.tool} </>}
+        {onOpen && <button style={{ ...btnGhost, padding: '0 0.4rem', fontSize: '0.72rem' }} onClick={onOpen}>show in timeline</button>}
+      </div>
+      <div style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>{f.detail}</div>
+      {f.evidence && <pre style={pre}>{f.evidence}</pre>}
+      {f.impact && <div style={muted}>Impact{f.impact.estimated ? ' (estimated)' : ''}: {[f.impact.tokens ? `~${fmtTok(f.impact.tokens)} tokens` : '', f.impact.ms ? `~${fmtMs(f.impact.ms)}` : ''].filter(Boolean).join(', ')}</div>}
+      <div style={{ fontSize: '0.82rem', color: '#7dd3fc', marginTop: '0.25rem' }}>→ {f.recommendation}</div>
+    </div>
+  );
+}
+
+function Timeline({ report, findings }: { report: SessionReport; findings: Map<string, Finding> }) {
+  const [openSeq, setOpenSeq] = useState<number | null>(null);
+  let lastStage: string | undefined;
+  return (
+    <div>
+      <div style={muted}>{report.title} · {report.source === 'opencode-markdown' ? 'markdown export (estimated numbers)' : 'JSON export'} · {report.totals.turns} turns, {report.totals.toolCalls} tool calls, agents worked {fmtMs(report.agentMs)} of {fmtMs(report.totals.durationMs)}</div>
+      {report.warnings.map((w) => <div key={w} style={{ ...muted, color: '#fbbf24' }}>note: {w}</div>)}
+      <div style={{ marginTop: '0.6rem' }}>
+        {report.timeline.map((e: TimelineEvent) => {
+          const showStage = e.stage !== lastStage;
+          lastStage = e.stage;
+          const fs = e.findingIds.map((id) => findings.get(id)).filter((x): x is Finding => !!x);
+          const worst = fs.reduce<string | undefined>((w, f) => (w === 'error' || f.severity === 'error' ? 'error' : w === 'warning' || f.severity === 'warning' ? 'warning' : 'info'), undefined);
+          const open = openSeq === e.seq;
+          return (
+            <React.Fragment key={e.seq}>
+              {showStage && <div style={{ margin: '0.6rem 0 0.2rem', fontSize: '0.75rem', letterSpacing: '0.05em', color: '#38bdf8' }}>STAGE: {e.stage ?? '(none yet)'}</div>}
+              <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'baseline', padding: '0.2rem 0.4rem', marginLeft: e.kind === 'tool' ? '1.5rem' : 0, backgroundColor: worst ? '#2a1f24' : 'transparent', borderLeft: `3px solid ${worst ? SEV_COLOR[worst] : e.kind === 'user' ? '#22c55e' : e.kind === 'tool' ? '#475569' : '#0ea5e9'}`, cursor: e.preview || fs.length ? 'pointer' : 'default' }} onClick={() => setOpenSeq(open ? null : e.seq)}>
+                <span style={{ ...muted, width: '3.2rem' }}>#{e.turnIndex}</span>
+                <span style={{ fontSize: '0.82rem', flex: 1 }}>
+                  {e.kind === 'user' ? 'User' : e.kind === 'tool' ? e.label : `${e.agent ?? 'agent'}`}
+                  {e.kind !== 'tool' && e.preview && <span style={muted}> — {e.preview.slice(0, 100).replace(/\s+/g, ' ')}</span>}
+                  {e.status && e.status !== 'completed' && <span style={{ color: '#ef4444' }}> [{e.status}]</span>}
+                  {e.childSessionId && <span style={muted}> → session {e.childSessionId}</span>}
+                </span>
+                {e.durationMs !== undefined && <span style={muted}>{fmtMs(e.durationMs)}</span>}
+                {e.tokens && <span style={muted}>{e.tokensEstimated ? '~' : ''}{fmtTok(sumTok(e.tokens))} tok</span>}
+                {fs.length > 0 && <span style={{ color: SEV_COLOR[worst ?? 'info'], fontSize: '0.75rem' }}>● {fs.length}</span>}
+              </div>
+              {open && (
+                <div style={{ marginLeft: '4rem', marginBottom: '0.4rem' }}>
+                  {e.preview && <pre style={pre}>{e.preview}</pre>}
+                  {fs.map((f) => <div key={f.id} style={{ fontSize: '0.8rem', marginTop: '0.3rem' }}><Badge sev={f.severity} />{f.title} <span style={{ color: '#7dd3fc' }}>→ {f.recommendation}</span></div>)}
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
