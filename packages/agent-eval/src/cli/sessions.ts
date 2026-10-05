@@ -4,7 +4,9 @@ import { join, resolve } from 'node:path';
 import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
-import { analyzeStored, autoLinkSubagents, compareStored, fixTextStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
+import { createClient } from 'llm-providers';
+import { resolveAgentEvalLlm } from './providers.js';
+import { analyzeStored, reviewStored, autoLinkSubagents, compareStored, fixTextStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
 import { clearTriage, loadTriage, setTriage } from '../sessions/triage.js';
 import { attachSession, cleanTags, labelSession, setTags, deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
 import { resolveDbPath } from './db-path.js';
@@ -239,6 +241,31 @@ common(sessionsCommand.command('fix-prompt').description('Print a compact prompt
         writeFileSync(resolve(opts.out), r.text, 'utf-8');
         console.log(`written: ${resolve(opts.out)}  (${r.problems} problem(s), ~${r.tokens} tokens)`);
       } else process.stdout.write(r.text);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
+
+common(sessionsCommand.command('review').description('Optional model review of the findings (verify) or of the final replies (opinion). Shows what would be sent; nothing is sent without --send'))
+  .argument('[ids...]', 'root session ids')
+  .option('--mode <mode>', 'verify | opinion', 'verify')
+  .option('--send', 'really call the model (the judge role of agent-eval; see `agent-eval providers list`)')
+  .option('--atlas-config <file>', 'atlas config kept outside the project')
+  .action(async (ids: string[], opts: Common & { mode: string; send?: boolean; atlasConfig?: string }) => {
+    try {
+      const { dir, key, project } = setup(opts);
+      const settings = opts.send ? resolveAgentEvalLlm({ projectRoot: project }) : undefined;
+      const client = settings ? createClient('judge', settings, { usage: { caller: 'agent-eval sessions review', project } }) : undefined;
+      const r = await reviewStored(dir, key, { ...(ids.length ? { ids } : {}), mode: opts.mode === 'opinion' ? 'opinion' : 'verify', confirm: !!opts.send }, { project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(client ? { client } : {}) });
+      if (!r.sent) {
+        console.log(`Would send ${r.preview.items.length} item(s), ~${r.preview.estTokens} input tokens, to the judge role. Nothing was sent (use --send).`);
+        for (const i of r.preview.items) console.log(`\n--- ${i.label} (${i.chars} chars)\n${i.text}`);
+        return;
+      }
+      for (const x of r.results) console.log(`${x.verdict.padEnd(11)} ${x.id}${x.clarity ? `  clarity ${x.clarity}/5` : ''}  ${x.reason}${x.problems?.length ? `  [${x.problems.join('; ')}]` : ''}`);
+      for (const e of r.errors) console.error(`failed ${e.id}: ${e.error}`);
+      console.log(`\n${r.results.length} reviewed, tokens used: ${r.tokens.input} in / ${r.tokens.output} out. These are opinions of a model, not facts.`);
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;

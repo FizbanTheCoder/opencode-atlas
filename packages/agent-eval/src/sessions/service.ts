@@ -5,6 +5,7 @@ import { parseSession } from './parse.js';
 import { buildExpectLookup, loadObligations, sanitizeExpect, type ExpectLookup } from './expect.js';
 import { structureFromGraph } from './link.js';
 import { sanitizeThresholds, type Finding, type SessionThresholds } from './findings.js';
+import { buildOpinionItems, buildVerifyItems, previewItems, runReview, type ReviewClient, type ReviewMode, type ReviewPreview, type ReviewResult } from './review.js';
 import { buildFixText, type FixFormat, type FixLang } from './fixprompt.js';
 import type { Severity } from './findings.js';
 import { clusterSignatures, compareSessions, signatureOf, type CompareColumnInput, type CompareResult } from './compare.js';
@@ -68,6 +69,36 @@ export async function analyzeStored(dir: string, key: string, opts: { ids?: stri
   const notes = [warning, ignored.length ? `ignored threshold settings: ${ignored.join(', ')}` : undefined, ignoredExpect.length ? `ignored expectation settings: ${ignoredExpect.join(', ')}` : undefined].filter(Boolean).join('; ');
   const analysis = analyzeSessions(sessions, { ...(graph ? { graph } : {}), thresholds, triage: loadTriage(dir, key), ...(expectLookup ? { expect: expectLookup } : {}) });
   return { analysis, sessions, ...(graph ? { graph } : {}), ...(notes ? { warning: notes } : {}) };
+}
+
+// ---------- optional LLM review ----------
+
+export interface ReviewRequest {
+  ids?: string[];
+  mode: ReviewMode;
+  /** verify: only these findings (default: the warnings and errors, at most 10). */
+  findingIds?: string[];
+  /** false / absent = preview only, nothing is sent. */
+  confirm?: boolean;
+}
+
+export type ReviewResponse =
+  | { sent: false; preview: ReviewPreview }
+  | { sent: true; preview: ReviewPreview; results: ReviewResult[]; errors: Array<{ id: string; error: string }>; tokens: { input: number; output: number } };
+
+/**
+ * Opt-in model review of findings (verify) or of the final replies (opinion). Without `confirm` it only builds and returns
+ * the preview of what would be sent. With it, `client` (the `judge` role of agent-eval) is called once per item.
+ */
+export async function reviewStored(dir: string, key: string, req: ReviewRequest, opts: { project?: string; atlasConfig?: string; thresholds?: unknown; expect?: unknown; client?: ReviewClient } = {}): Promise<ReviewResponse> {
+  const { client, ...analysisOpts } = opts;
+  const { analysis, sessions } = await analyzeStored(dir, key, { ...(req.ids ? { ids: req.ids } : {}), ...analysisOpts });
+  const items = req.mode === 'verify' ? buildVerifyItems(analysis, sessions, req.findingIds) : buildOpinionItems(analysis, sessions);
+  const preview = previewItems(items);
+  if (!req.confirm) return { sent: false, preview };
+  if (!client) throw new Error('no model client configured for the judge role (agent-eval providers list)');
+  if (items.length === 0) return { sent: true, preview, results: [], errors: [], tokens: { input: 0, output: 0 } };
+  return { sent: true, preview, ...(await runReview(items, client)) };
 }
 
 // ---------- prompt / issue text for the findings ----------
