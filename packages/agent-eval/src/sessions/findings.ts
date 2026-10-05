@@ -1,10 +1,12 @@
+import { EXTRA_RULE_INFO } from './rules-catalogue-extra.js';
+
 /**
  * Findings of the session analyser (S24): what was seen, where (session / turn / call / stage / agent), how bad, what it cost,
  * and what to change. A finding is a **hypothesis with evidence**, never a proof of cause.
  */
 
 export type Severity = 'error' | 'warning' | 'info';
-export type Category = 'communication' | 'contract' | 'reliability' | 'loop' | 'tokens' | 'latency' | 'structure';
+export type Category = 'communication' | 'contract' | 'reliability' | 'loop' | 'tokens' | 'latency' | 'structure' | 'security';
 
 export interface FindingImpact {
   tokens?: number;
@@ -60,6 +62,16 @@ export interface SessionThresholds {
   slowTurnFactor: number;
   /** Longest user message (characters) still treated as a "what?" for `user-confusion`. */
   confusionMaxChars: number;
+  /** Jaccard similarity of two consecutive user messages from which the second counts as a repeat. */
+  repeatSimilarity: number;
+  /** Context tokens of the first model call from which the baseline counts as fat. */
+  baselineContextTokens: number;
+  /** A step is tiny when it outputs at most this many tokens ... */
+  tinyStepOutputTokens: number;
+  /** ... while running on at least this much context ... */
+  tinyStepContextTokens: number;
+  /** ... and at least this many such steps are needed for a finding. */
+  tinyStepMinTurns: number;
 }
 
 export const DEFAULT_THRESHOLDS: SessionThresholds = {
@@ -78,6 +90,11 @@ export const DEFAULT_THRESHOLDS: SessionThresholds = {
   slowTurnMs: 60_000,
   slowTurnFactor: 3,
   confusionMaxChars: 12,
+  repeatSimilarity: 0.6,
+  baselineContextTokens: 30_000,
+  tinyStepOutputTokens: 50,
+  tinyStepContextTokens: 60_000,
+  tinyStepMinTurns: 5,
 };
 
 /**
@@ -132,5 +149,7 @@ export const RULES: RuleInfo[] = [
   { id: 'skill-never-loaded', category: 'structure', severity: 'info', title: 'Declared skill never loaded', what: 'An agent declares a skill, ran in the analysed sessions, and never loaded it.', recommendation: 'Remove the declaration or make the prompt actually require the skill.', needsGraph: true },
   { id: 'declared-delegation-unused', category: 'structure', severity: 'info', title: 'Declared delegation never used', what: 'An agent declares a delegation, ran in the analysed sessions, and never made it.', recommendation: 'Dead declaration, or the flow never reaches it — verify with a scenario eval.', needsGraph: true },
 ];
+
+RULES.push(...EXTRA_RULE_INFO);
 
 export const RULE_BY_ID = new Map(RULES.map((r) => [r.id, r]));

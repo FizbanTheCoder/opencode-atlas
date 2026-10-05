@@ -27,6 +27,7 @@ export interface MsgSpec {
   tokens?: Partial<{ input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }>;
   cost?: number;
   finish?: string;
+  error?: Obj;
 }
 
 export function task(subagent: string, prompt: string, output: string, extra: Partial<ToolSpec> = {}): ToolSpec {
@@ -81,6 +82,7 @@ export function jsonExport(id: string, messages: MsgSpec[], info: Obj = {}): Obj
         finish: m.role === 'assistant' ? m.finish ?? ((m.tools ?? []).length ? 'tool-calls' : 'stop') : undefined,
         tokens: { total: 0, input: tokens.input, output: tokens.output, reasoning: tokens.reasoning, cache: { read: tokens.cacheRead, write: tokens.cacheWrite } },
         cost: m.cost ?? 0.001,
+        ...(m.error ? { error: m.error } : {}),
       },
       parts,
     };

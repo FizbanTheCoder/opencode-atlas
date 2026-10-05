@@ -147,6 +147,13 @@ export function parseOpenCodeJson(raw: unknown): Session {
       if (cost !== undefined) turn.cost = cost;
       const finish = str(mi['finish']);
       if (finish) turn.finish = finish;
+      const err = mi['error'];
+      if (err && typeof err === 'object') {
+        const e = err as Record<string, unknown>;
+        const data = e['data'] && typeof e['data'] === 'object' ? (e['data'] as Record<string, unknown>) : {};
+        const msg = [str(e['name']), str(data['message'])].filter(Boolean).join(': ');
+        if (msg) turn.error = maskSecretsInText(msg).slice(0, 400);
+      }
       if (reasoningMs > 0) turn.reasoningMs = reasoningMs;
     }
     turns.push(turn);
