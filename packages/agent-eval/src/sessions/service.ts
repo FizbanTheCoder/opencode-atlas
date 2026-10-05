@@ -2,7 +2,9 @@ import { buildGraph, loadConfig, type AtlasGraph } from 'opencode-atlas';
 import { analyzeSessions, type AnalysisResult } from './analyze.js';
 import { MAX_SESSIONS_PER_ANALYSIS, totalTokens, type Session } from './model.js';
 import { parseSession } from './parse.js';
+import { sanitizeThresholds, type Finding, type SessionThresholds } from './findings.js';
 import { getSession, listSessions, loadWithDescendants, putSession } from './store.js';
+import { loadTriage } from './triage.js';
 
 /**
  * Shared by the CLI and the dashboard API (S24): everything that is more than a pure function of sessions but still not UI.
@@ -36,7 +38,7 @@ export function chooseRoots(dir: string, key: string, ids?: string[], limit = MA
   return listSessions(dir, key).filter((h) => h.root && !h.unreadable).slice(0, limit).map((h) => h.id);
 }
 
-export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; warning?: string }> {
+export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph; thresholds?: unknown } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; warning?: string }> {
   const roots = chooseRoots(dir, key, opts.ids);
   if (roots.length === 0) throw new Error('no sessions to analyse — import some first');
   const sessions = loadWithDescendants(dir, key, roots);
@@ -47,7 +49,10 @@ export async function analyzeStored(dir: string, key: string, opts: { ids?: stri
     graph = loaded.graph;
     warning = loaded.warning;
   }
-  return { analysis: analyzeSessions(sessions, graph ? { graph } : {}), sessions, ...(warning ? { warning } : {}) };
+  const { thresholds, ignored } = sanitizeThresholds(opts.thresholds);
+  const notes = [warning, ignored.length ? `ignored threshold settings: ${ignored.join(', ')}` : undefined].filter(Boolean).join('; ');
+  const analysis = analyzeSessions(sessions, { ...(graph ? { graph } : {}), thresholds, triage: loadTriage(dir, key) });
+  return { analysis, sessions, ...(notes ? { warning: notes } : {}) };
 }
 
 // ---------- text rendering (CLI) ----------
@@ -70,10 +75,11 @@ export function formatAnalysis(a: AnalysisResult, format: 'table' | 'md' = 'tabl
     L.push(h('Problems by rule'));
     for (const r of a.aggregate.rules) L.push(`${md ? '- ' : '  '}[${r.severity}] ${r.rule} — ${r.count}× in ${r.sessions} session(s)${r.impactTokens ? `, ~${fmtTok(r.impactTokens)} tokens` : ''}${r.impactMs ? `, ~${fmtMs(r.impactMs)}` : ''}`);
   }
+  if (a.suppressed > 0) L.push('', `${a.suppressed} finding(s) hidden: those kinds were dismissed as false alarms (agent-eval sessions triage list).`);
   if (a.findings.length) {
     L.push(h('Findings'));
     for (const f of a.findings) {
-      L.push(`${md ? '- ' : '  '}[${f.severity}] ${f.rule}  ${f.sessionId === '*' ? '' : `${f.sessionId}${f.turnIndex !== undefined ? `#${f.turnIndex}` : ''}`}${f.stage ? `  stage ${f.stage}` : ''}${f.agent ? `  agent ${f.agent}` : ''}${f.tool ? `  ${f.tool}` : ''}`);
+      L.push(`${md ? '- ' : '  '}[${f.severity}${f.triage ? ', known' : ''}] ${f.rule}  ${f.sessionId === '*' ? '' : `${f.sessionId}${f.turnIndex !== undefined ? `#${f.turnIndex}` : ''}`}${f.stage ? `  stage ${f.stage}` : ''}${f.agent ? `  agent ${f.agent}` : ''}${f.tool ? `  ${f.tool}` : ''}`);
       L.push(`${md ? '  ' : '      '}${f.title} — ${f.detail}`);
       if (f.evidence) L.push(`${md ? '  ' : '      '}evidence: ${f.evidence}`);
       if (f.impact) L.push(`${md ? '  ' : '      '}impact${f.impact.estimated ? ' (estimated)' : ''}: ${[f.impact.tokens ? `~${fmtTok(f.impact.tokens)} tokens` : '', f.impact.ms ? `~${fmtMs(f.impact.ms)}` : ''].filter(Boolean).join(', ')}`);

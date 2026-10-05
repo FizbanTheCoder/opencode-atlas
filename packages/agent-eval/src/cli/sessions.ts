@@ -5,7 +5,8 @@ import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
 import { analyzeStored, formatAnalysis, importText } from '../sessions/service.js';
-import { attachSession, labelSession, deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
+import { clearTriage, loadTriage, setTriage } from '../sessions/triage.js';
+import { attachSession, cleanTags, labelSession, setTags, deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
 import { resolveDbPath } from './db-path.js';
 
 /**
@@ -70,18 +71,19 @@ common(sessionsCommand.command('list').description('List stored sessions of the 
   const { dir, key } = setup(opts);
   const rows = listSessions(dir, key);
   if (rows.length === 0) return void console.log('no sessions stored for this project');
-  for (const r of rows) console.log(`${r.root ? 'root ' : '  └ '} ${r.id}  ${r.label ? `${r.label} — ` : ''}${r.title}  [${r.agent ?? '?'}]  added ${r.importedAt ? new Date(r.importedAt).toISOString().slice(0, 16).replace('T', ' ') : '?'}, ${r.turns} turns, ${r.toolCalls} tool calls, ${r.tokensEstimated ? '~' : ''}${r.tokens} tokens${r.childIds.length ? `, ${r.childIds.length} child` : ''}${r.unreadable ? '  UNREADABLE' : ''}`);
+  for (const r of rows) console.log(`${r.root ? 'root ' : '  └ '} ${r.id}  ${r.label ? `${r.label} — ` : ''}${r.title}${r.tags?.length ? `  #${r.tags.join(' #')}` : ''}  [${r.agent ?? '?'}]  added ${r.importedAt ? new Date(r.importedAt).toISOString().slice(0, 16).replace('T', ' ') : '?'}, ${r.turns} turns, ${r.toolCalls} tool calls, ${r.tokensEstimated ? '~' : ''}${r.tokens} tokens${r.childIds.length ? `, ${r.childIds.length} child` : ''}${r.unreadable ? '  UNREADABLE' : ''}`);
 });
 
 common(sessionsCommand.command('analyze').description('Analyse stored sessions (default: the 10 newest roots) and print problems, token burn and structure links'))
   .argument('[ids...]', 'root session ids (1-10)')
   .option('--atlas-config <file>', 'atlas config kept outside the project (groups etc.)')
+  .option('--thresholds <file>', 'JSON file overriding rule thresholds, e.g. {"largeToolOutputChars": 50000}')
   .option('--format <fmt>', 'table | md | json', 'table')
   .option('--out <file>', 'write the report to a file instead of stdout')
-  .action(async (ids: string[], opts: Common & { atlasConfig?: string; format: string; out?: string }) => {
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; format: string; out?: string }) => {
     try {
       const { dir, key, project } = setup(opts);
-      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}) });
+      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}) });
       if (warning) console.error(`warning: ${warning}`);
       const text = opts.format === 'json' ? JSON.stringify(analysis, null, 2) + '\n' : formatAnalysis(analysis, opts.format === 'md' ? 'md' : 'table');
       if (opts.out) {
@@ -97,12 +99,13 @@ common(sessionsCommand.command('analyze').description('Analyse stored sessions (
 common(sessionsCommand.command('evals').description('Generate eval drafts from the findings into <evals-dir>/drafts/ (never overwrites, nothing runs until you move a draft up)'))
   .argument('[ids...]', 'root session ids (1-10)')
   .option('--atlas-config <file>', 'atlas config kept outside the project')
+  .option('--thresholds <file>', 'JSON file overriding rule thresholds')
   .option('--evals-dir <dir>', 'evals directory (default: <project>/evals, then config evals_dir)')
   .option('--dry-run', 'print what would be written')
-  .action(async (ids: string[], opts: Common & { atlasConfig?: string; evalsDir?: string; dryRun?: boolean }) => {
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; evalsDir?: string; dryRun?: boolean }) => {
     try {
       const { dir, key, project } = setup(opts);
-      const { analysis, sessions } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}) });
+      const { analysis, sessions } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}) });
       const drafts = generateEvalDrafts(sessions, analysis.findings);
       if (drafts.length === 0) return void console.log('no draft: the sessions have no root agent or no user message to replay');
       const evalsDir = resolve(opts.evalsDir ?? (existsSync(join(project, 'evals')) ? join(project, 'evals') : loadConfig().evals_dir));
@@ -147,6 +150,43 @@ common(sessionsCommand.command('attach').description('Treat a stored session as 
       process.exitCode = 1;
     }
   });
+
+common(sessionsCommand.command('tag').description('Set the tags of a stored session (used to group sessions for comparison); no tags clears them'))
+  .argument('<id>')
+  .argument('[tags...]')
+  .action((id: string, tags: string[], opts: Common) => {
+    const { dir, key } = setup(opts);
+    console.log(setTags(dir, key, id, tags) ? `${id}: ${cleanTags(tags).join(', ') || '(no tags)'}` : `${id}: not found`);
+  });
+
+const triage = sessionsCommand.command('triage').description('Decide which kinds of finding are false alarms (dismissed: removed from analyses and evals) or known (accepted: kept, marked)');
+common(triage.command('list').description('Show the decisions')).action((opts: Common) => {
+  const { dir, key } = setup(opts);
+  const entries = loadTriage(dir, key);
+  if (entries.length === 0) return void console.log('no triage decisions');
+  for (const e of entries) console.log(`${e.status.padEnd(9)} ${e.key}${e.note ? `  — ${e.note}` : ''}  (${e.at.slice(0, 10)})`);
+});
+for (const status of ['dismiss', 'accept'] as const) {
+  common(triage.command(status).description(status === 'dismiss' ? 'Mark a rule (optionally for one agent / tool) as a false alarm' : 'Mark a rule (optionally for one agent / tool) as a known, real problem'))
+    .argument('<rule>')
+    .option('--agent <agent>', 'only for this agent')
+    .option('--tool <tool>', 'only for this tool')
+    .option('--note <text>', 'why')
+    .action((rule: string, opts: Common & { agent?: string; tool?: string; note?: string }) => {
+      try {
+        const { dir, key } = setup(opts);
+        const e = setTriage(dir, key, { rule, status: status === 'dismiss' ? 'dismissed' : 'accepted', ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.tool ? { tool: opts.tool } : {}), ...(opts.note ? { note: opts.note } : {}) });
+        console.log(`${e.status}: ${e.key}`);
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exitCode = 1;
+      }
+    });
+}
+common(triage.command('clear').description('Remove a decision (key as shown by `triage list`, e.g. tool-error|*|*)')).argument('<key>').action((k: string, opts: Common) => {
+  const { dir, key } = setup(opts);
+  console.log(clearTriage(dir, key, k) ? `cleared ${k}` : `${k}: no such decision`);
+});
 
 common(sessionsCommand.command('rm').description('Remove stored sessions')).argument('<ids...>').action((ids: string[], opts: Common) => {
   const { dir, key } = setup(opts);

@@ -99,6 +99,10 @@ export interface Session {
   importedAt?: number;
   /** Name given by the user ("run name"); survives re-imports of the same session. */
   label?: string;
+  /** Free tags ("before-fix", "v2" ...) used to group sessions for comparison. */
+  tags?: string[];
+  /** How many secret-looking strings were masked while importing (the values themselves are never kept). */
+  redactions?: number;
 }
 
 export const EMPTY_TOKENS: TokenCounts = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };

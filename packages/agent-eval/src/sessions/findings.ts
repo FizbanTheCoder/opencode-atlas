@@ -34,6 +34,8 @@ export interface Finding {
   recommendation: string;
   /** Other turns that belong to the same finding (repeats, ping-pong). */
   related?: number[];
+  /** Set when the architect marked this kind of finding as known (dismissed ones are removed from the analysis). */
+  triage?: { status: 'dismissed' | 'accepted'; note?: string; at: string };
 }
 
 export interface SessionThresholds {
@@ -77,6 +79,23 @@ export const DEFAULT_THRESHOLDS: SessionThresholds = {
   slowTurnFactor: 3,
   confusionMaxChars: 12,
 };
+
+/**
+ * Per-project overrides of the thresholds (`sessionThresholds` in agent-eval.projects.json, `--thresholds <file>` in the CLI).
+ * Unknown keys, non-numbers and values <= 0 are dropped and reported, never applied — a typo must not silently disable a rule.
+ */
+export function sanitizeThresholds(raw: unknown): { thresholds: Partial<SessionThresholds>; ignored: string[] } {
+  const thresholds: Partial<SessionThresholds> = {};
+  const ignored: string[] = [];
+  if (raw === undefined || raw === null) return { thresholds, ignored };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { thresholds, ignored: ['(thresholds must be an object)'] };
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(k in DEFAULT_THRESHOLDS)) ignored.push(`${k} (unknown threshold)`);
+    else if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) ignored.push(`${k} (must be a positive number)`);
+    else (thresholds as Record<string, number>)[k] = v;
+  }
+  return { thresholds, ignored };
+}
 
 export interface RuleInfo {
   id: string;

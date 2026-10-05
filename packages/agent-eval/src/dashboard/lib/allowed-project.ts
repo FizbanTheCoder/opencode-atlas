@@ -16,6 +16,8 @@ interface StoredProject {
    * `groups`, lint severities … for a client repo the tooling must not write into. Default: the config found in the project.
    */
   atlasConfig?: string;
+  /** Overrides of the session-analysis rule thresholds (S25a), e.g. { "largeToolOutputChars": 50000 }. */
+  sessionThresholds?: Record<string, unknown>;
 }
 
 function storedProjects(): StoredProject[] {
@@ -47,6 +49,14 @@ export function projectAtlasConfig(rawProject: string): string | undefined {
   const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
   const file = stored?.atlasConfig?.trim();
   return file ? resolve(project, file) : undefined;
+}
+
+/** Session-analysis threshold overrides of an allowlisted project (validated later by the analyser), or undefined. */
+export function projectSessionThresholds(rawProject: string): Record<string, unknown> | undefined {
+  const project = resolve(rawProject);
+  const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
+  const t = stored?.sessionThresholds;
+  return t && typeof t === 'object' && !Array.isArray(t) ? t : undefined;
 }
 
 /** True when `dir` is the project directory itself or lies under it. */
