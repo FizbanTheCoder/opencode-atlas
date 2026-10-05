@@ -33,6 +33,10 @@ export interface TimelineEvent {
 export interface SessionReport {
   id: string;
   title: string;
+  /** Name given by the user, when set. */
+  label?: string;
+  /** When the record was imported (epoch ms). */
+  importedAt?: number;
   source: Session['source'];
   role: 'root' | 'child';
   parentId?: string;
@@ -351,6 +355,8 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
     return {
       id: s.id,
       title: s.title,
+      ...(s.label ? { label: s.label } : {}),
+      ...(s.importedAt !== undefined ? { importedAt: s.importedAt } : {}),
       source: s.source,
       role: role.role,
       ...(role.parentId ? { parentId: role.parentId } : {}),

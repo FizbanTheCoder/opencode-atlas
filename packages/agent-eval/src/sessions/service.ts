@@ -18,8 +18,9 @@ export async function loadProjectGraph(project: string, atlasConfig?: string): P
 }
 
 /** Parses text (JSON or markdown export) and stores it; returns the stored session. */
-export function importText(dir: string, key: string, text: string): { session: Session; replaced: boolean } {
-  const session = parseSession(text);
+export function importText(dir: string, key: string, text: string, label?: string): { session: Session; replaced: boolean } {
+  const parsed = parseSession(text);
+  const session = label?.trim() ? { ...parsed, label: label.trim().slice(0, 120) } : parsed;
   const { replaced } = putSession(dir, key, session);
   return { session, replaced };
 }
@@ -60,10 +61,10 @@ export function formatAnalysis(a: AnalysisResult, format: 'table' | 'md' = 'tabl
   const L: string[] = [];
   const tilde = a.aggregate.totals.tokensEstimated ? '~' : '';
   L.push(md ? `# Session analysis — ${a.rootCount} session(s)` : `Session analysis — ${a.rootCount} session(s), ${a.findings.length} finding(s)`);
-  L.push(`${tilde}${fmtTok(totalTokens(a.aggregate.totals.tokens))} tokens (fresh ${fmtTok(a.aggregate.totals.tokens.input + a.aggregate.totals.tokens.output + a.aggregate.totals.tokens.reasoning)}, cache read ${fmtTok(a.aggregate.totals.tokens.cacheRead)}), $${a.aggregate.totals.cost.toFixed(4)}, agents worked ${fmtMs(a.aggregate.totals.agentMs)} of ${fmtMs(a.aggregate.totals.durationMs)} wall-clock${a.aggregate.totals.tokensEstimated ? '   (~ = estimated from text length: markdown exports carry no token counts)' : ''}${a.graphAvailable ? '' : '   [no project graph: structure rules are off]'}`);
+  L.push(`${tilde}${fmtTok(totalTokens(a.aggregate.totals.tokens))} tokens (fresh ${fmtTok(a.aggregate.totals.tokens.input + a.aggregate.totals.tokens.output + a.aggregate.totals.tokens.reasoning)}, cache read ${fmtTok(a.aggregate.totals.tokens.cacheRead)}), agents worked ${fmtMs(a.aggregate.totals.agentMs)} of ${fmtMs(a.aggregate.totals.durationMs)} wall-clock${a.aggregate.totals.tokensEstimated ? '   (~ = estimated from text length: markdown exports carry no token counts)' : ''}${a.graphAvailable ? '' : '   [no project graph: structure rules are off]'}`);
   L.push(h('Sessions'));
   for (const s of a.sessions.filter((x) => x.role === 'root')) {
-    L.push(`${md ? '- ' : '  '}${s.id}  ${s.title}  [${s.agent ?? '?'}]  ${s.totals.turns} turns, ${s.totals.toolCalls} tool calls, ${fmtMs(s.totals.durationMs)}, ${s.source === 'opencode-markdown' ? '~' : ''}${fmtTok(totalTokens(s.withChildren.tokens))} tok, $${s.withChildren.cost.toFixed(4)}, children ${s.children.filter((c) => c.loaded).length}/${s.children.length}`);
+    L.push(`${md ? '- ' : '  '}${s.id}  ${s.label ? `${s.label} — ` : ""}${s.title}  [${s.agent ?? '?'}]  ${s.totals.turns} turns, ${s.totals.toolCalls} tool calls, ${fmtMs(s.totals.durationMs)}, ${s.source === 'opencode-markdown' ? '~' : ''}${fmtTok(totalTokens(s.withChildren.tokens))} tok, children ${s.children.filter((c) => c.loaded).length}/${s.children.length}`);
   }
   if (a.aggregate.rules.length) {
     L.push(h('Problems by rule'));
@@ -80,14 +81,14 @@ export function formatAnalysis(a: AnalysisResult, format: 'table' | 'md' = 'tabl
     }
   }
   L.push(h('Agents'));
-  for (const g of a.aggregate.agents) L.push(`${md ? '- ' : '  '}${g.agent}  ${g.turns} turns, self ${fmtMs(g.selfMs)}, ${tilde}${fmtTok(totalTokens(g.tokens))} tok, $${g.cost.toFixed(4)}, ${g.findings} finding(s)${g.nodeId ? '' : a.graphAvailable ? '  (not in graph)' : ''}`);
+  for (const g of a.aggregate.agents) L.push(`${md ? '- ' : '  '}${g.agent}  ${g.turns} turns, self ${fmtMs(g.selfMs)}, ${tilde}${fmtTok(totalTokens(g.tokens))} tok, ${g.findings} finding(s)${g.nodeId ? '' : a.graphAvailable ? '  (not in graph)' : ''}`);
   if (a.aggregate.delegations.length) {
     L.push(h('Delegations'));
-    for (const d of a.aggregate.delegations) L.push(`${md ? '- ' : '  '}${d.from} → ${d.to}  ${d.count}×${d.failed ? `, ${d.failed} failed` : ''}, avg ${fmtMs(d.avgMs)}${d.measured ? `, ${fmtTok(d.tokens)} tok, $${d.cost.toFixed(4)} (measured on ${d.measured} imported session(s))` : ''}${d.unknown ? '  UNKNOWN AGENT' : d.declared === false ? '  NOT DECLARED' : ''}`);
+    for (const d of a.aggregate.delegations) L.push(`${md ? '- ' : '  '}${d.from} → ${d.to}  ${d.count}×${d.failed ? `, ${d.failed} failed` : ''}, avg ${fmtMs(d.avgMs)}${d.measured ? `, ${fmtTok(d.tokens)} tok (measured on ${d.measured} imported session(s))` : ''}${d.unknown ? '  UNKNOWN AGENT' : d.declared === false ? '  NOT DECLARED' : ''}`);
   }
   if (a.aggregate.stages.length > 1 || a.aggregate.stages[0]?.stage !== '(no stage)') {
     L.push(h('Stages'));
-    for (const s of a.aggregate.stages) L.push(`${md ? '- ' : '  '}${s.stage}  ${s.turns} turns, ${fmtMs(s.ms)}, ${tilde}${fmtTok(totalTokens(s.tokens))} tok, $${s.cost.toFixed(4)}`);
+    for (const s of a.aggregate.stages) L.push(`${md ? '- ' : '  '}${s.stage}  ${s.turns} turns, ${fmtMs(s.ms)}, ${tilde}${fmtTok(totalTokens(s.tokens))} tok`);
   }
   if (a.aggregate.outliers.length) {
     L.push(h('Outliers'));

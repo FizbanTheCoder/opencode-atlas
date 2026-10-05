@@ -14,13 +14,16 @@ import type { Finding } from '../../../../dist/sessions/findings.js';
 interface Header {
   id: string;
   title: string;
+  label?: string;
+  importedAt?: number;
   agent?: string;
   root: boolean;
   turns: number;
   toolCalls: number;
-  cost: number;
+  tokens: number;
   tokensEstimated: boolean;
   childIds: string[];
+  parentId?: string;
   unreadable?: boolean;
 }
 interface Draft { fileName: string; agent: string; yaml: string; covers: string[]; notCovered: Array<{ rule: string }>; cases: number; written: boolean; skipped?: string }
@@ -37,6 +40,7 @@ const td: React.CSSProperties = { padding: '0.35rem 0.6rem', fontSize: '0.82rem'
 const pre: React.CSSProperties = { margin: '0.35rem 0 0', padding: '0.5rem', backgroundColor: '#0f172a', borderRadius: '0.25rem', fontSize: '0.75rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '14rem', overflow: 'auto', color: '#cbd5e1' };
 
 const SEV_COLOR: Record<string, string> = { error: '#ef4444', warning: '#f59e0b', info: '#38bdf8' };
+const fmtDate = (t?: number): string => (t ? new Date(t).toLocaleString() : '?');
 const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s` : `${(ms / 1000).toFixed(1)}s`);
 const fmtTok = (n: number): string => (n >= 10_000 ? `${(n / 1000).toFixed(0)}k` : String(n));
 const sumTok = (t: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }): number => t.input + t.output + t.reasoning + t.cacheRead + t.cacheWrite;
@@ -58,6 +62,8 @@ export default function SessionsPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [paste, setPaste] = useState('');
   const [ocId, setOcId] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newParent, setNewParent] = useState('');
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
@@ -103,14 +109,15 @@ export default function SessionsPage() {
       const errors: string[] = [];
       for (const t of texts) {
         try {
-          const r = await api<{ imported: Array<{ id: string; replaced: boolean }> }>('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, text: t.text }) });
+          const r = await api<{ imported: Array<{ id: string; replaced: boolean }> }>('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, text: t.text, ...(newName.trim() && texts.length === 1 ? { name: newName.trim() } : {}), ...(newParent ? { parentId: newParent } : {}) }) });
           done.push(...r.imported.map((i) => i.id));
         } catch (e) {
           errors.push(`${t.name}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       await refresh(project);
-      setSelected((cur) => [...new Set([...cur, ...done])].slice(0, MAX_SELECTED));
+      setNewName('');
+      if (!newParent) setSelected((cur) => [...new Set([...cur, ...done])].slice(0, MAX_SELECTED));
       setMessage({ kind: errors.length ? 'err' : 'ok', text: `${done.length} session(s) imported${errors.length ? `; ${errors.join('; ')}` : ''}` });
     });
 
@@ -126,6 +133,18 @@ export default function SessionsPage() {
       setOcId('');
       setMessage({ kind: r.failed?.length ? 'err' : 'ok', text: `${r.imported.length} session(s) imported via opencode export${r.failed?.length ? `; not imported: ${r.failed.map((f) => `${f.id} (${f.error})`).join(', ')}` : ''}` });
     });
+
+  const patch = (body: { id: string; name?: string; parentId?: string | null }) =>
+    run('update', async () => {
+      await api('/api/sessions', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ...body }) });
+      setAnalysis(null);
+      await refresh(project);
+    });
+
+  const rename = (h: Header) => {
+    const name = window.prompt('Name of this session / run (empty clears it):', h.label ?? '');
+    if (name !== null) void patch({ id: h.id, name });
+  };
 
   const remove = (id: string) =>
     run('delete', async () => {
@@ -165,6 +184,15 @@ export default function SessionsPage() {
         <>
           <div style={card}>
             <h2 style={h2}>Add sessions</h2>
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <input style={{ ...input, width: '16rem' }} placeholder="Name (optional, one file at a time)" value={newName} onChange={(e) => setNewName(e.target.value)} />
+              <label style={muted}>This is a subagent session of:{' '}
+                <select style={input} value={newParent} onChange={(e) => setNewParent(e.target.value)}>
+                  <option value="">none, a separate session</option>
+                  {roots.map((h) => <option key={h.id} value={h.id}>{h.label || h.title || h.id}</option>)}
+                </select>
+              </label>
+            </div>
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <label style={btnGhost}>
                 Choose files (.json / .md)
@@ -188,22 +216,30 @@ export default function SessionsPage() {
             <h2 style={h2}>Stored sessions ({roots.length}) — selected {selected.length}/{MAX_SELECTED}</h2>
             {roots.length === 0 ? <p style={muted}>None yet. Add a file above.</p> : (
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead><tr><th style={th}></th><th style={th}>Session</th><th style={th}>Agent</th><th style={th}>Turns</th><th style={th}>Tool calls</th><th style={th}>Cost</th><th style={th}>Subagent sessions</th><th style={th}></th></tr></thead>
+                <thead><tr><th style={th}></th><th style={th}>Session</th><th style={th}>Added</th><th style={th}>Agent</th><th style={th}>Turns</th><th style={th}>Tool calls</th><th style={th}>Tokens</th><th style={th}>Subagent sessions</th><th style={th}></th></tr></thead>
                 <tbody>
                   {roots.map((h) => (
                     <React.Fragment key={h.id}>
                       <tr>
                         <td style={td}><input type="checkbox" checked={selected.includes(h.id)} disabled={h.unreadable || (!selected.includes(h.id) && selected.length >= MAX_SELECTED)} onChange={() => toggle(h.id)} /></td>
-                        <td style={td}><div>{h.title || h.id}</div><div style={muted}>{h.id}{h.unreadable ? ' — UNREADABLE' : ''}</div></td>
+                        <td style={td}><div>{h.label ? <strong>{h.label}</strong> : h.title || h.id}</div><div style={muted}>{h.label ? `${h.title} · ` : ''}{h.id}{h.unreadable ? ' — UNREADABLE' : ''}</div></td>
+                        <td style={td}>{fmtDate(h.importedAt)}</td>
                         <td style={td}>{h.agent ?? '?'}</td>
                         <td style={td}>{h.turns}</td>
                         <td style={td}>{h.toolCalls}</td>
-                        <td style={td}>{h.tokensEstimated ? '~' : ''}${h.cost.toFixed(4)}</td>
+                        <td style={td}>{h.tokensEstimated ? '~' : ''}{fmtTok(h.tokens)}</td>
                         <td style={td}>{childrenOf(h).length}/{h.childIds.length} imported</td>
-                        <td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => { void remove(h.id); }}>Remove</button></td>
+                        <td style={td}>
+                          <button style={btnGhost} disabled={!!busy} onClick={() => rename(h)}>Name</button>{' '}
+                          <select style={input} value="" disabled={!!busy} onChange={(e) => { if (e.target.value) void patch({ id: h.id, parentId: e.target.value }); }}>
+                            <option value="">Make subagent of…</option>
+                            {roots.filter((x) => x.id !== h.id).map((x) => <option key={x.id} value={x.id}>{x.label || x.title || x.id}</option>)}
+                          </select>{' '}
+                          <button style={btnGhost} disabled={!!busy} onClick={() => { void remove(h.id); }}>Remove</button>
+                        </td>
                       </tr>
                       {childrenOf(h).map((c) => (
-                        <tr key={c.id}><td style={td}></td><td style={{ ...td, paddingLeft: '1.6rem' }}>└ {c.title || c.id}<div style={muted}>{c.id}</div></td><td style={td}>{c.agent ?? '?'}</td><td style={td}>{c.turns}</td><td style={td}>{c.toolCalls}</td><td style={td}>${c.cost.toFixed(4)}</td><td style={td}></td><td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => { void remove(c.id); }}>Remove</button></td></tr>
+                        <tr key={c.id}><td style={td}></td><td style={{ ...td, paddingLeft: '1.6rem' }}>└ {c.label ? <strong>{c.label}</strong> : c.title || c.id}<div style={muted}>{c.id}</div></td><td style={td}>{fmtDate(c.importedAt)}</td><td style={td}>{c.agent ?? '?'}</td><td style={td}>{c.turns}</td><td style={td}>{c.toolCalls}</td><td style={td}>{c.tokensEstimated ? '~' : ''}{fmtTok(c.tokens)}</td><td style={td}></td><td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => rename(c)}>Name</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void patch({ id: c.id, parentId: null }); }}>Detach</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void remove(c.id); }}>Remove</button></td></tr>
                       ))}
                     </React.Fragment>
                   ))}
@@ -212,7 +248,8 @@ export default function SessionsPage() {
             )}
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
               <button style={btn} disabled={selected.length === 0 || !!busy} onClick={analyze}>{busy === 'analyze' ? 'Analysing…' : `Analyse ${selected.length || ''} session(s)`}</button>
-              {roots.length > MAX_SELECTED && <span style={muted}>At most {MAX_SELECTED} sessions are analysed together.</span>}
+              <button style={btnGhost} disabled={roots.length === 0} onClick={() => setSelected(roots.filter((h) => !h.unreadable).slice(0, MAX_SELECTED).map((h) => h.id))}>Select newest {MAX_SELECTED}</button>
+              {roots.length > MAX_SELECTED && <span style={muted}>You can store more; analyse up to {MAX_SELECTED} at a time. A subagent session attached to a session is analysed together with it as one whole and does not count towards the {MAX_SELECTED}.</span>}
             </div>
           </div>
         </>
@@ -247,12 +284,11 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
           <Stat label="sessions" value={`${a.rootCount} (+${a.sessions.length - a.rootCount} subagent)`} />
           <Stat label="findings" value={String(a.findings.length)} />
           <Stat label="tokens" value={`${est}${fmtTok(sumTok(a.aggregate.totals.tokens))}`} sub={`fresh ${fmtTok(a.aggregate.totals.tokens.input + a.aggregate.totals.tokens.output + a.aggregate.totals.tokens.reasoning)}, cache read ${fmtTok(a.aggregate.totals.tokens.cacheRead)}`} />
-          <Stat label="cost" value={`$${a.aggregate.totals.cost.toFixed(4)}`} />
           <Stat label="agents worked" value={fmtMs(a.aggregate.totals.agentMs)} sub={`of ${fmtMs(a.aggregate.totals.durationMs)} wall-clock`} />
         </div>
         {a.aggregate.totals.tokensEstimated && <p style={muted}>~ = estimated from text length (markdown exports carry no token counts).</p>}
         {!a.graphAvailable && <p style={{ ...muted, color: '#fbbf24' }}>No project graph, so structure links and structure rules are off.{warning ? ` ${warning}` : ''}</p>}
-        {a.aggregate.coverage.childrenReferenced > a.aggregate.coverage.childrenLoaded && <p style={{ ...muted, color: '#fbbf24' }}>{a.aggregate.coverage.childrenReferenced - a.aggregate.coverage.childrenLoaded} of {a.aggregate.coverage.childrenReferenced} subagent session(s) are not imported; their tokens and costs are missing from the numbers.</p>}
+        {a.aggregate.coverage.childrenReferenced > a.aggregate.coverage.childrenLoaded && <p style={{ ...muted, color: '#fbbf24' }}>{a.aggregate.coverage.childrenReferenced - a.aggregate.coverage.childrenLoaded} of {a.aggregate.coverage.childrenReferenced} subagent session(s) are not imported; their tokens are missing from the numbers.</p>}
         {a.aggregate.outliers.length > 0 && <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem', fontSize: '0.82rem' }}>{a.aggregate.outliers.map((o) => <li key={o}>{o}</li>)}</ul>}
       </div>
 
@@ -280,7 +316,7 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
       <div style={card}>
         <h2 style={h2}>What happened, step by step</h2>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-          {a.sessions.map((s) => <button key={s.id} style={openSession === s.id ? btn : btnGhost} onClick={() => setOpenSession(s.id)}>{s.role === 'child' ? '└ ' : ''}{s.agent ?? s.title ?? s.id} <span style={{ opacity: 0.7 }}>({s.findingIds.length})</span></button>)}
+          {a.sessions.map((s) => <button key={s.id} style={openSession === s.id ? btn : btnGhost} onClick={() => setOpenSession(s.id)}>{s.role === 'child' ? '└ ' : ''}{s.label ?? s.agent ?? s.title ?? s.id} <span style={{ opacity: 0.7 }}>({s.findingIds.length})</span></button>)}
         </div>
         {report ? <Timeline report={report} findings={byId} /> : <p style={muted}>Choose a session above.</p>}
       </div>
@@ -288,23 +324,23 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
       <div style={card}>
         <h2 style={h2}>Structure: agents, delegations, stages</h2>
         <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
-          <thead><tr><th style={th}>Agent</th><th style={th}>Turns</th><th style={th}>Own time</th><th style={th}>Tokens</th><th style={th}>Cost</th><th style={th}>Findings</th><th style={th}>In project graph</th></tr></thead>
+          <thead><tr><th style={th}>Agent</th><th style={th}>Turns</th><th style={th}>Own time</th><th style={th}>Tokens</th><th style={th}>Findings</th><th style={th}>In project graph</th></tr></thead>
           <tbody>{a.aggregate.agents.map((g) => (
-            <tr key={g.agent}><td style={td}>{g.agent}</td><td style={td}>{g.turns}</td><td style={td}>{fmtMs(g.selfMs)}</td><td style={td}>{est}{fmtTok(sumTok(g.tokens))}</td><td style={td}>${g.cost.toFixed(4)}</td><td style={td}>{g.findings}</td><td style={td}>{g.nodeId ? g.nodeId : a.graphAvailable ? 'not in graph' : 'n/a'}</td></tr>
+            <tr key={g.agent}><td style={td}>{g.agent}</td><td style={td}>{g.turns}</td><td style={td}>{fmtMs(g.selfMs)}</td><td style={td}>{est}{fmtTok(sumTok(g.tokens))}</td><td style={td}>{g.findings}</td><td style={td}>{g.nodeId ? g.nodeId : a.graphAvailable ? 'not in graph' : 'n/a'}</td></tr>
           ))}</tbody>
         </table>
         {a.aggregate.delegations.length > 0 && (
           <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
-            <thead><tr><th style={th}>Delegation</th><th style={th}>Count</th><th style={th}>Failed</th><th style={th}>Avg time</th><th style={th}>Subagent tokens</th><th style={th}>Subagent cost</th><th style={th}>Declared in config</th></tr></thead>
+            <thead><tr><th style={th}>Delegation</th><th style={th}>Count</th><th style={th}>Failed</th><th style={th}>Avg time</th><th style={th}>Subagent tokens</th><th style={th}>Declared in config</th></tr></thead>
             <tbody>{a.aggregate.delegations.map((d) => (
-              <tr key={`${d.from}>${d.to}`}><td style={td}>{d.from} → {d.to}</td><td style={td}>{d.count}</td><td style={td}>{d.failed}</td><td style={td}>{fmtMs(d.avgMs)}</td><td style={td}>{d.measured ? fmtTok(d.tokens) : 'not imported'}</td><td style={td}>{d.measured ? `$${d.cost.toFixed(4)}` : '—'}</td><td style={td}>{d.unknown ? 'UNKNOWN AGENT' : d.declared === false ? 'not declared' : d.declared ? 'yes' : 'n/a'}</td></tr>
+              <tr key={`${d.from}>${d.to}`}><td style={td}>{d.from} → {d.to}</td><td style={td}>{d.count}</td><td style={td}>{d.failed}</td><td style={td}>{fmtMs(d.avgMs)}</td><td style={td}>{d.measured ? fmtTok(d.tokens) : 'not imported'}</td><td style={td}>{d.unknown ? 'UNKNOWN AGENT' : d.declared === false ? 'not declared' : d.declared ? 'yes' : 'n/a'}</td></tr>
             ))}</tbody>
           </table>
         )}
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={th}>Stage</th><th style={th}>Turns</th><th style={th}>Time</th><th style={th}>Tokens</th><th style={th}>Cost</th></tr></thead>
+          <thead><tr><th style={th}>Stage</th><th style={th}>Turns</th><th style={th}>Time</th><th style={th}>Tokens</th></tr></thead>
           <tbody>{a.aggregate.stages.map((s) => (
-            <tr key={s.stage}><td style={td}>{s.stage}</td><td style={td}>{s.turns}</td><td style={td}>{fmtMs(s.ms)}</td><td style={td}>{est}{fmtTok(sumTok(s.tokens))}</td><td style={td}>${s.cost.toFixed(4)}</td></tr>
+            <tr key={s.stage}><td style={td}>{s.stage}</td><td style={td}>{s.turns}</td><td style={td}>{fmtMs(s.ms)}</td><td style={td}>{est}{fmtTok(sumTok(s.tokens))}</td></tr>
           ))}</tbody>
         </table>
         <p style={muted}>Stages come from markers in the replies (<code>phase: X</code>, <code>cycle n/m</code>); a subagent inherits the stage its parent was in when it delegated.</p>
@@ -356,7 +392,7 @@ function Timeline({ report, findings }: { report: SessionReport; findings: Map<s
   let lastStage: string | undefined;
   return (
     <div>
-      <div style={muted}>{report.title} · {report.source === 'opencode-markdown' ? 'markdown export (estimated numbers)' : 'JSON export'} · {report.totals.turns} turns, {report.totals.toolCalls} tool calls, agents worked {fmtMs(report.agentMs)} of {fmtMs(report.totals.durationMs)}</div>
+      <div style={muted}>{report.label ? `${report.label} · ` : ''}{report.title} · added {fmtDate(report.importedAt)} · {report.source === 'opencode-markdown' ? 'markdown export (estimated numbers)' : 'JSON export'} · {report.totals.turns} turns, {report.totals.toolCalls} tool calls, agents worked {fmtMs(report.agentMs)} of {fmtMs(report.totals.durationMs)}</div>
       {report.warnings.map((w) => <div key={w} style={{ ...muted, color: '#fbbf24' }}>note: {w}</div>)}
       <div style={{ marginTop: '0.6rem' }}>
         {report.timeline.map((e: TimelineEvent) => {
