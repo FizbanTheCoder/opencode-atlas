@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
-import { analyzeStored, autoLinkSubagents, compareStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
+import { analyzeStored, autoLinkSubagents, compareStored, fixTextStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
 import { clearTriage, loadTriage, setTriage } from '../sessions/triage.js';
 import { attachSession, cleanTags, labelSession, setTags, deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
 import { resolveDbPath } from './db-path.js';
@@ -221,6 +221,28 @@ common(sessionsCommand.command('autolink').description('Link subagent sessions (
     for (const a of r.ambiguous) console.log(`ambiguous ${a.child}: could belong to ${a.candidates.join(', ')} — use \`sessions attach\``);
     for (const u of r.unmatched) console.log(`no delegation found for ${u}`);
     if (r.linked.length + r.ambiguous.length + r.unmatched.length === 0) console.log('nothing to link');
+  });
+
+common(sessionsCommand.command('fix-prompt').description('Print a compact prompt (for Claude / OpenCode) or a tracker issue description for the warnings and errors found'))
+  .argument('[ids...]', 'root session ids')
+  .option('--format <fmt>', 'prompt | issue', 'prompt')
+  .option('--lang <lang>', 'en | pl', 'en')
+  .option('--min-severity <sev>', 'error | warning | info', 'warning')
+  .option('--max-problems <n>', 'at most this many problems', '15')
+  .option('--atlas-config <file>', 'atlas config kept outside the project')
+  .option('--out <file>', 'write to a file instead of stdout')
+  .action(async (ids: string[], opts: Common & { format: string; lang: string; minSeverity: string; maxProblems: string; atlasConfig?: string; out?: string }) => {
+    try {
+      const { dir, key, project } = setup(opts);
+      const r = await fixTextStored(dir, key, { ...(ids.length ? { ids } : {}), format: opts.format === 'issue' ? 'issue' : 'prompt', lang: opts.lang === 'pl' ? 'pl' : 'en', minSeverity: (['error', 'warning', 'info'].includes(opts.minSeverity) ? opts.minSeverity : 'warning') as 'error' | 'warning' | 'info', maxProblems: Math.max(1, Number(opts.maxProblems) || 15) }, { project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}) });
+      if (opts.out) {
+        writeFileSync(resolve(opts.out), r.text, 'utf-8');
+        console.log(`written: ${resolve(opts.out)}  (${r.problems} problem(s), ~${r.tokens} tokens)`);
+      } else process.stdout.write(r.text);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
   });
 
 common(sessionsCommand.command('rm').description('Remove stored sessions')).argument('<ids...>').action((ids: string[], opts: Common) => {

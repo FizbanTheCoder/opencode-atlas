@@ -5,6 +5,8 @@ import { parseSession } from './parse.js';
 import { buildExpectLookup, loadObligations, sanitizeExpect, type ExpectLookup } from './expect.js';
 import { structureFromGraph } from './link.js';
 import { sanitizeThresholds, type Finding, type SessionThresholds } from './findings.js';
+import { buildFixText, type FixFormat, type FixLang } from './fixprompt.js';
+import type { Severity } from './findings.js';
 import { clusterSignatures, compareSessions, signatureOf, type CompareColumnInput, type CompareResult } from './compare.js';
 import { attachSession, getSession, listSessionIds, listSessions, loadWithDescendants, putSession } from './store.js';
 import { loadTriage } from './triage.js';
@@ -49,7 +51,7 @@ function buildExpectations(graph: AtlasGraph | undefined, project: string | unde
   return buildExpectLookup(structure, mined, config);
 }
 
-export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph; thresholds?: unknown; expect?: unknown } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; warning?: string }> {
+export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph; thresholds?: unknown; expect?: unknown } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; graph?: AtlasGraph; warning?: string }> {
   const roots = chooseRoots(dir, key, opts.ids);
   if (roots.length === 0) throw new Error('no sessions to analyse — import some first');
   const sessions = loadWithDescendants(dir, key, roots);
@@ -65,7 +67,44 @@ export async function analyzeStored(dir: string, key: string, opts: { ids?: stri
   const expectLookup = buildExpectations(graph, opts.project, expectConfig);
   const notes = [warning, ignored.length ? `ignored threshold settings: ${ignored.join(', ')}` : undefined, ignoredExpect.length ? `ignored expectation settings: ${ignoredExpect.join(', ')}` : undefined].filter(Boolean).join('; ');
   const analysis = analyzeSessions(sessions, { ...(graph ? { graph } : {}), thresholds, triage: loadTriage(dir, key), ...(expectLookup ? { expect: expectLookup } : {}) });
-  return { analysis, sessions, ...(notes ? { warning: notes } : {}) };
+  return { analysis, sessions, ...(graph ? { graph } : {}), ...(notes ? { warning: notes } : {}) };
+}
+
+// ---------- prompt / issue text for the findings ----------
+
+export interface FixTextRequest {
+  ids?: string[];
+  format: FixFormat;
+  lang?: FixLang;
+  minSeverity?: Severity;
+  findingIds?: string[];
+  maxProblems?: number;
+}
+
+/** A paste-ready prompt (for Claude / OpenCode) or tracker issue for the findings of an analysis. Nothing is sent anywhere. */
+export async function fixTextStored(dir: string, key: string, req: FixTextRequest, opts: { project?: string; atlasConfig?: string; thresholds?: unknown; expect?: unknown } = {}): Promise<{ text: string; problems: number; omitted: number; tokens: number; warning?: string }> {
+  const { analysis, sessions, graph, warning } = await analyzeStored(dir, key, { ...(req.ids ? { ids: req.ids } : {}), ...opts });
+  const files: Record<string, string> = {};
+  if (graph) {
+    const structure = structureFromGraph(graph);
+    for (const a of analysis.aggregate.agents) {
+      const id = structure.agentId(a.agent);
+      const path = id ? structure.nodePath(id) : undefined;
+      if (path) files[a.agent] = path;
+    }
+  }
+  const roots = sessions.filter((s) => analysis.sessions.find((r) => r.id === s.id)?.role === 'root');
+  const out = buildFixText(analysis.findings, {
+    format: req.format,
+    ...(req.lang ? { lang: req.lang } : {}),
+    ...(req.minSeverity ? { minSeverity: req.minSeverity } : {}),
+    ...(req.findingIds ? { findingIds: req.findingIds } : {}),
+    ...(req.maxProblems ? { maxProblems: req.maxProblems } : {}),
+    ...(opts.project ? { project: opts.project.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '' } : {}),
+    files,
+    sessions: roots.map((s) => s.label || s.title || s.id),
+  });
+  return { ...out, tokens: Math.ceil(out.text.length / 4), ...(warning ? { warning } : {}) };
 }
 
 // ---------- linking subagent sessions ----------
