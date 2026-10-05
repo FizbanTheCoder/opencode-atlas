@@ -5,7 +5,7 @@ import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
 import { analyzeStored, formatAnalysis, importText } from '../sessions/service.js';
-import { deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
+import { attachSession, labelSession, deleteSession, listSessions, projectKey, putSession, resolveSessionsDir } from '../sessions/store.js';
 import { resolveDbPath } from './db-path.js';
 
 /**
@@ -31,13 +31,16 @@ common(sessionsCommand.command('import').description('Import session exports: fi
   .argument('[files...]', 'session export files')
   .option('--id <sessionId...>', 'import by id with `opencode export`')
   .option('--no-children', 'with --id: do not fetch subagent sessions')
-  .action(async (files: string[], opts: Common & { id?: string[]; children: boolean }) => {
+  .option('--name <name>', 'name for the imported session (with several files: the same name for all)')
+  .option('--parent <sessionId>', 'treat the imported session(s) as subagent sessions of this stored session (one whole)')
+  .action(async (files: string[], opts: Common & { id?: string[]; children: boolean; name?: string; parent?: string }) => {
     const { dir, key, project } = setup(opts);
     let n = 0;
     for (const file of files) {
       try {
         if (!existsSync(file)) throw new Error('file not found');
-        const { session, replaced } = importText(dir, key, readFileSync(file, 'utf-8'));
+        const { session, replaced } = importText(dir, key, readFileSync(file, 'utf-8'), opts.name);
+        if (opts.parent) attachSession(dir, key, session.id, opts.parent);
         console.log(`${replaced ? 'updated ' : 'imported'} ${session.id}  ${session.title}  (${session.source}, ${session.totals.turns} turns, ${session.children.length} child session(s))${session.totals.tokensEstimated ? '  tokens estimated' : ''}`);
         for (const w of session.warnings) console.log(`  note: ${w}`);
         n++;
@@ -67,7 +70,7 @@ common(sessionsCommand.command('list').description('List stored sessions of the 
   const { dir, key } = setup(opts);
   const rows = listSessions(dir, key);
   if (rows.length === 0) return void console.log('no sessions stored for this project');
-  for (const r of rows) console.log(`${r.root ? 'root ' : '  └ '} ${r.id}  ${r.title}  [${r.agent ?? '?'}]  ${r.turns} turns, ${r.toolCalls} tool calls, $${r.cost.toFixed(4)}${r.tokensEstimated ? ' (tokens estimated)' : ''}${r.childIds.length ? `, ${r.childIds.length} child` : ''}${r.unreadable ? '  UNREADABLE' : ''}`);
+  for (const r of rows) console.log(`${r.root ? 'root ' : '  └ '} ${r.id}  ${r.label ? `${r.label} — ` : ''}${r.title}  [${r.agent ?? '?'}]  added ${r.importedAt ? new Date(r.importedAt).toISOString().slice(0, 16).replace('T', ' ') : '?'}, ${r.turns} turns, ${r.toolCalls} tool calls, ${r.tokensEstimated ? '~' : ''}${r.tokens} tokens${r.childIds.length ? `, ${r.childIds.length} child` : ''}${r.unreadable ? '  UNREADABLE' : ''}`);
 });
 
 common(sessionsCommand.command('analyze').description('Analyse stored sessions (default: the 10 newest roots) and print problems, token burn and structure links'))
@@ -118,6 +121,27 @@ common(sessionsCommand.command('evals').description('Generate eval drafts from t
         writeFileSync(target, d.yaml, 'utf-8');
         console.log(`wrote ${target}  (${d.spec.test_cases.length} case(s); covers: ${d.covers.join(', ') || 'budgets and happy-path only'}${d.notCovered.length ? `; not covered: ${d.notCovered.map((n) => n.rule).join(', ')}` : ''})`);
       }
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
+
+common(sessionsCommand.command('name').description('Give a stored session a name (empty name clears it)')).argument('<id>').argument('<name>').action((id: string, name: string, opts: Common) => {
+  const { dir, key } = setup(opts);
+  console.log(labelSession(dir, key, id, name) ? `named ${id}` : `${id}: not found`);
+});
+
+common(sessionsCommand.command('attach').description('Treat a stored session as a subagent session of another, so the analysis counts them as one whole; --detach undoes it'))
+  .argument('<child>')
+  .argument('[parent]')
+  .option('--detach', 'make the session a standalone root again')
+  .action((child: string, parent: string | undefined, opts: Common & { detach?: boolean }) => {
+    try {
+      const { dir, key } = setup(opts);
+      if (!opts.detach && !parent) throw new Error('give the parent session id (or --detach)');
+      attachSession(dir, key, child, opts.detach ? undefined : parent);
+      console.log(opts.detach ? `${child} is a root again` : `${child} is now a subagent session of ${parent}`);
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;

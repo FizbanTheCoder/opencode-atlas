@@ -97,6 +97,8 @@ export interface Session {
   warnings: string[];
   /** When this record was imported (epoch ms). */
   importedAt?: number;
+  /** Name given by the user ("run name"); survives re-imports of the same session. */
+  label?: string;
 }
 
 export const EMPTY_TOKENS: TokenCounts = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
