@@ -427,7 +427,7 @@ assertion will most likely fail).
 
 ## Session analysis
 
-Recorded OpenCode sessions (the `opencode export <id>` JSON, or the markdown export from the TUI) can be imported and analysed: rule-based findings (raw JSON as the final reply, confused user, tool errors, repeated calls, ping-pong, retries without change, subagent contract breaks, large outputs, context bloat, slow turns, declared-but-unused skills/delegations ...), the stage and agent each one happened in, real token/cost/time per agent, stage and delegation, and eval drafts built from the findings. Findings are hypotheses with evidence and a recommendation, not verdicts. Rule catalogue and design: `docs/tasks/session-analysis.md`.
+Recorded OpenCode sessions (the `opencode export <id>` JSON, or the markdown export from the TUI) can be imported and analysed: rule-based findings, 33 rules (raw JSON as the final reply, confused or repeating or correcting user, answer in the wrong language, tool errors and malformed tool calls, repeated calls, ping-pong, retries without change, subagent contract breaks, success claimed after a failure, files reported but never written, secrets / denied permissions / destructive commands, truncated or aborted turns, large outputs, fat baseline context, context bloat, slow turns, declared-but-unused skills/delegations ...), the stage and agent each one happened in, real token/cost/time per agent, stage and delegation, and eval drafts built from the findings. Findings are hypotheses with evidence and a recommendation, not verdicts. Rule catalogue and design: `docs/tasks/session-analysis.md`.
 
 ```bash
 agent-eval sessions import session.json session.md --project ./my-project   # files, or: --id ses_xxx (runs `opencode export`, subagents included)

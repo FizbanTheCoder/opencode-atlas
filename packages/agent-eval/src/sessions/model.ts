@@ -59,6 +59,8 @@ export interface Turn {
   cost?: number;
   /** OpenCode `finish` reason (`stop`, `tool-calls`, …); absent for markdown exports. */
   finish?: string;
+  /** Provider / harness error recorded on the message (`name: message`), e.g. an abort or an API failure. */
+  error?: string;
   /** Visible text of the turn (what the user saw / typed), redacted and capped. */
   text: string;
   textChars: number;
