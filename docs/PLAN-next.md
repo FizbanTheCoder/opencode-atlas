@@ -57,6 +57,7 @@ Nie uruchamiaj więcej niż 3 workerów naraz (pamięć; wczoraj 3 Claude + dash
 | S21 | Faza 5 z planu produktu: overlay runtime z sesji OpenCode (nie tylko z runów agent-eval) — research `~/.local/share/opencode` / `opencode serve` API | poszerza prawdę runtime o codzienną pracę, nie tylko evale | L | research najpierw |
 | ~~S22~~ | ✅ **zmergowane 2026-10-02 (v0.9.0)** — stan `stub` (tag `stub` na wszystkich przypadkach speca): kolumna `(+N stub)`, fiolet kropkowany, `eval-coverage-stub` info, never-invoked ze stubu = info; weles-js 100 % → 34,8 % (+15 stub) | `docs/tasks/stub-coverage.md` | S | — |
 | ~~S23~~ | ✅ **zmergowane 2026-10-02 (v0.9.1)** — never-invoked tylko dla agent/skill/command, `export-atlas --db` powtarzalne (weles-js: 57 → 20 info, 28 runów z dwóch baz) | `docs/tasks/never-invoked-scope.md` | S | — |
+| **S24** | Analiza sesji OpenCode: zakładka **Sessions** + `agent-eval sessions …` — problemy (JSON zamiast odpowiedzi, pętle, błędy, spalone tokeny), etap/agent/struktura, nawroty między sesjami, drafty evali z ustaleń | 🚧 gałąź `feat/session-analysis` (PR) | `docs/tasks/session-analysis.md` |
 
 Drobne (bez strumienia, 15–30 min każde): `RenderOptions` + `svg`/`fence` (uwaga S1); wspólny helper `readInstructionPatterns`
 (scanner vs watcher, uwaga S2/S4); próg confidence dla `group-mismatch` (uwaga S9); `atlas lint <graph.json>` powinien

@@ -425,6 +425,19 @@ assertion will most likely fail).
 `GET /api/map?project=<path>[&branch=<name>|all]` → `{ graph: AtlasGraph, runtime: AtlasRuntime, summary, warnings }`
 (`summary` = runs, `nodesCovered` (real own specs only), `nodesStubOnly`, `nodesIndirectOnly`, failing / uncovered nodes, unmatched names). The map page (S6) renders it.
 
+## Session analysis
+
+Recorded OpenCode sessions (the `opencode export <id>` JSON, or the markdown export from the TUI) can be imported and analysed: rule-based findings (raw JSON as the final reply, confused user, tool errors, repeated calls, ping-pong, retries without change, subagent contract breaks, large outputs, context bloat, slow turns, declared-but-unused skills/delegations ...), the stage and agent each one happened in, real token/cost/time per agent, stage and delegation, and eval drafts built from the findings. Findings are hypotheses with evidence and a recommendation, not verdicts. Rule catalogue and design: `docs/tasks/session-analysis.md`.
+
+```bash
+agent-eval sessions import session.json session.md --project ./my-project   # files, or: --id ses_xxx (runs `opencode export`, subagents included)
+agent-eval sessions list --project ./my-project
+agent-eval sessions analyze --project ./my-project [ids...] [--format table|md|json] [--out report.md]
+agent-eval sessions evals --project ./my-project [ids...] [--dry-run]       # writes <evals>/drafts/<agent>.from-sessions.eval.yaml
+```
+
+The dashboard has the same flow on the **Sessions** page (add 1-10 sessions, timeline per session, structure/delegation/stage tables, eval drafts). Sessions are stored beside the eval DB (`agent-eval.sessions/`, override with `AGENT_EVAL_SESSIONS`), secrets are masked on import, nothing is written into the analysed project, and drafts go to `drafts/`, which the runner ignores until you move a file up. Markdown exports carry no token counts or tool timings: those numbers are estimated and marked `~`. Structure rules need the project graph (`.opencode/` or an external `atlasConfig`) and at least two root sessions before declaring something "never used".
+
 ## Budgets
 
 Token and time budgets are enforced: a test case that exceeds its budget fails with a `budget` assertion (e.g. `Token budget exceeded: 105 > 50`), even if its other assertions pass. The token budget is resolved with precedence `--budget-tokens` > spec `metrics.token_budget` > `ci.budget_tokens`; the time budget comes from spec `metrics.time_budget` (seconds).

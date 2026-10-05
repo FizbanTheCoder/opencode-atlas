@@ -84,4 +84,10 @@ Progi są konfigurowalne (`SessionThresholds`); domyślne są ostrożne (mało f
 
 ## Status
 
-(uzupełniany po wykonaniu)
+✅ **Wykonane na gałęzi `feat/session-analysis` (2026-10-05)** — moduł addytywny, istniejące funkcje bez zmian (jedyna zmiana w istniejącym UI: link „Sessions” w nawigacji).
+
+- Rdzeń `src/sessions/*`: parsery (JSON `opencode export` + markdown TUI), maskowanie sekretów, wykrywanie etapów (`phase:` / `cycle n/m`, dziedziczone przez sesje subagentów), 20 reguł / 7 kategorii, analizator (oś czasu z kotwicami znalezisk, czas własny agenta vs wall-clock, statystyki etap/narzędzie/delegacja z realnymi tokenami dzieci, nawroty reguł przez ≤10 sesji, outliery), powiązanie z grafem atlasa, generator evali (`drafts/`, prawdziwe asercje), magazyn plikowy, import przez `opencode export`.
+- CLI `agent-eval sessions import|list|analyze|evals|rm`; dashboard: `/sessions` + `/api/sessions[/analyze|/evals]`.
+- Testy: 46 w `tests/sessions/`. Zweryfikowane na żywo na prawdziwej sesji (root + 9 subagentów) w izolowanym magazynie; weles-js nietknięty.
+- Świadome ograniczenia: eksport markdown nie ma tokenów/kosztów/czasów narzędzi (szacunki oznaczone `~`); `--sanitize` czyni eksport bezużytecznym dla struktury; werdykty „zadeklarowane, nieużyte” wymagają ≥2 sesji root; reguły to heurystyki (hipotezy z dowodem).
+- Później: opcjonalny recenzent LLM (rola `analyze`), eksport sesji jako overlay mapy (`source: 'sessions'`).
