@@ -10,7 +10,7 @@ import { getCurrentProject } from '../../lib/current-project';
  */
 
 interface Check { type: string; status: 'pass' | 'fail' | 'skip'; detail: string; score?: number }
-interface Attempt { attempt: number; passed: boolean; error?: string; reply?: { path: string; transcript: string; durationMs: number; rmsDb: number; silenceRatio: number }; input?: { path: string }; checks: Check[]; heard?: string; responseLatencyMs?: number }
+interface Attempt { meta?: Record<string, unknown>; attempt: number; passed: boolean; error?: string; reply?: { path: string; transcript: string; durationMs: number; rmsDb: number; silenceRatio: number }; input?: { path: string }; checks: Check[]; heard?: string; responseLatencyMs?: number }
 interface CaseRes extends Attempt { id: string; lang?: string; say?: string; tags: string[]; repeats: number; passRate: number; requiredPassRate: number; attempts?: Attempt[]; missed?: string[] }
 interface Run { id: string; name: string; startedAt: string; provider: string; judge: boolean; agent: string; summary: { cases: number; passed: number; failed: number; attempts: number }; cases: CaseRes[] }
 interface RunHeader { id: string; name: string; startedAt: string; provider: string; judge: boolean; agent: string; summary: Run['summary'] }
@@ -219,6 +219,7 @@ function RunView({ run, project }: { run: Run; project: string }) {
                 <p style={muted}>{a.responseLatencyMs !== undefined ? `first sound after ${fmtMs(a.responseLatencyMs)} · ` : ''}{a.reply ? `${(a.reply.durationMs / 1000).toFixed(1)} s · ${a.reply.rmsDb} dBFS · ${Math.round(a.reply.silenceRatio * 100)}% silence` : ''}</p>
               </div>
             </div>
+            {a.meta && Object.keys(a.meta).length > 0 && <p style={muted}>agent reported: {Object.entries(a.meta).filter(([k]) => k !== 'rawOutput').map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(' · ')}</p>}
             {c.missed?.length ? <p style={{ color: COLOR.fail, fontSize: '0.82rem' }}>The evaluator did NOT catch the fault: expected failures of {c.missed.join(', ')}</p> : null}
             <ul style={{ listStyle: 'none', padding: 0, margin: '0.6rem 0 0', fontSize: '0.84rem' }}>
               {a.checks.map((k, i) => (

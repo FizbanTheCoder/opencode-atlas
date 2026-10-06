@@ -168,3 +168,38 @@ describe('judging facts and numbers', () => {
     expect(without).not.toContain('EXACT TEXT');
   });
 });
+
+describe('numbers and symbols compare the way a person means them', () => {
+  it('words and digits are the same number in Polish and English; "90-37" is "90 minus 37"; WER ignores the difference', async () => {
+    const { comparable, wer: werFn } = await import('../../src/addons/voice/text.js');
+    expect(comparable('Siedemnaście plus dwadzieścia pięć')).toBe('17 plus 25');
+    expect(comparable('seventeen plus twenty-five')).toBe('17 plus 25');
+    expect(comparable('sto dwadzieścia trzy')).toBe('123');
+    expect(comparable('Policz 12 razy 7')).toBe('policz 12 razy 7');
+    expect(comparable('Please calculate 90-37.')).toBe('please calculate 90 minus 37');
+    expect(werFn('Ile to jest siedemnaście plus dwadzieścia pięć?', 'Ile to jest 17 plus 25?')).toBe(0);
+    expect(werFn('What is seventeen plus twenty five?', 'What is 17 plus 25?')).toBe(0);
+    expect(werFn('ninety minus thirty seven', '90-37')).toBe(0);
+  });
+
+  it('transcript_contains matches a spoken number written either way, numbers as whole tokens, words leniently', async () => {
+    const r = await evaluate([
+      { type: 'transcript_contains', any: ['czterdzieści dwa'] },
+      { type: 'transcript_contains', any: ['42'] },
+      { type: 'transcript_contains', any: ['forty two'] },
+      { type: 'transcript_contains', any: ['buty'] },
+      { type: 'transcript_contains', any: ['4'] },
+    ], ctx({ reply: { ...ctx().reply, transcript: { text: 'Wynik to 42, buty sportowe.', language: 'pl', durationMs: 1, elapsedMs: 1 } } }));
+    expect(r.map((x) => x.status)).toEqual(['pass', 'pass', 'pass', 'pass', 'fail']);
+  });
+});
+
+describe('meta_includes (what the agent says about its own work, e.g. which subagent it delegated to)', () => {
+  it('passes when the reported list / value contains it, fails with what was reported, skips when nothing is reported', async () => {
+    const meta = { delegatedTo: ['calc-helper'], tokens: { input: 15579 } };
+    const r = await evaluate([{ type: 'meta_includes', path: 'delegatedTo', value: 'calc-helper' }, { type: 'meta_includes', path: 'delegatedTo', value: 'writer' }, { type: 'meta_includes', path: 'tokens.input', value: '155' }], ctx({ meta }));
+    expect(r.map((x) => x.status)).toEqual(['pass', 'fail', 'pass']);
+    expect(r[1]?.detail).toContain('["calc-helper"]');
+    expect((await evaluate([{ type: 'meta_includes', path: 'x', value: 'y' }], ctx()))[0]?.status).toBe('skip');
+  });
+});

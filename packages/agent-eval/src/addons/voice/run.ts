@@ -189,7 +189,7 @@ async function runAttempt(spec: VoiceSpec, c: VoiceCase, n: number, repeats: num
     const replyMetrics = analyzeAudio(repWav.samples, repWav.sampleRate);
     const transcript = await o.provider.stt({ audio: answer.replyAudio });
     const facts = [specFacts, c.facts].filter(Boolean).join('\n') || undefined;
-    const ctx = { lang: c.lang, say: c.say, input: { metrics: inputMetrics, transcript: inputTranscript }, reply: { metrics: replyMetrics, transcript }, replyText: answer.replyText, heard: answer.heard, timings: answer.timings, judge: o.judge, facts };
+    const ctx = { lang: c.lang, say: c.say, input: { metrics: inputMetrics, transcript: inputTranscript }, reply: { metrics: replyMetrics, transcript }, replyText: answer.replyText, heard: answer.heard, timings: answer.timings, meta: answer.meta, judge: o.judge, facts };
     const checks = await evaluate(assertions, ctx);
 
     const base: AttemptResult = {

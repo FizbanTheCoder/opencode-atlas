@@ -10,6 +10,40 @@ export function normalize(text: unknown, { fold = true }: { fold?: boolean } = {
 
 export const words = (text: unknown, opts?: { fold?: boolean }): string[] => normalize(text, opts).split(' ').filter(Boolean);
 
+// Speech recognisers write numbers as digits ("17 plus 25") while a spec says them in words ("siedemnaście plus dwadzieścia pięć"):
+// comparing text must not call that a mistake. Words 0..999 in Polish and English become digits, "90-37" becomes "90 minus 37".
+const UNITS: Record<string, number> = { zero: 0, jeden: 1, jedna: 1, jedno: 1, dwa: 2, dwie: 2, trzy: 3, cztery: 4, piec: 5, szesc: 6, siedem: 7, osiem: 8, dziewiec: 9, dziesiec: 10, jedenascie: 11, dwanascie: 12, trzynascie: 13, czternascie: 14, pietnascie: 15, szesnascie: 16, siedemnascie: 17, osiemnascie: 18, dziewietnascie: 19, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS: Record<string, number> = { dwadziescia: 20, trzydziesci: 30, czterdziesci: 40, piecdziesiat: 50, szescdziesiat: 60, siedemdziesiat: 70, osiemdziesiat: 80, dziewiecdziesiat: 90, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const HUNDREDS: Record<string, number> = { sto: 100, dwiescie: 200, trzysta: 300, czterysta: 400, piecset: 500, szescset: 600, siedemset: 700, osiemset: 800, dziewiecset: 900 };
+
+/** Replaces runs of number words in (already normalised, diacritic-folded) text with digits. */
+export function numbersToDigits(folded: string): string {
+  const out: string[] = [];
+  let cur: number | null = null;
+  const flush = (): void => {
+    if (cur !== null) out.push(String(cur));
+    cur = null;
+  };
+  for (const w of folded.split(' ').filter(Boolean)) {
+    if (w in HUNDREDS) cur = (cur ?? 0) + (HUNDREDS[w] ?? 0);
+    else if (w === 'hundred') cur = (cur ?? 1) * 100;
+    else if (w in TENS) cur = (cur ?? 0) + (TENS[w] ?? 0);
+    else if (w in UNITS) cur = (cur ?? 0) + (UNITS[w] ?? 0);
+    else {
+      flush();
+      out.push(w);
+    }
+  }
+  flush();
+  return out.join(' ');
+}
+
+/** The form two texts are compared in: normalised, symbols between numbers spelled out, number words as digits. */
+export function comparable(text: unknown): string {
+  const t = String(text ?? '').replace(/(\d)\s*\+\s*(\d)/g, '$1 plus $2').replace(/(\d)\s*[-–−]\s*(\d)/g, '$1 minus $2');
+  return numbersToDigits(normalize(t));
+}
+
 function distance(a: string[], b: string[]): number {
   const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
@@ -26,8 +60,8 @@ function distance(a: string[], b: string[]): number {
 
 /** Word error rate of `hyp` against `ref` (0 = identical). Empty reference: 0 when hyp is empty too, else 1. */
 export function wer(ref: string, hyp: string): number {
-  const r = words(ref);
-  const h = words(hyp);
+  const r = comparable(ref).split(' ').filter(Boolean);
+  const h = comparable(hyp).split(' ').filter(Boolean);
   if (r.length === 0) return h.length === 0 ? 0 : 1;
   return Math.round((distance(r, h) / r.length) * 1000) / 1000;
 }

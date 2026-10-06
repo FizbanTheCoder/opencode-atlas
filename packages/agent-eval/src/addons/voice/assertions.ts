@@ -7,7 +7,7 @@
 // Combine them: signal checks for the voice, `llm_judge` for the content, `repeats` + `passRate` on the case for variability.
 
 import { extractJson, type Judge } from '../../assertions/judge.js';
-import { detectLanguage, machineSpeech, normalize, wer, words } from './text.js';
+import { comparable, detectLanguage, machineSpeech, wer, words } from './text.js';
 import type { AudioMetrics } from './metrics.js';
 import type { Transcript } from './providers.js';
 
@@ -19,6 +19,8 @@ export interface VoiceAssertion {
   pattern?: string;
   flags?: string;
   is?: string;
+  /** meta_includes: dot path into what the agent reported about its own work (`delegatedTo`, `tokens.input` …) */
+  path?: string;
   max?: number;
   min?: number;
   minRmsDb?: number;
@@ -37,6 +39,8 @@ export interface VoiceContext {
   replyText: string | undefined;
   heard: string | undefined;
   timings: { totalMs: number; firstByteMs?: number } | undefined;
+  /** What the agent reported about its own work (adapter-dependent), for `meta_includes`. */
+  meta?: Record<string, unknown> | undefined;
   /** For `llm_judge`: absent = such assertions are skipped. */
   judge?: Judge | undefined;
   /** Ground truth available to every judge assertion of the case (e.g. the promotions the agent may mention). */
@@ -57,7 +61,12 @@ const fail = (type: string, detail: string, measured?: unknown): CheckResult => 
 const skip = (type: string, detail: string): CheckResult => ({ type, status: 'skip', detail });
 
 const needles = (a: VoiceAssertion): string[] => (a.any ?? a.all ?? (a.value !== undefined ? [a.value] : [])).map(String);
-const has = (haystack: string, needle: string): boolean => normalize(haystack).includes(normalize(needle));
+/** Substring match on comparable text (so "buty" finds "butów"-style inflection in a longer word), but numbers match as whole tokens ("42" is not in "142"). */
+const has = (haystack: string, needle: string): boolean => {
+  const h = comparable(haystack);
+  const n = comparable(needle);
+  return /^\d+$/.test(n) ? ` ${h} `.includes(` ${n} `) : h.includes(n);
+};
 
 /** The latency a listener experiences: until the first audio the agent produced, plus dead air at the start of that audio. */
 export function responseLatencyMs(ctx: VoiceContext): number | undefined {
@@ -146,6 +155,13 @@ const SYNC: Record<string, Sync> = {
     const v = ctx.reply.metrics.clippedRatio;
     const max = a.max ?? 0.001;
     return v <= max ? pass(a.type, 'no audible clipping', v) : fail(a.type, `${(v * 100).toFixed(2)}% of the samples are clipped`, v);
+  },
+  meta_includes(a, ctx) {
+    if (!ctx.meta) return skip(a.type, 'the agent adapter reports nothing about its own work');
+    const v = String(a.path ?? '').split('.').filter(Boolean).reduce<unknown>((o, k) => (o == null ? undefined : (o as Record<string, unknown>)[k]), ctx.meta);
+    const want = String(a.value ?? '');
+    const ok = Array.isArray(v) ? v.map(String).includes(want) : v !== undefined && String(v).includes(want);
+    return ok ? pass(a.type, `${a.path} includes ${want}`, v) : fail(a.type, `expected ${a.path} to include "${want}", the agent reported ${JSON.stringify(v)}`, v);
   },
   no_machine_speech(a, ctx) {
     const found = machineSpeech(spoken(ctx));
