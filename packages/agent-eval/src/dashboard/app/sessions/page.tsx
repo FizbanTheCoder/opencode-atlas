@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { getCurrentProject } from '../../lib/current-project';
+import { getCurrentProject, setCurrentProject } from '../../lib/current-project';
+import ProjectPicker from '../components/ProjectPicker';
 import type { AnalysisResult, SessionReport, TimelineEvent } from '../../../../dist/sessions/analyze.js';
 import type { Finding } from '../../../../dist/sessions/findings.js';
 import type { CompareResult } from '../../../../dist/sessions/compare.js';
@@ -288,7 +289,12 @@ export default function SessionsPage() {
       <h1 style={{ marginTop: 0, fontSize: '1.4rem' }}>Sessions</h1>
       <p style={muted}>Add recorded OpenCode sessions (up to {MAX_SELECTED} analysed together) to find errors, wasted tokens, loops and unclear replies, see where in the structure they happened, and turn them into evals. Findings are hypotheses with evidence, not verdicts.</p>
 
-      {!hasProject && <div style={{ ...card, color: '#fbbf24' }}>Pick a saved project in the selector at the top right (not “All projects”) — sessions are kept per project.</div>}
+      {!hasProject && (
+        <div style={card}>
+          <p style={{ color: '#fbbf24', marginTop: 0 }}>Sessions are kept per project. Add the folder that contains your <code>.opencode/</code> (or pick a saved project) to start.</p>
+          <ProjectPicker value={null} onChange={(p) => { if (p) { setCurrentProject(p); setProject(p); void refresh(p); } }} />
+        </div>
+      )}
 
       {hasProject && (
         <>

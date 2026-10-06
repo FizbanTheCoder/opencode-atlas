@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { dashboardNextArgs, prodBuildProblem } from '../../src/cli/dashboard.js';
+import { dashboardNextArgs, prodBuildProblem, resolveAgentEvalRoot } from '../../src/cli/dashboard.js';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 
 describe('dashboardNextArgs', () => {
   it('binds Next to 127.0.0.1 in both dev and prod', () => {
@@ -73,5 +75,22 @@ describe('prodBuildProblem (S15: `dashboard --prod` builds when the build is mis
     utimesSync(join(lib, 'config.js'), seconds(40), seconds(40));
     expect(prodBuildProblem(dir, [lib])).toMatch(/atlas\/dist is newer than the build/);
     rmSync(libs, { recursive: true, force: true });
+  });
+});
+
+describe('resolveAgentEvalRoot (the dashboard command works from any directory)', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'dash-root-')); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('uses the current directory when it is the package, else the package this module belongs to', () => {
+    mkdirSync(join(dir, 'pkg', 'src', 'dashboard'), { recursive: true });
+    writeFileSync(join(dir, 'pkg', 'src', 'dashboard', 'package.json'), '{}');
+    mkdirSync(join(dir, 'elsewhere'), { recursive: true });
+    const moduleUrl = pathToFileURL(join(dir, 'pkg', 'dist', 'cli', 'dashboard.js')).href;
+    expect(resolveAgentEvalRoot(join(dir, 'pkg'), moduleUrl)).toBe(join(dir, 'pkg'));
+    expect(resolve(resolveAgentEvalRoot(join(dir, 'elsewhere'), moduleUrl))).toBe(resolve(join(dir, 'pkg')));
+    // nothing found anywhere: keep the cwd so the existing "Dashboard not found" message names a real path
+    expect(resolveAgentEvalRoot(join(dir, 'elsewhere'), pathToFileURL(join(dir, 'x', 'dist', 'cli', 'dashboard.js')).href)).toBe(join(dir, 'elsewhere'));
   });
 });
