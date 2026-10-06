@@ -16,7 +16,7 @@ interface CaseRes extends Attempt { id: string; lang?: string; say?: string; tag
 interface Run { id: string; name: string; startedAt: string; provider: string; judge: boolean; agent: string; summary: { cases: number; passed: number; failed: number; attempts: number }; cases: CaseRes[] }
 interface RunHeader { id: string; name: string; startedAt: string; provider: string; judge: boolean; agent: string; summary: Run['summary'] }
 interface Job { id: string; spec: string; judge: boolean; status: 'running' | 'done' | 'error'; startedAt: string; finishedAt: string | null; exitCode: number | null; log: string }
-interface Status { enabled: boolean; provider: string; specsDir: string; specs: string[]; localStackReady: boolean; jobs: Job[] }
+interface Status { judge?: { provider: string; model: string; own: boolean }; speechProblem?: string; enabled: boolean; provider: string; specsDir: string; specs: string[]; localStackReady: boolean; jobs: Job[] }
 
 const card: React.CSSProperties = { backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.25rem', marginBottom: '1.25rem' };
 const h2: React.CSSProperties = { fontSize: '1rem', fontWeight: 600, margin: '0 0 0.75rem' };
@@ -169,6 +169,8 @@ export default function VoicePage() {
         <>
           <div style={card}>
             <h2 style={h2}>Specs <span style={muted}>({status.specsDir})</span></h2>
+            <p style={muted}>Speech: <strong>{status.provider}</strong> · LLM judge: <strong>{status.judge ? `${status.judge.provider}${status.judge.model ? ` / ${status.judge.model}` : ''}` : '?'}</strong>{status.judge?.own ? ' (set for this project)' : ' (the judge role of agent-eval)'} · change in <a href="/settings/addons" style={{ color: '#7dd3fc' }}>Add-ons</a></p>
+            {status.speechProblem && <p style={{ ...muted, color: '#f87171' }}>{status.speechProblem}</p>}
             {!status.localStackReady && <p style={{ ...muted, color: '#fbbf24' }}>The local speech environment was not found (python / voices). Run <code>agent-eval voice doctor</code>, or follow docs/voice-addon.md.</p>}
             {status.specs.length === 0 && <p style={muted}>No <code>*.voice.yaml</code> files in the specs directory yet.</p>}
             <label style={{ ...muted, display: 'block', marginBottom: '0.5rem' }}><input type="checkbox" checked={judge} onChange={(e) => setJudge(e.target.checked)} /> let a model judge the meaning of the replies (<code>llm_judge</code> — uses the <code>judge</code> role, costs tokens)</label>

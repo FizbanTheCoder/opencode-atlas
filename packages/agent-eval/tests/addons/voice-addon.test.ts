@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { findProject, projectsFilePath, readProjectEntries, setAddon, voiceAddon, voiceSpecsDir } from '../../src/addons/registry.js';
-import { createMockProvider } from '../../src/addons/voice/providers.js';
+import { createMockProvider, createOpenAiProvider } from '../../src/addons/voice/providers.js';
 import { AddonDisabledError, listVoiceSpecs, requireVoice, runVoiceForProject, type VoiceEnv } from '../../src/addons/voice/service.js';
 import { audioFile, deleteRun, listRuns, newRunId, readRun, resolveVoiceDir, runDir } from '../../src/addons/voice/store.js';
 
@@ -126,5 +126,45 @@ describe('spec editor (service level)', () => {
     }
     expect(deleteVoiceSpecFile(specs, 'a.voice.yaml')).toBe(true);
     expect(deleteVoiceSpecFile(specs, 'a.voice.yaml')).toBe(false);
+  });
+});
+
+describe('LLM source of the judge and speech provider sanity', () => {
+  it('the add-on keeps its own judge provider / model, sanitised; overrides lay over the judge role, flags win', async () => {
+    const { sanitizeVoiceConfig } = await import('../../src/addons/registry.js');
+    const { judgeOverrides } = await import('../../src/addons/voice/service.js');
+    expect(sanitizeVoiceConfig({ enabled: true, judge: { provider: 'claude-code', model: ' deepseek-chat ' } })).toEqual({ enabled: true, judge: { provider: 'claude-code', model: 'deepseek-chat' } });
+    expect(sanitizeVoiceConfig({ enabled: true, judge: { provider: 'bad provider!', model: '' } })).toEqual({ enabled: true });
+    expect(judgeOverrides(undefined)).toBeUndefined();
+    expect(judgeOverrides({ enabled: true })).toBeUndefined();
+    expect(judgeOverrides({ enabled: true, judge: { provider: 'claude-code', model: 'sonnet' } })).toEqual({ roles: { judge: { provider: 'claude-code', model: 'sonnet' } } });
+    expect(judgeOverrides({ enabled: true, judge: { provider: 'claude-code' } }, { provider: 'opencode', model: 'x/y' })).toEqual({ roles: { judge: { provider: 'opencode', model: 'x/y' } } });
+    expect(judgeOverrides({ enabled: true, judge: { model: 'm' } })).toEqual({ roles: { judge: { model: 'm' } } });
+  });
+
+  it('the project setting survives a settings round trip and can be switched off by clearing it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'voice-judge-'));
+    try {
+      const file = join(root, 'p.json');
+      writeFileSync(file, JSON.stringify([{ path: join(root, 'proj') }]));
+      setAddon(file, join(root, 'proj'), 'voice', { enabled: true, provider: 'local', judge: { provider: 'claude-code', model: 'sonnet' } });
+      expect(voiceAddon(file, join(root, 'proj'))?.judge).toEqual({ provider: 'claude-code', model: 'sonnet' });
+      setAddon(file, join(root, 'proj'), 'voice', { enabled: true, provider: 'local' });
+      expect(voiceAddon(file, join(root, 'proj'))?.judge).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('an OpenRouter key is not accepted as an OpenAI key: a clear message, nothing is sent', async () => {
+    let called = 0;
+    const p = createOpenAiProvider({ env: {}, apiKey: 'sk-or-v1-abcdef', fetchImpl: (async () => { called++; return new Response('x'); }) as unknown as typeof fetch });
+    await expect(p.tts({ text: 'x', lang: 'pl', out: join(tmpdir(), 'x.wav') })).rejects.toThrow(/OpenRouter key/);
+    await expect(p.stt({ audio: join(tmpdir(), 'x.wav') })).rejects.toThrow(/OpenRouter key/);
+    expect(called).toBe(0);
+    // a custom base URL (an OpenAI-compatible speech server) is the user's explicit choice
+    const custom = createOpenAiProvider({ env: {}, apiKey: 'sk-or-v1-abcdef', baseUrl: 'http://localhost:9000/v1', fetchImpl: (async () => new Response(JSON.stringify({ text: 'ok' }), { status: 200 })) as unknown as typeof fetch });
+    writeFileSync(join(tmpdir(), 'x2.wav'), Buffer.alloc(44));
+    expect((await custom.stt({ audio: join(tmpdir(), 'x2.wav') })).text).toBe('ok');
   });
 });

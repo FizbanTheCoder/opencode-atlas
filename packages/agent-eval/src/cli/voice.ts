@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { analyzeAudio } from '../addons/voice/metrics.js';
 import { createLocalProvider, createProvider, labHome, pythonPath } from '../addons/voice/providers.js';
-import { buildJudge, listVoiceSpecs, requireVoice, runVoiceForProject, type VoiceEnv } from '../addons/voice/service.js';
+import { buildJudge, judgeOverrides, listVoiceSpecs, requireVoice, runVoiceForProject, type VoiceEnv } from '../addons/voice/service.js';
 import { listRuns, readRun, resolveVoiceDir } from '../addons/voice/store.js';
 import { writeVoiceReport } from '../addons/voice/run.js';
 import { parseWav } from '../addons/voice/wav.js';
@@ -39,11 +39,13 @@ export const voiceCommand = new Command('voice').description('OPTIONAL add-on: e
 common(voiceCommand.command('enable').description('Switch the voice add-on on for a project (the project must be registered: dashboard project picker)'))
   .option('--provider <name>', 'speech provider: local | mock | openai', 'local')
   .option('--specs <dir>', 'where the *.voice.yaml specs live (default <project>/voice-evals)')
-  .action((opts: Common & { provider: string; specs?: string }) => {
+  .option('--judge-provider <id>', 'LLM source of the model judge: a provider id from `providers list` (e.g. claude-code, opencode, openrouter)')
+  .option('--judge-model <model>', 'model of the judge (provider default when omitted)')
+  .action((opts: Common & { provider: string; specs?: string; judgeProvider?: string; judgeModel?: string }) => {
     try {
       const { project, env } = setup(opts);
-      setAddon(env.projectsFile, project, 'voice', { enabled: true, provider: opts.provider as 'local', ...(opts.specs ? { specsDir: opts.specs } : {}) });
-      console.log(`voice add-on enabled for ${project} (speech: ${opts.provider}; specs: ${opts.specs ?? 'voice-evals'})`);
+      setAddon(env.projectsFile, project, 'voice', { enabled: true, provider: opts.provider as 'local', ...(opts.specs ? { specsDir: opts.specs } : {}), ...(opts.judgeProvider || opts.judgeModel ? { judge: { ...(opts.judgeProvider ? { provider: opts.judgeProvider } : {}), ...(opts.judgeModel ? { model: opts.judgeModel } : {}) } } : {}) });
+      console.log(`voice add-on enabled for ${project} (speech: ${opts.provider}; specs: ${opts.specs ?? 'voice-evals'}; judge: ${opts.judgeProvider ?? 'the judge role of agent-eval'}${opts.judgeModel ? `/${opts.judgeModel}` : ''})`);
       if (opts.provider === 'openai') console.log('NOTE: the openai provider sends questions and replies to OpenAI and is billed to OPENAI_API_KEY.');
     } catch (e) {
       fail(e);
@@ -105,15 +107,19 @@ common(voiceCommand.command('run').description('Run a voice spec: speak the ques
   .option('--provider <name>', 'speech provider override: local | mock | openai')
   .option('--case <id...>', 'only these cases')
   .option('--no-judge', 'skip llm_judge assertions (no model call)')
+  .option('--judge-provider <id>', 'LLM source of the judge for this run (default: the add-on setting, then the judge role)')
+  .option('--judge-model <model>', 'model of the judge for this run')
   .option('--keep-going', 'exit 0 even when cases fail')
-  .action(async (spec: string, opts: Common & { provider?: string; case?: string[]; judge: boolean; keepGoing?: boolean }) => {
+  .action(async (spec: string, opts: Common & { provider?: string; case?: string[]; judge: boolean; keepGoing?: boolean; judgeProvider?: string; judgeModel?: string }) => {
     try {
       const { project, env } = setup(opts);
-      requireVoice(env, project);
+      const { cfg } = requireVoice(env, project);
       let judge;
       if (opts.judge) {
         try {
-          judge = buildJudge(resolveAgentEvalLlm({ projectRoot: project }), project);
+          const cli = judgeOverrides(cfg, { provider: opts.judgeProvider, model: opts.judgeModel });
+          judge = buildJudge(resolveAgentEvalLlm({ projectRoot: project, ...(cli ? { cli } : {}) }), project);
+          if (cli) console.log(`judge: ${cli.roles.judge.provider ?? '(role provider)'}${cli.roles.judge.model ? `/${cli.roles.judge.model}` : ''}`);
         } catch (e) {
           console.error(`judge not available (${e instanceof Error ? e.message : String(e)}): llm_judge assertions will be skipped`);
         }

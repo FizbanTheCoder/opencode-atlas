@@ -33,6 +33,17 @@ export function listVoiceSpecs(specsDir: string): string[] {
   return readdirSync(specsDir).filter((f) => /\.voice\.(ya?ml|json)$/i.test(f)).sort();
 }
 
+/**
+ * The LLM source of the judge for this project: the add-on's own `judge` setting (provider / model) laid over the `judge` role of
+ * agent-eval, as the overrides `resolveSettings` takes. `undefined` = use the role as configured. Flags win over the project setting.
+ */
+export function judgeOverrides(cfg: VoiceAddonConfig | undefined, flags: { provider?: string | undefined; model?: string | undefined } = {}): { roles: { judge: { provider?: string; model?: string } } } | undefined {
+  const provider = flags.provider ?? cfg?.judge?.provider;
+  const model = flags.model ?? cfg?.judge?.model;
+  if (!provider && !model) return undefined;
+  return { roles: { judge: { ...(provider ? { provider } : {}), ...(model ? { model } : {}) } } };
+}
+
 /** A judge for `llm_judge` assertions from the `judge` role; `undefined` (assertions are skipped) when no provider can be set up. */
 export function buildJudge(settings: ConstructorParameters<typeof ClientJudge>[0] | undefined, project: string): Judge | undefined {
   if (!settings) return undefined;

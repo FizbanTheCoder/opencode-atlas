@@ -21,7 +21,7 @@ export function GET() {
  * Switches an add-on on or off for ONE allowlisted project (writes agent-eval.projects.json). Off removes the setting; stored runs stay.
  */
 export async function POST(request: NextRequest) {
-  let body: { project?: string; addon?: string; enabled?: boolean; provider?: string; specsDir?: string };
+  let body: { project?: string; addon?: string; enabled?: boolean; provider?: string; specsDir?: string; judge?: { provider?: string; model?: string } | null };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -33,7 +33,11 @@ export async function POST(request: NextRequest) {
   try {
     // changing the speech provider must not drop what was configured before (e.g. a specsDir outside the project)
     const before = findProject(getProjectsFile(), project)?.addons?.voice;
-    const config: VoiceAddonConfig | null = body.enabled === true ? { enabled: true, ...(body.provider ?? before?.provider ? { provider: (body.provider ?? before?.provider) as VoiceAddonConfig['provider'] } : {}), ...(body.specsDir ?? before?.specsDir ? { specsDir: (body.specsDir ?? before?.specsDir) as string } : {}) } : null;
+    // `judge: null` clears the LLM source (back to the judge role); absent keeps what was set
+    const judge = body.judge === null ? undefined : (body.judge ?? before?.judge);
+    const provider = (body.provider ?? before?.provider) as VoiceAddonConfig['provider'] | undefined;
+    const specsDir = body.specsDir ?? before?.specsDir;
+    const config: VoiceAddonConfig | null = body.enabled === true ? { enabled: true, ...(provider ? { provider } : {}), ...(specsDir ? { specsDir } : {}), ...(judge ? { judge } : {}) } : null;
     setAddon(getProjectsFile(), project, 'voice', config);
     return NextResponse.json({ project, addon: 'voice', enabled: body.enabled === true });
   } catch (e) {

@@ -16,6 +16,11 @@ export interface VoiceAddonConfig {
   provider?: 'local' | 'mock' | 'openai';
   /** Where the project's `*.voice.yaml` specs live (absolute, or relative to the project). Default `<project>/voice-evals`. */
   specsDir?: string;
+  /**
+   * LLM source of the model judge (`llm_judge`): a provider id from `agent-eval providers list` (e.g. `claude-code`, `opencode`,
+   * `openrouter`) and optionally a model. Absent = the `judge` role of agent-eval. Text models only: speech comes from `provider`.
+   */
+  judge?: { provider?: string; model?: string };
 }
 
 export interface AddonsMap {
@@ -69,7 +74,9 @@ export function setAddon(file: string, projectPath: string, name: AddonName, con
 export function sanitizeVoiceConfig(c: Partial<VoiceAddonConfig>): VoiceAddonConfig {
   const provider = c.provider && ['local', 'mock', 'openai'].includes(c.provider) ? c.provider : undefined;
   const specsDir = typeof c.specsDir === 'string' && c.specsDir.trim() ? c.specsDir.trim().slice(0, 300) : undefined;
-  return { enabled: c.enabled === true, ...(provider ? { provider } : {}), ...(specsDir ? { specsDir } : {}) };
+  const jp = typeof c.judge?.provider === 'string' && /^[A-Za-z0-9._-]{1,60}$/.test(c.judge.provider) ? c.judge.provider : undefined;
+  const jm = typeof c.judge?.model === 'string' && c.judge.model.trim() ? c.judge.model.trim().slice(0, 120) : undefined;
+  return { enabled: c.enabled === true, ...(provider ? { provider } : {}), ...(specsDir ? { specsDir } : {}), ...(jp || jm ? { judge: { ...(jp ? { provider: jp } : {}), ...(jm ? { model: jm } : {}) } } : {}) };
 }
 
 export function voiceSpecsDir(projectPath: string, cfg: VoiceAddonConfig): string {

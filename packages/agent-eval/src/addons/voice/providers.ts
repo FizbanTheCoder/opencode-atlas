@@ -193,6 +193,8 @@ export function createOpenAiProvider(opts: OpenAiOptions = {}): SpeechProvider {
   const f = opts.fetchImpl ?? fetch;
   const need = (): string => {
     if (!key) throw new Error('OPENAI_API_KEY is not set');
+    // an OpenRouter key does not open OpenAI's audio endpoints — say so instead of passing a 401 on
+    if (key.startsWith('sk-or-') && !opts.baseUrl && !env['OPENAI_BASE_URL']) throw new Error('OPENAI_API_KEY holds an OpenRouter key (sk-or-…), which the OpenAI speech endpoints reject. Use the local speech provider (no key), or a real OpenAI key. Text models (the judge) are configured separately: Add-ons → LLM source.');
     return key;
   };
   return {
