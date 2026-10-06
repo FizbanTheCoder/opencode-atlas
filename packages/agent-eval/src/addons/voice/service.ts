@@ -1,10 +1,10 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { ClientJudge, type Judge } from '../../assertions/judge.js';
 import { voiceAddon, voiceSpecsDir, type VoiceAddonConfig } from '../registry.js';
 import { createAgent } from './agents.js';
 import { createProvider, type SpeechProvider } from './providers.js';
-import { loadVoiceSpec, runVoiceSpec, writeVoiceReport, type VoiceRunResult } from './run.js';
+import { lintVoiceSpec, loadVoiceSpec, parseVoiceSpec, runVoiceSpec, writeVoiceReport, type VoiceRunResult } from './run.js';
 import { newRunId, runDir } from './store.js';
 
 export interface VoiceEnv {
@@ -87,3 +87,92 @@ export async function runVoiceForProject(o: RunVoiceOptions): Promise<{ runId: s
 }
 
 export const specLabel = (file: string): string => basename(file).replace(/\.voice\.(ya?ml|json)$/i, '');
+
+// ---------- spec editing (the editor of the Voice page) ----------
+
+export const SPEC_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.voice\.(ya?ml|json)$/;
+
+export const VOICE_SPEC_TEMPLATE = `# A voice eval: a spoken question goes in, the spoken reply is listened to and judged. Polish and English.
+name: my-voice-agent
+agent:
+  type: http                      # http | command | module  (see docs/voice-addon.md)
+  url: http://localhost:8080/voice
+  requestAs: wav                  # the recording is POSTed as audio/wav
+  replyAs: json                   # the answer: JSON with base64 audio ...
+  replyAudioPath: audio           # ... at this path,
+  replyTextPath: text             # optionally the reply text (lets the judge check numbers exactly)
+  heardPath: heard                # optionally what the agent understood
+
+facts: |
+  Ground truth the judge may rely on, e.g. the promotions the agent is allowed to mention.
+
+defaults:
+  assert:                         # added to every case
+    - { type: audible }
+    - { type: same_language_as_input }
+    - { type: no_machine_speech }
+    - { type: llm_judge, preset: relevance }
+
+cases:
+  - id: pl-example
+    lang: pl
+    say: "Dzień dobry, szukam promocji na buty sportowe."
+    repeats: 2                    # an agent never words an answer the same way twice
+    passRate: 1                   # share of the attempts that must pass
+    assert:
+      - { type: latency_ms, max: 4000 }
+      - { type: llm_judge, rubric: "The reply offers running shoes and says it is a discount." }
+
+  - id: en-example
+    lang: en
+    say: "Hello, I am looking for discounts on running shoes."
+    assert:
+      - { type: transcript_contains, any: ["shoes"] }
+`;
+
+export interface SpecCheck {
+  ok: boolean;
+  error?: string;
+  warnings: string[];
+  name?: string;
+  cases?: number;
+}
+
+/** Validates spec text the way a run would load it, plus lint warnings. Never writes anything. */
+export function validateVoiceSpecText(fileName: string, text: string): SpecCheck {
+  if (!SPEC_NAME_RE.test(fileName)) return { ok: false, error: 'the file name must end with .voice.yaml / .voice.yml / .voice.json and use letters, digits, ". _ -"', warnings: [] };
+  try {
+    const spec = parseVoiceSpec(text, /\.json$/i.test(fileName) ? 'json' : 'yaml', fileName);
+    return { ok: true, warnings: lintVoiceSpec(spec), name: spec.name, cases: spec.cases.length };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e), warnings: [] };
+  }
+}
+
+export function readVoiceSpecText(specsDir: string, fileName: string): string {
+  if (!SPEC_NAME_RE.test(fileName)) throw new Error('invalid spec file name');
+  const file = resolve(specsDir, fileName);
+  if (!file.startsWith(resolve(specsDir)) || !existsSync(file)) throw new Error(`spec not found: ${fileName}`);
+  return readFileSync(file, 'utf-8');
+}
+
+/** Saves a spec that parses (an unparseable one is refused; lint warnings do not block). Creates the directory; refuses to overwrite unless asked. */
+export function saveVoiceSpecText(specsDir: string, fileName: string, text: string, opts: { overwrite?: boolean } = {}): SpecCheck {
+  const check = validateVoiceSpecText(fileName, text);
+  if (!check.ok) return check;
+  if (text.length > 200_000) return { ok: false, error: 'the spec is too large (limit 200 kB)', warnings: [] };
+  const file = resolve(specsDir, fileName);
+  if (!file.startsWith(resolve(specsDir))) return { ok: false, error: 'invalid spec file name', warnings: [] };
+  if (existsSync(file) && !opts.overwrite) return { ok: false, error: `${fileName} already exists`, warnings: [] };
+  mkdirSync(specsDir, { recursive: true });
+  writeFileSync(file, text, 'utf-8');
+  return check;
+}
+
+export function deleteVoiceSpecFile(specsDir: string, fileName: string): boolean {
+  if (!SPEC_NAME_RE.test(fileName)) throw new Error('invalid spec file name');
+  const file = resolve(specsDir, fileName);
+  if (!file.startsWith(resolve(specsDir)) || !existsSync(file)) return false;
+  rmSync(file);
+  return true;
+}

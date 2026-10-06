@@ -4,7 +4,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { Judge } from '../../assertions/judge.js';
 import { createAgent, type AgentConfig, type VoiceAgent } from './agents.js';
-import { evaluate, needsInputTranscript, responseLatencyMs, type CheckResult, type VoiceAssertion } from './assertions.js';
+import { ASSERTION_TYPES, evaluate, needsInputTranscript, responseLatencyMs, type CheckResult, type VoiceAssertion } from './assertions.js';
 import { analyzeAudio, type AudioMetrics } from './metrics.js';
 import type { SpeechProvider } from './providers.js';
 import { parseWav } from './wav.js';
@@ -49,22 +49,55 @@ export interface VoiceSpec {
 
 export const MAX_REPEATS = 20;
 
-export function loadVoiceSpec(file: string): VoiceSpec {
-  const raw = readFileSync(file, 'utf-8');
-  const spec = (['.yaml', '.yml'].includes(extname(file).toLowerCase()) ? parseYaml(raw) : JSON.parse(raw)) as VoiceSpec | null;
-  if (!spec || !Array.isArray(spec.cases) || spec.cases.length === 0) throw new Error(`${file}: no cases`);
-  if (!spec.name) spec.name = file.replace(/^.*[\\/]/, '').replace(/\.voice\.(ya?ml|json)$/i, '');
+/** Parses and validates spec text (YAML or JSON). Throws one readable error naming the first problem. */
+export function parseVoiceSpec(raw: string, kind: 'yaml' | 'json', label = 'spec'): VoiceSpec {
+  let spec: VoiceSpec | null;
+  try {
+    spec = (kind === 'yaml' ? parseYaml(raw) : JSON.parse(raw)) as VoiceSpec | null;
+  } catch (e) {
+    throw new Error(`${label}: ${kind === 'yaml' ? 'YAML' : 'JSON'} does not parse: ${e instanceof Error ? (e.message.split('\n')[0] ?? e.message) : String(e)}`);
+  }
+  if (!spec || typeof spec !== 'object' || !Array.isArray(spec.cases) || spec.cases.length === 0) throw new Error(`${label}: no cases`);
+  if (!spec.name) spec.name = label.replace(/^.*[\\/]/, '').replace(/\.voice\.(ya?ml|json)$/i, '');
   const ids = new Set<string>();
   for (const c of spec.cases) {
-    if (!c.id || ids.has(c.id)) throw new Error(`${file}: missing or duplicate case id "${c.id}"`);
+    if (!c || !c.id || ids.has(c.id)) throw new Error(`${label}: missing or duplicate case id "${c?.id}"`);
     ids.add(c.id);
-    if (!/^[A-Za-z0-9._-]{1,80}$/.test(c.id)) throw new Error(`${file}: case id "${c.id}" may only use letters, digits, "." "_" "-"`);
-    if (!c.say && !c.audio) throw new Error(`${file}: case ${c.id} needs "say" (text to speak) or "audio" (a recording)`);
-    if (c.say && !['pl', 'en'].includes(String(c.lang))) throw new Error(`${file}: case ${c.id}: "lang" must be pl or en when "say" is used`);
-    if (c.repeats !== undefined && (!Number.isInteger(c.repeats) || c.repeats < 1 || c.repeats > MAX_REPEATS)) throw new Error(`${file}: case ${c.id}: "repeats" must be 1..${MAX_REPEATS}`);
-    if (c.passRate !== undefined && (typeof c.passRate !== 'number' || c.passRate <= 0 || c.passRate > 1)) throw new Error(`${file}: case ${c.id}: "passRate" must be in (0, 1]`);
+    if (!/^[A-Za-z0-9._-]{1,80}$/.test(c.id)) throw new Error(`${label}: case id "${c.id}" may only use letters, digits, "." "_" "-"`);
+    if (!c.say && !c.audio) throw new Error(`${label}: case ${c.id} needs "say" (text to speak) or "audio" (a recording)`);
+    if (c.say && !['pl', 'en'].includes(String(c.lang))) throw new Error(`${label}: case ${c.id}: "lang" must be pl or en when "say" is used`);
+    if (c.repeats !== undefined && (!Number.isInteger(c.repeats) || c.repeats < 1 || c.repeats > MAX_REPEATS)) throw new Error(`${label}: case ${c.id}: "repeats" must be 1..${MAX_REPEATS}`);
+    if (c.passRate !== undefined && (typeof c.passRate !== 'number' || c.passRate <= 0 || c.passRate > 1)) throw new Error(`${label}: case ${c.id}: "passRate" must be in (0, 1]`);
   }
   return spec;
+}
+
+export function loadVoiceSpec(file: string): VoiceSpec {
+  return parseVoiceSpec(readFileSync(file, 'utf-8'), ['.yaml', '.yml'].includes(extname(file).toLowerCase()) ? 'yaml' : 'json', file);
+}
+
+/** Problems that do not stop a spec from loading but will make it misbehave: shown by the editor, never thrown. */
+export function lintVoiceSpec(spec: VoiceSpec): string[] {
+  const out: string[] = [];
+  const known = new Set(ASSERTION_TYPES);
+  const check = (where: string, list: VoiceAssertion[] | undefined): void => {
+    for (const a of list ?? []) {
+      if (!a || typeof a.type !== 'string') out.push(`${where}: an assertion without a type`);
+      else if (!known.has(a.type)) out.push(`${where}: unknown assertion type "${a.type}" (known: ${[...known].join(', ')})`);
+      else if (a.type === 'llm_judge' && !a.rubric && !a.preset) out.push(`${where}: llm_judge needs a rubric or a preset`);
+      else if (a.type === 'meta_includes' && (!a.path || a.value === undefined)) out.push(`${where}: meta_includes needs path and value`);
+      else if ((a.type === 'transcript_contains' || a.type === 'transcript_not_contains') && !a.value && !a.any?.length && !a.all?.length) out.push(`${where}: ${a.type} needs value, any or all`);
+    }
+  };
+  check('defaults', spec.defaults?.assert);
+  for (const c of spec.cases) {
+    check(`case ${c.id}`, c.assert);
+    if ((c.assert ?? []).length + (spec.defaults?.assert?.length ?? 0) === 0 && !c.expectFail) out.push(`case ${c.id}: no assertions — it can never fail`);
+    if (c.expectFail && !c.agent) out.push(`case ${c.id}: expectFail without its own faulty agent — nothing is made to fail on purpose`);
+  }
+  if (!spec.agent) out.push('no `agent:` — the case cannot run');
+  if (spec.cases.some((c) => (c.assert ?? []).concat(spec.defaults?.assert ?? []).some((a) => a.type === 'llm_judge')) && !spec.facts && !spec.factsFile) out.push('llm_judge is used but there are no `facts` / `factsFile`: the judge can only judge relevance, not correctness');
+  return out;
 }
 
 const sha = (s: string): string => createHash('sha1').update(s).digest('hex').slice(0, 8);

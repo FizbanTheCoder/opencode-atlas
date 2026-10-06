@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { getCurrentProject } from '../../lib/current-project';
+import VoiceSpecEditor from '../../components/VoiceSpecEditor';
 
 /**
  * Voice add-on: evals for voice agents (a spoken question in, a spoken reply out; Polish and English). OPTIONAL — per project
@@ -44,6 +45,7 @@ export default function VoicePage() {
   const [judge, setJudge] = useState(true);
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'runs' | 'editor'>('runs');
 
   const q = encodeURIComponent(project);
   const hasProject = project.startsWith('/') || /^[A-Za-z]:[\\/]/.test(project);
@@ -70,7 +72,23 @@ export default function VoicePage() {
   useEffect(() => {
     const p = getCurrentProject();
     setProject(p);
-    if (p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p)) void refresh(p);
+    const concrete = p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
+    if (concrete) void refresh(p);
+    // links from the Runs page (?run=<id>) and from the eval editor (?tab=editor)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'editor') setTab('editor');
+    const runId = params.get('run');
+    if (runId && concrete) {
+      fetch(`/api/voice/runs/${encodeURIComponent(runId)}?project=${encodeURIComponent(p)}`)
+        .then((r) => (r.ok ? (r.json() as Promise<Run>) : null))
+        .then((r) => {
+          if (r) {
+            setOpen(r);
+            setTab('runs');
+          }
+        })
+        .catch(() => undefined);
+    }
   }, [refresh]);
 
   // while a run is going, look again every few seconds
@@ -139,6 +157,15 @@ export default function VoicePage() {
       {message && <div style={{ ...card, padding: '0.7rem 1rem', borderLeft: `4px solid ${message.kind === 'ok' ? '#22c55e' : '#ef4444'}` }}>{message.text}</div>}
 
       {status && (
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+          <button style={tab === 'runs' ? btn : btnGhost} onClick={() => setTab('runs')}>Runs</button>
+          <button style={tab === 'editor' ? btn : btnGhost} onClick={() => setTab('editor')}>Spec editor</button>
+        </div>
+      )}
+
+      {status && tab === 'editor' && <VoiceSpecEditor project={project} onChanged={() => { void refresh(project); }} onRun={(spec) => { setTab('runs'); void start(spec); }} />}
+
+      {status && tab === 'runs' && (
         <>
           <div style={card}>
             <h2 style={h2}>Specs <span style={muted}>({status.specsDir})</span></h2>

@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { existsSync } from 'node:fs';
 import { getProjectsFile } from '../../../lib/agent-eval-paths';
 import { existingAllowedProject } from '../../../lib/allowed-project';
-import { readProjectEntries, setAddon, type VoiceAddonConfig } from '../../../../../dist/addons/registry.js';
+import { findProject, readProjectEntries, setAddon, type VoiceAddonConfig } from '../../../../../dist/addons/registry.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +31,9 @@ export async function POST(request: NextRequest) {
   if (!project) return NextResponse.json({ error: 'Not an allowlisted project directory' }, { status: 400 });
   if (body.addon !== 'voice') return NextResponse.json({ error: 'Unknown add-on (voice)' }, { status: 400 });
   try {
-    const config: VoiceAddonConfig | null = body.enabled === true ? { enabled: true, ...(body.provider ? { provider: body.provider as VoiceAddonConfig['provider'] } : {}), ...(body.specsDir ? { specsDir: body.specsDir } : {}) } : null;
+    // changing the speech provider must not drop what was configured before (e.g. a specsDir outside the project)
+    const before = findProject(getProjectsFile(), project)?.addons?.voice;
+    const config: VoiceAddonConfig | null = body.enabled === true ? { enabled: true, ...(body.provider ?? before?.provider ? { provider: (body.provider ?? before?.provider) as VoiceAddonConfig['provider'] } : {}), ...(body.specsDir ?? before?.specsDir ? { specsDir: (body.specsDir ?? before?.specsDir) as string } : {}) } : null;
     setAddon(getProjectsFile(), project, 'voice', config);
     return NextResponse.json({ project, addon: 'voice', enabled: body.enabled === true });
   } catch (e) {

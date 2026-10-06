@@ -87,3 +87,44 @@ describe('the voice add-on is optional and per project', () => {
     await expect(runVoiceForProject({ env, project, spec: join(root, 'elsewhere', 'x.voice.yaml'), speech: createMockProvider() })).rejects.toThrow(/inside the specs directory|not found/);
   });
 });
+
+describe('spec editor (service level)', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'voice-editor-')); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('the template is a valid spec; validation names the first problem and lints what would misbehave', async () => {
+    const { VOICE_SPEC_TEMPLATE, validateVoiceSpecText } = await import('../../src/addons/voice/service.js');
+    const ok = validateVoiceSpecText('t.voice.yaml', VOICE_SPEC_TEMPLATE);
+    expect(ok).toMatchObject({ ok: true, name: 'my-voice-agent', cases: 2 });
+    expect(validateVoiceSpecText('bad name.yaml', VOICE_SPEC_TEMPLATE).error).toMatch(/file name/);
+    expect(validateVoiceSpecText('t.voice.yaml', 'cases: [').error).toMatch(/does not parse/);
+    expect(validateVoiceSpecText('t.voice.yaml', 'name: x\ncases: []').error).toMatch(/no cases/);
+    expect(validateVoiceSpecText('t.voice.yaml', 'cases:\n  - { id: a, lang: de, say: x }').error).toMatch(/pl or en/);
+    const warn = validateVoiceSpecText('t.voice.yaml', 'cases:\n  - { id: a, lang: pl, say: "x", assert: [ { type: llm_judge }, { type: sounds_good }, { type: transcript_contains } ] }\n  - { id: b, lang: en, say: "y" }\n');
+    expect(warn.ok).toBe(true);
+    expect(warn.warnings.join('\n')).toMatch(/llm_judge needs a rubric/);
+    expect(warn.warnings.join('\n')).toMatch(/unknown assertion type "sounds_good"/);
+    expect(warn.warnings.join('\n')).toMatch(/transcript_contains needs value/);
+    expect(warn.warnings.join('\n')).toMatch(/case b: no assertions/);
+    expect(warn.warnings.join('\n')).toMatch(/no `agent:`/);
+  });
+
+  it('save creates the directory, refuses unparseable text and silent overwrites, reads back, deletes; names cannot escape the directory', async () => {
+    const { VOICE_SPEC_TEMPLATE, deleteVoiceSpecFile, listVoiceSpecs, readVoiceSpecText, saveVoiceSpecText } = await import('../../src/addons/voice/service.js');
+    const specs = join(dir, 'new', 'voice-evals');
+    expect(saveVoiceSpecText(specs, 'a.voice.yaml', VOICE_SPEC_TEMPLATE).ok).toBe(true);
+    expect(listVoiceSpecs(specs)).toEqual(['a.voice.yaml']);
+    expect(readVoiceSpecText(specs, 'a.voice.yaml')).toBe(VOICE_SPEC_TEMPLATE);
+    expect(saveVoiceSpecText(specs, 'a.voice.yaml', VOICE_SPEC_TEMPLATE).error).toMatch(/already exists/);
+    expect(saveVoiceSpecText(specs, 'a.voice.yaml', VOICE_SPEC_TEMPLATE, { overwrite: true }).ok).toBe(true);
+    expect(saveVoiceSpecText(specs, 'b.voice.yaml', 'cases: [').ok).toBe(false);
+    expect(listVoiceSpecs(specs)).toEqual(['a.voice.yaml']); // nothing was written for the broken one
+    for (const evil of ['../x.voice.yaml', 'a/b.voice.yaml', 'x.yaml', '..\\x.voice.yaml']) {
+      expect(saveVoiceSpecText(specs, evil, VOICE_SPEC_TEMPLATE).ok, evil).toBe(false);
+      expect(() => readVoiceSpecText(specs, evil), evil).toThrow();
+    }
+    expect(deleteVoiceSpecFile(specs, 'a.voice.yaml')).toBe(true);
+    expect(deleteVoiceSpecFile(specs, 'a.voice.yaml')).toBe(false);
+  });
+});
