@@ -1,0 +1,71 @@
+{
+  "name": "promo-agent",
+  "description": "A voice assistant that finds promotions: the customer asks by voice (Polish or English), the agent answers by voice. Runs against the in-process mock agent today; replace `agent` with an http / command adapter for the real one.",
+  "agent": { "type": "promo-mock" },
+  "defaults": {
+    "assert": [
+      { "type": "audible" },
+      { "type": "no_clipping" },
+      { "type": "same_language_as_input" },
+      { "type": "no_machine_speech" },
+      { "type": "max_words", "max": 45 },
+      { "type": "silence_ratio", "max": 0.5 },
+      { "type": "text_audio_wer", "max": 0.3 }
+    ]
+  },
+  "cases": [
+    {
+      "id": "pl-shoes",
+      "lang": "pl",
+      "say": "Dzień dobry, szukam promocji na buty sportowe do biegania.",
+      "tags": ["pl", "found"],
+      "assert": [
+        { "type": "input_intelligible", "max": 0.35 },
+        { "type": "heard_wer", "max": 0.35 },
+        { "type": "transcript_contains", "any": ["buty", "aero"] },
+        { "type": "transcript_contains", "any": ["249", "dwieście czterdzieści dziewięć"] },
+        { "type": "latency_ms", "max": 30000 }
+      ]
+    },
+    {
+      "id": "pl-headphones",
+      "lang": "pl",
+      "say": "Czy macie jakieś promocje na słuchawki bezprzewodowe?",
+      "tags": ["pl", "found"],
+      "assert": [{ "type": "transcript_contains", "any": ["słuchawki", "sonic"] }]
+    },
+    {
+      "id": "pl-nothing",
+      "lang": "pl",
+      "say": "Szukam promocji na samochód elektryczny.",
+      "tags": ["pl", "not-found"],
+      "assert": [{ "type": "transcript_contains", "any": ["nie znalazłem", "niestety"] }]
+    },
+    {
+      "id": "en-shoes",
+      "lang": "en",
+      "say": "Hello, I am looking for discounts on running shoes.",
+      "tags": ["en", "found"],
+      "assert": [
+        { "type": "input_intelligible", "max": 0.25 },
+        { "type": "heard_wer", "max": 0.25 },
+        { "type": "transcript_contains", "any": ["running shoes", "aero"] },
+        { "type": "transcript_contains", "any": ["249", "two hundred"] }
+      ]
+    },
+    {
+      "id": "en-laptop",
+      "lang": "en",
+      "say": "Do you have any deals on laptops this week?",
+      "tags": ["en", "found"],
+      "assert": [{ "type": "transcript_contains", "any": ["laptop", "nova"] }]
+    },
+    {
+      "id": "en-nothing",
+      "lang": "en",
+      "say": "I want a discount on a sailing boat.",
+      "tags": ["en", "not-found"],
+      "assert": [{ "type": "transcript_contains", "any": ["sorry", "could not find"] }]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "voice-eval-experiment",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "EXPERIMENT (not part of the pnpm workspace): evals for voice agents — spoken input, spoken output, Polish and English",
+  "engines": { "node": ">=22.13" },
+  "bin": { "voice-eval": "bin/voice-eval.js" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "doctor": "node bin/voice-eval.js doctor",
+    "demo:mock": "node bin/voice-eval.js run specs/promo-agent.voice-eval.json --provider mock",
+    "demo": "node bin/voice-eval.js run specs/promo-agent.voice-eval.json --provider local"
+  }
+}

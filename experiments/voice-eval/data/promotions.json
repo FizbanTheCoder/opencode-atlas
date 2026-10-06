@@ -1,0 +1,7 @@
+[
+  { "id": "shoes-run", "price": 249, "oldPrice": 399, "discountPct": 38, "name": { "pl": "buty sportowe do biegania Aero", "en": "Aero running shoes" }, "keywords": { "pl": ["but", "obuw", "biega", "sportow"], "en": ["shoe", "sneaker", "running", "trainer"] } },
+  { "id": "headphones", "price": 199, "oldPrice": 329, "discountPct": 40, "name": { "pl": "słuchawki bezprzewodowe Sonic", "en": "Sonic wireless headphones" }, "keywords": { "pl": ["słuchaw", "sluchaw", "bezprzew", "muzyk"], "en": ["headphone", "earphone", "wireless", "audio"] } },
+  { "id": "laptop", "price": 2799, "oldPrice": 3399, "discountPct": 18, "name": { "pl": "laptop Nova 15", "en": "Nova 15 laptop" }, "keywords": { "pl": ["laptop", "komputer", "notebook"], "en": ["laptop", "computer", "notebook"] } },
+  { "id": "coffee", "price": 39, "oldPrice": 59, "discountPct": 34, "name": { "pl": "kawa ziarnista Crema", "en": "Crema coffee beans" }, "keywords": { "pl": ["kaw", "ziarn", "espresso"], "en": ["coffee", "beans", "espresso"] } },
+  { "id": "backpack", "price": 119, "oldPrice": 159, "discountPct": 25, "name": { "pl": "plecak turystyczny Trail", "en": "Trail hiking backpack" }, "keywords": { "pl": ["plecak", "turyst", "wędr", "wedr"], "en": ["backpack", "hiking", "rucksack"] } }
+]
