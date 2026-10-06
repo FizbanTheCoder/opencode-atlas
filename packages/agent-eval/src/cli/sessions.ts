@@ -5,6 +5,8 @@ import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
 import { createClient } from 'llm-providers';
+import { readdirSync, statSync } from 'node:fs';
+import { formatTree, importSet } from '../sessions/set.js';
 import { resolveAgentEvalLlm } from './providers.js';
 import { analyzeStored, reviewStored, autoLinkSubagents, compareStored, fixTextStored, formatAnalysis, formatComparison, importText, suggestGroups } from '../sessions/service.js';
 import { clearTriage, loadTriage, setTriage } from '../sessions/triage.js';
@@ -36,9 +38,27 @@ common(sessionsCommand.command('import').description('Import session exports: fi
   .option('--no-children', 'with --id: do not fetch subagent sessions')
   .option('--name <name>', 'name for the imported session (with several files: the same name for all)')
   .option('--parent <sessionId>', 'treat the imported session(s) as subagent sessions of this stored session (one whole)')
-  .action(async (files: string[], opts: Common & { id?: string[]; children: boolean; name?: string; parent?: string }) => {
+  .option('--set <name>', 'import all files / folders as one set: tag them and rebuild the agent -> subagent tree automatically')
+  .action(async (files: string[], opts: Common & { id?: string[]; children: boolean; name?: string; parent?: string; set?: string }) => {
     const { dir, key, project } = setup(opts);
     let n = 0;
+    // a folder stands for the session files in it
+    const expanded = files.flatMap((f) => (existsSync(f) && statSync(f).isDirectory() ? readdirSync(f).filter((x) => /\.(json|md|markdown)$/i.test(x)).map((x) => join(f, x)) : [f]));
+    if (opts.set !== undefined || expanded.length > 1 || expanded.length !== files.length) {
+      const readable = expanded.filter((f) => existsSync(f));
+      for (const f of expanded.filter((x) => !existsSync(x))) console.error(`${f}: file not found`);
+      if (readable.length > 0) {
+        const r = importSet(dir, key, readable.map((f) => ({ name: f, text: readFileSync(f, 'utf-8') })), opts.set ? { setName: opts.set } : {});
+        for (const i of r.imported) console.log(`${i.replaced ? 'updated ' : 'imported'} ${i.id}  ${i.title}`);
+        for (const f of r.failed) { console.error(`${f.file}: ${f.error}`); process.exitCode = 1; }
+        console.log(`\n${r.imported.length} session(s) -> ${r.tree.length} tree(s)${r.tag ? `, tagged ${r.tag}` : ''}${r.link.linked.length ? `, ${r.link.linked.length} linked automatically` : ''}\n`);
+        process.stdout.write(formatTree(r.tree));
+        for (const a of r.link.ambiguous) console.log(`ambiguous ${a.child}: could belong to ${a.candidates.join(', ')} - use \`sessions attach\``);
+        for (const l of r.loose) console.log(`not placed: ${l} (looks like a subagent session; its parent may be missing)`);
+        n += r.imported.length;
+      }
+      files = [];
+    }
     for (const file of files) {
       try {
         if (!existsSync(file)) throw new Error('file not found');

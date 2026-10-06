@@ -141,7 +141,7 @@ export async function fixTextStored(dir: string, key: string, req: FixTextReques
 // ---------- linking subagent sessions ----------
 
 export interface AutoLinkResult {
-  linked: Array<{ child: string; parent: string; how: 'time' | 'only-candidate' }>;
+  linked: Array<{ child: string; parent: string; how: 'time' | 'only-candidate' | 'parent-id' }>;
   /** Several equally good parents and nothing to tell them apart: link by hand. */
   ambiguous: Array<{ child: string; candidates: string[] }>;
   /** Looks like a subagent session, but no delegation to that agent was found. */
@@ -164,18 +164,21 @@ export function autoLinkSubagents(dir: string, key: string): AutoLinkResult {
   const referenced = new Set(sessions.flatMap((s) => s.children));
   const claimed = new Set<string>(); // task call ids already bound to a child
   for (const s of sessions) for (const t of s.turns) for (const c of t.toolCalls) if (c.childSessionId) claimed.add(`${s.id}/${c.id}`);
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  // a session is loose when nothing references it and it either says it is a subagent (title) or names a stored parent (export `parentID`)
   const orphans = sessions
-    .filter((s) => !referenced.has(s.id) && !s.parentSessionId)
-    .map((s) => ({ s, name: SUBAGENT_TITLE.exec(s.title)?.[1] }))
-    .filter((o): o is { s: Session; name: string } => !!o.name)
+    .filter((s) => !referenced.has(s.id))
+    .map((s) => ({ s, name: SUBAGENT_TITLE.exec(s.title)?.[1] ?? (s.parentSessionId && byId.has(s.parentSessionId) ? (s.agent ?? '') : undefined) }))
+    .filter((o): o is { s: Session; name: string } => o.name !== undefined)
     .sort((a, b) => (a.s.createdAt ?? 0) - (b.s.createdAt ?? 0));
   const result: AutoLinkResult = { linked: [], ambiguous: [], unmatched: [] };
   for (const { s: orphan, name } of orphans) {
     const cands: Array<{ parent: Session; callId: string; gap: number | undefined }> = [];
-    for (const p of sessions) {
+    const knownParent = orphan.parentSessionId ? byId.get(orphan.parentSessionId) : undefined; // the export itself names the parent
+    for (const p of knownParent ? [knownParent] : sessions) {
       if (p.id === orphan.id) continue;
       for (const t of p.turns) for (const c of t.toolCalls) {
-        if (c.tool !== 'task' || !c.subagent || shortName(c.subagent) !== shortName(name) || claimed.has(`${p.id}/${c.id}`)) continue;
+        if (c.tool !== 'task' || !c.subagent || (name !== '' && shortName(c.subagent) !== shortName(name)) || claimed.has(`${p.id}/${c.id}`)) continue;
         let gap: number | undefined;
         if (orphan.createdAt !== undefined && c.startedAt !== undefined) {
           const end = c.endedAt ?? c.startedAt;
@@ -185,12 +188,22 @@ export function autoLinkSubagents(dir: string, key: string): AutoLinkResult {
         cands.push({ parent: p, callId: c.id, gap });
       }
     }
+    if (cands.length === 0 && knownParent) {
+      // the parent is known from the export, only the delegation call could not be identified
+      try {
+        attachSession(dir, key, orphan.id, knownParent.id);
+        result.linked.push({ child: orphan.id, parent: knownParent.id, how: 'parent-id' });
+      } catch {
+        result.ambiguous.push({ child: orphan.id, candidates: [knownParent.id] });
+      }
+      continue;
+    }
     if (cands.length === 0) { result.unmatched.push(orphan.id); continue; }
     const timed = cands.filter((c) => c.gap !== undefined).sort((a, b) => a.gap! - b.gap!);
     let pick: (typeof cands)[number] | undefined;
-    let how: 'time' | 'only-candidate' = 'time';
+    let how: 'time' | 'only-candidate' | 'parent-id' = knownParent ? 'parent-id' : 'time';
     if (timed.length > 0 && (timed.length === 1 || timed[0]!.gap! < timed[1]!.gap!)) pick = timed[0];
-    else if (cands.length === 1) { pick = cands[0]; how = 'only-candidate'; }
+    else if (cands.length === 1) { pick = cands[0]; how = knownParent ? 'parent-id' : 'only-candidate'; }
     if (!pick) { result.ambiguous.push({ child: orphan.id, candidates: [...new Set(cands.map((c) => c.parent.id))] }); continue; }
     try {
       attachSession(dir, key, orphan.id, pick.parent.id, pick.callId);

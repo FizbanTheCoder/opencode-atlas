@@ -45,6 +45,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <ProjectScope />
             <BranchScope />
+            <a href="/settings/providers" title="Settings: LLM providers and roles" aria-label="Settings" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '1.3rem', lineHeight: 1 }}>⚙</a>
           </div>
         </nav>
         <LiveJobsStrip />
