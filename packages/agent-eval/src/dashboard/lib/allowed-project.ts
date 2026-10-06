@@ -20,6 +20,8 @@ interface StoredProject {
   sessionThresholds?: Record<string, unknown>;
   /** Expected behaviour for the session analyser (S25d): { stages, agents: { name: { requireSkills, requireDelegations, requireTools, forbidTools } }, mineInstructions }. */
   sessionExpect?: Record<string, unknown>;
+  /** Optional add-ons switched on for this project (S27): { voice: { enabled, provider, specsDir } }. */
+  addons?: Record<string, unknown>;
 }
 
 function storedProjects(): StoredProject[] {

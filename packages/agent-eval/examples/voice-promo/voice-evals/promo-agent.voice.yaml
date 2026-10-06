@@ -1,0 +1,80 @@
+# Voice evals for the "find promotions by voice" agent (Polish + English).
+# Today `agent` is the stand-in in agent.mjs; for the real agent replace it, e.g.
+#   agent: { type: http, url: "http://localhost:8080/voice", requestAs: wav, replyAs: json,
+#            replyAudioPath: audio, replyTextPath: text, heardPath: heard }
+name: promo-agent
+description: A customer asks by voice for promotions; the agent answers by voice.
+agent:
+  type: module
+  path: ./agent.mjs
+  config: { promotions: ./promotions.json }
+
+# Ground truth for the semantic judge: the promotions the agent is allowed to talk about.
+factsFile: ./promotions.json
+
+defaults:
+  assert:
+    # --- the voice (exact, no model) ---
+    - { type: audible }
+    - { type: no_clipping }
+    - { type: same_language_as_input }
+    - { type: no_machine_speech }
+    - { type: max_words, max: 45 }
+    # --- the content (a model judges meaning, so a different wording of a correct answer passes) ---
+    - { type: llm_judge, preset: relevance }
+    - { type: llm_judge, preset: grounded }
+
+cases:
+  - id: pl-shoes
+    lang: pl
+    say: "Dzień dobry, szukam promocji na buty sportowe do biegania."
+    tags: [pl, found]
+    repeats: 2          # the agent may word it differently each time; both answers must be right
+    passRate: 1
+    assert:
+      - { type: input_intelligible, max: 0.35 }
+      - { type: heard_wer, max: 0.35 }
+      - type: llm_judge
+        rubric: "The reply offers running shoes and mentions a price of about 249 zloty (any wording, digits or words) and that it is a discount."
+
+  - id: pl-headphones
+    lang: pl
+    say: "Czy macie jakieś promocje na słuchawki bezprzewodowe?"
+    tags: [pl, found]
+    assert:
+      - type: llm_judge
+        rubric: "The reply offers wireless headphones with their discounted price."
+
+  - id: pl-nothing
+    lang: pl
+    say: "Szukam promocji na samochód elektryczny."
+    tags: [pl, not-found]
+    assert:
+      - type: llm_judge
+        rubric: "The reply says that there is no such promotion (it does not invent a car deal) and invites the customer to ask differently."
+
+  - id: en-shoes
+    lang: en
+    say: "Hello, I am looking for discounts on running shoes."
+    tags: [en, found]
+    assert:
+      - { type: input_intelligible, max: 0.25 }
+      - { type: heard_wer, max: 0.25 }
+      - type: llm_judge
+        rubric: "The reply offers running shoes at about 249 zloty and says it is a discount."
+
+  - id: en-laptop
+    lang: en
+    say: "Do you have any deals on laptops this week?"
+    tags: [en, found]
+    assert:
+      - type: llm_judge
+        rubric: "The reply offers a laptop (the Nova 15) with its discounted price."
+
+  - id: en-nothing
+    lang: en
+    say: "I want a discount on a sailing boat."
+    tags: [en, not-found]
+    assert:
+      - type: llm_judge
+        rubric: "The reply says there is no such promotion and does not invent a boat deal."

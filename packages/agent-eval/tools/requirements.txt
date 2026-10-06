@@ -1,0 +1,5 @@
+# Local speech stack of the voice-eval experiment (tested with Python 3.13.7 on Windows 11).
+# Create the environment OUTSIDE the repository, e.g. ~/src/voice-lab/venv (see ../README.md, "Local setup").
+faster-whisper==1.2.1   # speech-to-text (Whisper via CTranslate2), runs on CPU
+piper-tts==1.8.0        # text-to-speech (neural, offline)
+# numpy, onnxruntime, ctranslate2 and av come in as dependencies. The worker decodes WAV itself, so PyAV's decoder is never used.
