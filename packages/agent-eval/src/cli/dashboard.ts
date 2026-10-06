@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { spawn, spawnSync } from 'node:child_process';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { initDatabase } from '../storage/database.js';
 import { loadConfig } from '../config.js';
@@ -81,17 +82,30 @@ export function dashboardNextArgs(opts: { port: string; prod?: boolean }): strin
   return args;
 }
 
+/**
+ * The agent-eval package root (the directory that holds `src/dashboard`). It used to be `process.cwd()`, so the command only
+ * worked from `packages/agent-eval`; now it also works from anywhere (repo root, a project directory) by falling back to the
+ * package this file belongs to. The DB, config and projects file still follow the *current* directory / AGENT_EVAL_DB.
+ */
+export function resolveAgentEvalRoot(cwd: string, moduleUrl: string): string {
+  if (existsSync(resolve(cwd, 'src', 'dashboard', 'package.json'))) return cwd;
+  // dist/cli/dashboard.js → package root; src/cli/dashboard.ts (tests) → package root
+  const fromModule = resolve(dirname(fileURLToPath(moduleUrl)), '..', '..');
+  return existsSync(resolve(fromModule, 'src', 'dashboard', 'package.json')) ? fromModule : cwd;
+}
+
 export const dashboardCommand = new Command('dashboard')
   .description('Launch the eval results dashboard')
   .option('--port <port>', 'Port to listen on')
   .option('--prod', 'Run in production mode (next start instead of next dev)')
   .action((opts: { port?: string; prod?: boolean }) => {
-    const dashboardDir = resolve(process.cwd(), 'src', 'dashboard');
+    const pkgRoot = resolveAgentEvalRoot(process.cwd(), import.meta.url);
+    const dashboardDir = resolve(pkgRoot, 'src', 'dashboard');
     const cmd = opts.prod ? 'start' : 'dev';
 
     if (!existsSync(resolve(dashboardDir, 'package.json'))) {
       console.error(`Dashboard not found at: ${dashboardDir}`);
-      console.error('Run this command from the agent-eval project root.');
+      console.error('Reinstall or run this command from the agent-eval package (packages/agent-eval).');
       process.exit(1);
     }
 
@@ -109,9 +123,9 @@ export const dashboardCommand = new Command('dashboard')
     // dashboard filters (like `--spec`) can fail with "unknown option" errors.
     // In a repo checkout (src exists), rebuild when the CLI output is missing or
     // older than the sources.
-    const srcRun = resolve(process.cwd(), 'src', 'cli', 'run.ts');
+    const srcRun = resolve(pkgRoot, 'src', 'cli', 'run.ts');
     if (existsSync(srcRun)) {
-      const distRun = resolve(process.cwd(), 'dist', 'cli', 'run.js');
+      const distRun = resolve(pkgRoot, 'dist', 'cli', 'run.js');
       let needsBuild = !existsSync(distRun);
       if (!needsBuild) {
         try {
@@ -123,7 +137,7 @@ export const dashboardCommand = new Command('dashboard')
 
       if (needsBuild) {
         console.log('Building agent-eval (tsc) to sync CLI with dashboard...');
-        const result = xSpawnSync('npm', ['run', 'build'], process.cwd());
+        const result = xSpawnSync('npm', ['run', 'build'], pkgRoot);
         if (result.status !== 0) {
           console.error('Failed to build agent-eval.');
           console.error('Try running `npm run build` from the agent-eval repo root.');

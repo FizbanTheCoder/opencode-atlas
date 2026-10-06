@@ -1,0 +1,250 @@
+{
+ "info": {
+  "id": "ses_demo_main",
+  "title": "Add two numbers",
+  "agent": "orchestrator",
+  "model": {
+   "id": "demo-model",
+   "providerID": "demo"
+  },
+  "directory": "/demo/orchestrator-project",
+  "time": {
+   "created": 1790000000000,
+   "updated": 1790000007500
+  }
+ },
+ "messages": [
+  {
+   "info": {
+    "id": "m_ses_demo_main_0",
+    "role": "user",
+    "agent": "orchestrator",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000000000
+    },
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "text",
+     "text": "Please add 2 and 3 with the calculator helper and tell me the result.",
+     "id": "t0"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "m_ses_demo_main_1",
+    "role": "assistant",
+    "agent": "orchestrator",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000001500,
+     "completed": 1790000003000
+    },
+    "finish": "tool-calls",
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "s1"
+    },
+    {
+     "type": "tool",
+     "tool": "task",
+     "callID": "c1_0",
+     "id": "p1_0",
+     "state": {
+      "status": "completed",
+      "input": {
+       "description": "add numbers",
+       "subagent_type": "calc-helper",
+       "prompt": "Compute 2 + 3 and return JSON only."
+      },
+      "output": "result",
+      "title": "task",
+      "metadata": {},
+      "time": {
+       "start": 1790000001600,
+       "end": 1790000001900
+      }
+     }
+    },
+    {
+     "type": "step-finish",
+     "reason": "tool-calls",
+     "tokens": {
+      "total": 1500,
+      "input": 1200,
+      "output": 300,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.002,
+     "id": "f1"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "m_ses_demo_main_2",
+    "role": "assistant",
+    "agent": "orchestrator",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000003000,
+     "completed": 1790000004500
+    },
+    "finish": "stop",
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "s2"
+    },
+    {
+     "type": "text",
+     "text": "{\"status\":\"completed\",\"result\":5,\"operation\":\"add\"}",
+     "id": "t2"
+    },
+    {
+     "type": "step-finish",
+     "reason": "stop",
+     "tokens": {
+      "total": 1500,
+      "input": 1200,
+      "output": 300,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.002,
+     "id": "f2"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "m_ses_demo_main_3",
+    "role": "user",
+    "agent": "orchestrator",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000004500
+    },
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "text",
+     "text": "?",
+     "id": "t3"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "m_ses_demo_main_4",
+    "role": "assistant",
+    "agent": "orchestrator",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000006000,
+     "completed": 1790000007500
+    },
+    "finish": "stop",
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "s4"
+    },
+    {
+     "type": "text",
+     "text": "The sum of 2 and 3 is 5.",
+     "id": "t4"
+    },
+    {
+     "type": "step-finish",
+     "reason": "stop",
+     "tokens": {
+      "total": 1500,
+      "input": 1200,
+      "output": 300,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.002,
+     "id": "f4"
+    }
+   ]
+  }
+ ]
+}

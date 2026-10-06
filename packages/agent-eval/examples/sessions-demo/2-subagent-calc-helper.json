@@ -1,0 +1,232 @@
+{
+ "info": {
+  "id": "ses_demo_helper",
+  "title": "Compute 2 + 3 (@calc-helper subagent)",
+  "agent": "calc-helper",
+  "model": {
+   "id": "demo-model",
+   "providerID": "demo"
+  },
+  "directory": "/demo/orchestrator-project",
+  "time": {
+   "created": 1790000000200,
+   "updated": 1790000006200
+  }
+ },
+ "messages": [
+  {
+   "info": {
+    "id": "m_ses_demo_helper_0",
+    "role": "user",
+    "agent": "calc-helper",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000000200
+    },
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "text",
+     "text": "Compute 2 + 3 and return JSON only.",
+     "id": "t0"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "m_ses_demo_helper_1",
+    "role": "assistant",
+    "agent": "calc-helper",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000001700,
+     "completed": 1790000003200
+    },
+    "finish": "tool-calls",
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "s1"
+    },
+    {
+     "type": "tool",
+     "tool": "bash",
+     "callID": "c1_0",
+     "id": "p1_0",
+     "state": {
+      "status": "error",
+      "input": {
+       "command": "node calc.js 2 3"
+      },
+      "output": "Error: Cannot find module calc.js",
+      "title": "bash",
+      "metadata": {},
+      "time": {
+       "start": 1790000001800,
+       "end": 1790000002100
+      }
+     }
+    },
+    {
+     "type": "step-finish",
+     "reason": "tool-calls",
+     "tokens": {
+      "total": 1500,
+      "input": 1200,
+      "output": 300,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.002,
+     "id": "f1"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "m_ses_demo_helper_2",
+    "role": "assistant",
+    "agent": "calc-helper",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000003200,
+     "completed": 1790000004700
+    },
+    "finish": "tool-calls",
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "s2"
+    },
+    {
+     "type": "tool",
+     "tool": "bash",
+     "callID": "c2_0",
+     "id": "p2_0",
+     "state": {
+      "status": "error",
+      "input": {
+       "command": "node calc.js 2 3"
+      },
+      "output": "Error: Cannot find module calc.js",
+      "title": "bash",
+      "metadata": {},
+      "time": {
+       "start": 1790000003300,
+       "end": 1790000003600
+      }
+     }
+    },
+    {
+     "type": "step-finish",
+     "reason": "tool-calls",
+     "tokens": {
+      "total": 1500,
+      "input": 1200,
+      "output": 300,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.002,
+     "id": "f2"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "m_ses_demo_helper_3",
+    "role": "assistant",
+    "agent": "calc-helper",
+    "modelID": "demo-model",
+    "providerID": "demo",
+    "time": {
+     "created": 1790000004700,
+     "completed": 1790000006200
+    },
+    "finish": "stop",
+    "tokens": {
+     "total": 1500,
+     "input": 1200,
+     "output": 300,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "cost": 0.002
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "s3"
+    },
+    {
+     "type": "text",
+     "text": "{\"result\":5}",
+     "id": "t3"
+    },
+    {
+     "type": "step-finish",
+     "reason": "stop",
+     "tokens": {
+      "total": 1500,
+      "input": 1200,
+      "output": 300,
+      "reasoning": 0,
+      "cache": {
+       "read": 0,
+       "write": 0
+      }
+     },
+     "cost": 0.002,
+     "id": "f3"
+    }
+   ]
+  }
+ ]
+}
