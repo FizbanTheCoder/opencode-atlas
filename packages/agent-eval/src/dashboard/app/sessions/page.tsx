@@ -30,6 +30,8 @@ interface Header {
   unreadable?: boolean;
 }
 interface TriageEntry { key: string; rule: string; agent?: string; tool?: string; status: 'dismissed' | 'accepted'; note?: string; at: string }
+interface TreeNodeT { id: string; label: string; agent?: string; turns: number; tokens: number; tokensEstimated: boolean; children: TreeNodeT[] }
+interface SetResult { imported: Array<{ id: string; title: string; file: string; replaced: boolean }>; failed: Array<{ file: string; error: string }>; tag?: string; link: { linked: Array<{ child: string; parent: string; how: string }>; ambiguous: Array<{ child: string; candidates: string[] }>; unmatched: string[] }; tree: TreeNodeT[]; loose: string[] }
 interface FixText { text: string; problems: number; omitted: number; tokens: number }
 interface FixOpts { format: 'prompt' | 'issue'; lang: 'en' | 'pl'; minSeverity: 'error' | 'warning' | 'info'; findingIds?: string[] }
 interface ReviewPreviewT { items: Array<{ id: string; label: string; chars: number; text: string }>; totalChars: number; estTokens: number }
@@ -83,6 +85,8 @@ export default function SessionsPage() {
   const [triage, setTriage] = useState<TriageEntry[]>([]);
   const [tagFilter, setTagFilter] = useState('');
   const [fix, setFix] = useState<FixText | null>(null);
+  const [setName, setSetName] = useState('');
+  const [setResult, setSetResult] = useState<SetResult | null>(null);
   const [review, setReview] = useState<ReviewResp | null>(null);
   const [comparison, setComparison] = useState<CompareResult | null>(null);
   const [similar, setSimilar] = useState<Array<{ ids: string[]; title: string }> | null>(null);
@@ -140,9 +144,21 @@ export default function SessionsPage() {
       setMessage({ kind: errors.length ? 'err' : 'ok', text: `${done.length} session(s) imported${errors.length ? `; ${errors.join('; ')}` : ''}` });
     });
 
+  /** A set of files (a main session and its subagent sessions, any order): imported together, the tree is rebuilt on its own. */
   const onFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    await importTexts(await Promise.all([...files].map(async (f) => ({ name: f.name, text: await f.text() }))));
+    const wanted = [...files].filter((f) => /\.(json|md|markdown|txt)$/i.test(f.name));
+    if (wanted.length === 0) return void setMessage({ kind: 'err', text: 'No .json / .md files in the selection.' });
+    if (wanted.length === 1 && !newParent && !setName.trim()) return void (await importTexts([{ name: wanted[0]!.name, text: await wanted[0]!.text() }]));
+    await run('import', async () => {
+      const payload = await Promise.all(wanted.map(async (f) => ({ name: f.webkitRelativePath || f.name, text: await f.text() })));
+      const r = await api<SetResult>('/api/sessions/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, files: payload, ...(setName.trim() ? { setName: setName.trim() } : {}) }) });
+      setSetResult(r);
+      await refresh(project);
+      const roots = r.tree.map((t) => t.id);
+      setSelected((cur) => [...new Set([...cur, ...roots])].slice(0, MAX_SELECTED));
+      setMessage({ kind: r.failed.length ? 'err' : 'ok', text: `${r.imported.length} session(s) imported as ${r.tree.length} tree(s)${r.link.linked.length ? `, ${r.link.linked.length} linked automatically` : ''}${r.failed.length ? `; ${r.failed.length} file(s) failed` : ''}${r.loose.length ? `; ${r.loose.length} subagent session(s) could not be placed` : ''}` });
+    });
   };
 
   const importById = () =>
@@ -289,9 +305,14 @@ export default function SessionsPage() {
             </div>
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <label style={btnGhost}>
-                Choose files (.json / .md)
+                Add a set of files (.json / .md)
                 <input type="file" multiple accept=".json,.md,.markdown,.txt" style={{ display: 'none' }} onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
               </label>
+              <label style={btnGhost}>
+                Add a folder
+                <input type="file" multiple style={{ display: 'none' }} {...({ webkitdirectory: '', directory: '' } as Record<string, string>)} onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
+              </label>
+              <input style={{ ...input, width: '12rem' }} placeholder="Set name (optional)" value={setName} onChange={(e) => setSetName(e.target.value)} />
               <span style={muted}>or by OpenCode session id (runs the local <code>opencode export</code>, subagent sessions included):</span>
               <input style={{ ...input, width: '16rem' }} placeholder="ses_…" value={ocId} onChange={(e) => setOcId(e.target.value)} />
               <button style={btn} disabled={!ocId.trim() || !!busy} onClick={importById}>Import by id</button>
@@ -301,8 +322,20 @@ export default function SessionsPage() {
               <textarea style={{ ...input, width: '100%', height: '8rem', marginTop: '0.5rem', boxSizing: 'border-box' }} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="opencode export JSON or the markdown from the TUI" />
               <button style={{ ...btn, marginTop: '0.4rem' }} disabled={!paste.trim() || !!busy} onClick={() => { void importTexts([{ name: 'pasted text', text: paste }]).then(() => setPaste('')); }}>Import pasted text</button>
             </details>
+            <p style={muted}>Pick several files (or a whole folder) at once: the main session and its subagent sessions, in any order. The tree agent → subagents → their subagents is rebuilt automatically from the links in the exports, <code>parentID</code>, and the delegation time; a set name tags them all so you can compare sets later.</p>
             <p style={{ ...muted, marginBottom: 0 }}>Secrets (API keys, tokens) are masked on import. Markdown exports carry no token counts or tool timings, so those numbers are estimated and marked with “~”. Nothing is written into the project.</p>
           </div>
+
+          {setResult && (
+            <div style={card}>
+              <h2 style={h2}>Imported set{setResult.tag ? ` (${setResult.tag})` : ''}: {setResult.imported.length} session(s) → {setResult.tree.length} tree(s)</h2>
+              <TreeView nodes={setResult.tree} />
+              {setResult.link.linked.length > 0 && <p style={muted}>Linked automatically: {setResult.link.linked.map((l) => `${l.child.slice(0, 14)}… → ${l.parent.slice(0, 14)}… (${l.how})`).join('; ')}</p>}
+              {setResult.link.ambiguous.map((a) => <p key={a.child} style={{ ...muted, color: '#fbbf24' }}>Ambiguous: {a.child} could belong to {a.candidates.join(', ')} — use “Make subagent of…”.</p>)}
+              {setResult.loose.length > 0 && <p style={{ ...muted, color: '#fbbf24' }}>Not placed (looks like a subagent session, no matching delegation found): {setResult.loose.join(', ')}. The parent session may be missing from the set.</p>}
+              {setResult.failed.map((f) => <p key={f.file} style={{ ...muted, color: '#f87171' }}>{f.file}: {f.error}</p>)}
+            </div>
+          )}
 
           {message && <div style={{ ...card, padding: '0.7rem 1rem', borderLeft: `4px solid ${message.kind === 'ok' ? '#22c55e' : '#ef4444'}` }}>{message.text}</div>}
 
@@ -794,6 +827,22 @@ function HierarchyView({ a, onOpen }: { a: AnalysisResult; onOpen: (id: string) 
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function TreeView({ nodes }: { nodes: TreeNodeT[] }) {
+  const rows: Array<{ n: TreeNodeT; depth: number }> = [];
+  const walk = (n: TreeNodeT, depth: number): void => {
+    rows.push({ n, depth });
+    n.children.forEach((c) => walk(c, depth + 1));
+  };
+  nodes.forEach((n) => walk(n, 0));
+  return (
+    <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: '0.8rem', lineHeight: 1.6 }}>
+      {rows.map(({ n, depth }) => (
+        <div key={n.id} style={{ paddingLeft: `${depth * 1.4}rem` }}>{depth > 0 ? '└ ' : ''}{n.label}{n.agent ? <span style={muted}> [{n.agent}]</span> : null} <span style={muted}>· {n.turns} turns · {n.tokensEstimated ? '~' : ''}{fmtTok(n.tokens)} tok</span></div>
+      ))}
     </div>
   );
 }
