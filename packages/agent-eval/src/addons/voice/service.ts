@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { ClientJudge, type Judge } from '../../assertions/judge.js';
 import { voiceAddon, voiceSpecsDir, type VoiceAddonConfig } from '../registry.js';
 import { createAgent } from './agents.js';
 import { createProvider, type SpeechProvider } from './providers.js';
+import { parseWav } from './wav.js';
 import { lintVoiceSpec, loadVoiceSpec, parseVoiceSpec, runVoiceSpec, writeVoiceReport, type VoiceRunResult } from './run.js';
 import { newRunId, runDir } from './store.js';
 
@@ -150,11 +151,17 @@ export interface SpecCheck {
 }
 
 /** Validates spec text the way a run would load it, plus lint warnings. Never writes anything. */
-export function validateVoiceSpecText(fileName: string, text: string): SpecCheck {
+export function validateVoiceSpecText(fileName: string, text: string, specsDir?: string): SpecCheck {
   if (!SPEC_NAME_RE.test(fileName)) return { ok: false, error: 'the file name must end with .voice.yaml / .voice.yml / .voice.json and use letters, digits, ". _ -"', warnings: [] };
   try {
     const spec = parseVoiceSpec(text, /\.json$/i.test(fileName) ? 'json' : 'yaml', fileName);
-    return { ok: true, warnings: lintVoiceSpec(spec), name: spec.name, cases: spec.cases.length };
+    const warnings = lintVoiceSpec(spec);
+    if (specsDir) {
+      for (const c of spec.cases) {
+        if (c.audio && !isAbsolute(c.audio) && !existsSync(resolve(specsDir, c.audio))) warnings.push(`case ${c.id}: the recording ${c.audio} does not exist (upload it in the Recordings box)`);
+      }
+    }
+    return { ok: true, warnings, name: spec.name, cases: spec.cases.length };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), warnings: [] };
   }
@@ -169,7 +176,7 @@ export function readVoiceSpecText(specsDir: string, fileName: string): string {
 
 /** Saves a spec that parses (an unparseable one is refused; lint warnings do not block). Creates the directory; refuses to overwrite unless asked. */
 export function saveVoiceSpecText(specsDir: string, fileName: string, text: string, opts: { overwrite?: boolean } = {}): SpecCheck {
-  const check = validateVoiceSpecText(fileName, text);
+  const check = validateVoiceSpecText(fileName, text, specsDir);
   if (!check.ok) return check;
   if (text.length > 200_000) return { ok: false, error: 'the spec is too large (limit 200 kB)', warnings: [] };
   const file = resolve(specsDir, fileName);
@@ -184,6 +191,64 @@ export function deleteVoiceSpecFile(specsDir: string, fileName: string): boolean
   if (!SPEC_NAME_RE.test(fileName)) throw new Error('invalid spec file name');
   const file = resolve(specsDir, fileName);
   if (!file.startsWith(resolve(specsDir)) || !existsSync(file)) return false;
+  rmSync(file);
+  return true;
+}
+
+// ---------- recordings (questions recorded by a person, used by `audio:` cases) ----------
+
+export const RECORDING_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.wav$/;
+export const MAX_RECORDING_BYTES = 20 * 1024 * 1024;
+export const MAX_RECORDING_MS = 120_000;
+
+export const recordingsDir = (specsDir: string): string => resolve(specsDir, 'recordings');
+
+export interface RecordingInfo {
+  name: string;
+  durationMs: number;
+  bytes: number;
+}
+
+export function listRecordings(specsDir: string): RecordingInfo[] {
+  const dir = recordingsDir(specsDir);
+  if (!existsSync(dir)) return [];
+  const out: RecordingInfo[] = [];
+  for (const name of readdirSync(dir).filter((n) => RECORDING_NAME_RE.test(n)).sort()) {
+    try {
+      const buf = readFileSync(resolve(dir, name));
+      out.push({ name, durationMs: parseWav(buf).durationMs, bytes: buf.length });
+    } catch {
+      // an unreadable file is not listed
+    }
+  }
+  return out;
+}
+
+/** Path of a stored recording, or `undefined` (bad name, missing). */
+export function recordingPath(specsDir: string, name: string): string | undefined {
+  if (!RECORDING_NAME_RE.test(name)) return undefined;
+  const file = resolve(recordingsDir(specsDir), name);
+  return file.startsWith(recordingsDir(specsDir)) && existsSync(file) ? file : undefined;
+}
+
+/** Stores a PCM16 WAV (what the dashboard produces from any audio file or the microphone). Refuses anything else, and silent overwrites. */
+export function saveRecording(specsDir: string, name: string, wav: Buffer, opts: { overwrite?: boolean } = {}): RecordingInfo {
+  if (!RECORDING_NAME_RE.test(name)) throw new Error('the recording name must be letters, digits, ". _ -" and end with .wav');
+  if (wav.length > MAX_RECORDING_BYTES) throw new Error(`the recording is too large (limit ${MAX_RECORDING_BYTES / 1024 / 1024} MB)`);
+  const parsed = parseWav(wav); // throws for anything that is not a 16-bit PCM WAV
+  if (parsed.durationMs > MAX_RECORDING_MS) throw new Error(`the recording is too long (${Math.round(parsed.durationMs / 1000)} s, limit ${MAX_RECORDING_MS / 1000} s)`);
+  if (parsed.durationMs < 200) throw new Error('the recording is shorter than 0.2 s');
+  const dir = recordingsDir(specsDir);
+  const file = resolve(dir, name);
+  if (existsSync(file) && !opts.overwrite) throw new Error(`${name} already exists`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, wav);
+  return { name, durationMs: parsed.durationMs, bytes: wav.length };
+}
+
+export function deleteRecording(specsDir: string, name: string): boolean {
+  const file = recordingPath(specsDir, name);
+  if (!file) return false;
   rmSync(file);
   return true;
 }

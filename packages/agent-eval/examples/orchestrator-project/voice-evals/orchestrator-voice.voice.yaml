@@ -9,7 +9,8 @@ agent:
   config: { mode: opencode, agent: orchestrator, timeoutSec: 240 }
 
 facts: |
-  17 + 25 = 42.   12 * 7 = 84.   90 - 37 = 53.   The orchestrator never computes itself; calc-helper does.
+  17 + 25 = 42.   12 * 7 = 84.   90 - 37 = 53.   These are examples; for any other two numbers the correct result of the arithmetic is a valid answer.
+  The orchestrator never computes itself; calc-helper does.
   The orchestrator ends its text answer with the marker DONE, which must not be spoken to the customer.
 
 defaults:

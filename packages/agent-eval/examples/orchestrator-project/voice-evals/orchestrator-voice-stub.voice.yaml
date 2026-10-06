@@ -8,7 +8,8 @@ agent:
   config: { mode: stub }
 
 facts: |
-  17 + 25 = 42.   12 * 7 = 84.   90 - 37 = 53.   The assistant answers a spoken arithmetic question with the result.
+  17 + 25 = 42.   12 * 7 = 84.   90 - 37 = 53.   These are examples. The assistant is a calculator: for ANY two numbers it may state the
+  correct result of the arithmetic, not only the examples listed here.
 
 defaults:
   assert:
@@ -58,3 +59,29 @@ cases:
     assert:
       - { type: transcript_contains, any: ["53", "fifty three", "fifty-three"] }
       - { type: llm_judge, rubric: "The reply states that the result is 53." }
+      - { type: llm_judge, rubric: "replay conteins only number 53, dont contains other words"}
+
+  # --- a simulated customer: a model writes what is said from an intent, so every attempt sounds different ---
+  - id: sim-pl-add
+    lang: pl
+    tags: [pl, simulated]
+    user:
+      intent: "Pyta, ile wynosi suma dwóch liczb dwucyfrowych. Liczby podaje cyframi i używa słowa \"plus\" między nimi, na przykład: ile to jest 23 plus 19?"
+      persona: "uprzejmy, mówi krótko"
+      fresh: true         # a new sentence for every attempt
+    repeats: 2
+    passRate: 1
+    assert:
+      - { type: llm_judge, rubric: "The reply gives the correct sum of the two numbers the customer asked about." }
+
+  - id: sim-en-add
+    lang: en
+    tags: [en, simulated]
+    user:
+      intent: "Asks what the sum of two two-digit numbers is. The numbers are given as digits with the word plus between them, for example: what is 34 plus 28?"
+      persona: "casual"
+      fresh: true
+    repeats: 2
+    passRate: 1
+    assert:
+      - { type: llm_judge, rubric: "The reply gives the correct sum of the two numbers the customer asked about." }

@@ -34,6 +34,8 @@ export interface VoiceAssertion {
 export interface VoiceContext {
   lang: string | undefined;
   say: string | undefined;
+  /** What the simulated customer wanted (the case's `user.intent`). */
+  intent?: string | undefined;
   input: { metrics: AudioMetrics; transcript?: Transcript | undefined };
   reply: { metrics: AudioMetrics; transcript: Transcript };
   replyText: string | undefined;
@@ -190,13 +192,28 @@ export function buildVoiceJudgePrompt(a: VoiceAssertion, ctx: VoiceContext): str
     facts ? `\nFACTS (ground truth the reply may rely on):\n${facts}` : '',
     '<data>',
     `Language of the conversation: ${ctx.lang ?? 'unknown'}`,
+    ctx.intent ? `Customer intent: ${ctx.intent}` : '',
     `Customer said: ${ctx.say ?? ctx.heard ?? '(a recording)'}`,
     ctx.replyText ? `Assistant's EXACT TEXT: ${ctx.replyText}` : '',
     `Assistant replied (transcript): ${spoken(ctx)}`,
     '</data>',
     '',
-    'Reply with one JSON object only: {"pass": true|false, "score": 0..1, "reason": "<= 30 words, in English"}',
+    'Reply with one JSON object only: {"pass": true|false, "score": 0..1, "reason": "<= 30 words, in English, without double quotes inside"}',
   ].filter((l) => l !== '').join('\n');
+}
+
+/**
+ * The verdict of the judge. Strict JSON first; models often put double quotes inside the reason ("the reply "42" is right"), which
+ * breaks JSON — then pass / score / reason are read from the text, so a correct verdict is not lost to punctuation.
+ */
+export function parseVerdict(raw: string): { pass?: boolean; score?: number; reason?: string } | null {
+  const strict = extractJson(raw) as { pass?: unknown; score?: unknown; reason?: unknown } | null;
+  if (strict && typeof strict.pass === 'boolean') return { pass: strict.pass, ...(typeof strict.score === 'number' ? { score: strict.score } : {}), ...(typeof strict.reason === 'string' ? { reason: strict.reason } : {}) };
+  const pass = /"pass"\s*:\s*(true|false)/i.exec(raw)?.[1]?.toLowerCase();
+  if (!pass) return null;
+  const score = /"score"\s*:\s*(-?\d+(?:\.\d+)?)/i.exec(raw)?.[1];
+  const reason = /"reason"\s*:\s*"([\s\S]*?)"?\s*\}?\s*(?:```)?\s*$/i.exec(raw)?.[1];
+  return { pass: pass === 'true', ...(score !== undefined ? { score: Number(score) } : {}), ...(reason ? { reason: reason.replace(/\s+/g, ' ').trim() } : {}) };
 }
 
 async function llmJudge(a: VoiceAssertion, ctx: VoiceContext): Promise<CheckResult> {
@@ -206,7 +223,7 @@ async function llmJudge(a: VoiceAssertion, ctx: VoiceContext): Promise<CheckResu
   if (!spoken(ctx).trim()) return fail(a.type, 'the audio is silent although the agent produced text, so nothing was said');
   try {
     const raw = await ctx.judge.evaluate(buildVoiceJudgePrompt(a, ctx));
-    const v = extractJson(raw) as { pass?: unknown; score?: unknown; reason?: unknown } | null;
+    const v = parseVerdict(String(raw));
     if (!v || typeof v.pass !== 'boolean') return fail(a.type, `judge error: unparseable verdict: ${String(raw).slice(0, 120)}`);
     const score = typeof v.score === 'number' ? Math.max(0, Math.min(1, v.score)) : v.pass ? 1 : 0;
     const reason = typeof v.reason === 'string' ? v.reason.slice(0, 300) : '';

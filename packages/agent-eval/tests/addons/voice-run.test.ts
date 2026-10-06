@@ -187,3 +187,59 @@ describe('adapters and providers', () => {
     expect([r.text, r.durationMs]).toEqual(['Cześć', 1500]);
   });
 });
+
+describe('simulated customer (user: intent instead of a fixed sentence)', () => {
+  const stand = (provider: ReturnType<typeof createMockProvider>) => ({ name: 'echo', close() {}, async ask(req: { audio: string; caseId: string; outDir: string }) {
+    const heard = await provider.stt({ audio: req.audio });
+    const out = join(req.outDir, `${req.caseId}.reply.wav`);
+    await provider.tts({ text: `You said: ${heard.text}`, lang: 'en', out });
+    return { replyAudio: out, replyText: `You said: ${heard.text}`, heard: heard.text, timings: { totalMs: 5 } };
+  } });
+
+  it('a model writes the question from the intent; one sentence per run by default, a new one per attempt with fresh; the judge sees the intent', async () => {
+    const provider = createMockProvider();
+    const prompts: string[] = [];
+    let n = 0;
+    const judge: Judge = { async evaluate(prompt: string) {
+      prompts.push(prompt);
+      if (prompt.includes('You play a customer')) return JSON.stringify({ question: `“Question number ${++n} about running shoes”` });
+      return JSON.stringify({ pass: true, score: 1, reason: 'ok' });
+    } };
+    const spec: VoiceSpec = { name: 't', cases: [
+      { id: 'shared', lang: 'en', user: { intent: 'find running shoes on offer', persona: 'impatient' }, repeats: 2, assert: [{ type: 'llm_judge', rubric: 'relevant' }] },
+      { id: 'varied', lang: 'en', user: { intent: 'find running shoes on offer', fresh: true }, repeats: 2 },
+    ] };
+    const r = await runVoiceSpec(spec, { provider, agent: stand(provider), judge, outDir: join(dir, 'sim'), specDir: dir });
+    const shared = r.cases.find((c) => c.id === 'shared')!;
+    const varied = r.cases.find((c) => c.id === 'varied')!;
+    expect(shared.attempts?.map((a) => a.question)).toEqual(['Question number 1 about running shoes', 'Question number 1 about running shoes']); // quotes stripped, one sentence for the run
+    expect(varied.attempts?.map((a) => a.question)).toEqual(['Question number 2 about running shoes', 'Question number 3 about running shoes']);
+    expect(shared.heard).toBe('Question number 1 about running shoes'); // the agent heard the generated sentence, through the mock speech
+    expect(shared.say).toBe('Question number 1 about running shoes');
+    const gen = prompts.find((p) => p.includes('You play a customer'))!;
+    expect(gen).toContain('English');
+    expect(gen).toContain('find running shoes on offer');
+    expect(gen).toContain("manner: impatient");
+    expect(prompts.find((p) => p.includes('This is attempt 2'))).toBeDefined();
+    const judging = prompts.find((p) => p.includes('RUBRIC'))!;
+    expect(judging).toContain('Customer intent: find running shoes on offer');
+    expect(judging).toContain('Customer said: Question number 1 about running shoes');
+    expect(r.summary.passed).toBe(2);
+  });
+
+  it('without a judge there is no simulated customer: the case reports why instead of speaking nothing; a bad `user:` is refused at load time', async () => {
+    const provider = createMockProvider();
+    const spec: VoiceSpec = { name: 't', cases: [{ id: 'c', lang: 'pl', user: { intent: 'x' } }] };
+    const r = await runVoiceSpec(spec, { provider, agent: stand(provider), outDir: join(dir, 'sim2'), specDir: dir });
+    expect(r.cases[0]?.passed).toBe(false);
+    expect(r.cases[0]?.error).toMatch(/needs a model/);
+    const f = join(dir, 'u.voice.json');
+    const bad = (cases: unknown): void => writeFileSync(f, JSON.stringify({ name: 'x', cases }));
+    bad([{ id: 'a', lang: 'pl', user: { intent: '  ' } }]);
+    expect(() => loadVoiceSpec(f)).toThrow(/user.intent is required/);
+    bad([{ id: 'a', lang: 'pl', say: 'x', user: { intent: 'y' } }]);
+    expect(() => loadVoiceSpec(f)).toThrow(/only one of/);
+    bad([{ id: 'a', user: { intent: 'y' } }]);
+    expect(() => loadVoiceSpec(f)).toThrow(/pl or en/);
+  });
+});

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import type { Judge } from '../../assertions/judge.js';
+import { extractJson, type Judge } from '../../assertions/judge.js';
 import { createAgent, type AgentConfig, type VoiceAgent } from './agents.js';
 import { ASSERTION_TYPES, evaluate, needsInputTranscript, responseLatencyMs, type CheckResult, type VoiceAssertion } from './assertions.js';
 import { analyzeAudio, type AudioMetrics } from './metrics.js';
@@ -27,6 +27,12 @@ export interface VoiceCase {
   id: string;
   lang?: string;
   say?: string;
+  /**
+   * A simulated customer: instead of a fixed sentence, a model writes what the customer says from an intent (and a persona),
+   * and that is spoken. `fresh: true` writes a new sentence for every attempt; default: one sentence per run, shared by the repeats.
+   * Needs a judge (the LLM source of the add-on).
+   */
+  user?: { intent: string; persona?: string; fresh?: boolean };
   audio?: string;
   tags?: string[];
   assert?: VoiceAssertion[];
@@ -64,8 +70,11 @@ export function parseVoiceSpec(raw: string, kind: 'yaml' | 'json', label = 'spec
     if (!c || !c.id || ids.has(c.id)) throw new Error(`${label}: missing or duplicate case id "${c?.id}"`);
     ids.add(c.id);
     if (!/^[A-Za-z0-9._-]{1,80}$/.test(c.id)) throw new Error(`${label}: case id "${c.id}" may only use letters, digits, "." "_" "-"`);
-    if (!c.say && !c.audio) throw new Error(`${label}: case ${c.id} needs "say" (text to speak) or "audio" (a recording)`);
-    if (c.say && !['pl', 'en'].includes(String(c.lang))) throw new Error(`${label}: case ${c.id}: "lang" must be pl or en when "say" is used`);
+    const inputs = [c.say, c.audio, c.user].filter(Boolean).length;
+    if (inputs === 0) throw new Error(`${label}: case ${c.id} needs "say" (text to speak), "audio" (a recording) or "user" (a simulated customer)`);
+    if (inputs > 1) throw new Error(`${label}: case ${c.id}: use only one of "say", "audio", "user"`);
+    if ((c.say || c.user) && !['pl', 'en'].includes(String(c.lang))) throw new Error(`${label}: case ${c.id}: "lang" must be pl or en when "say" or "user" is used`);
+    if (c.user && (typeof c.user.intent !== 'string' || !c.user.intent.trim())) throw new Error(`${label}: case ${c.id}: user.intent is required`);
     if (c.repeats !== undefined && (!Number.isInteger(c.repeats) || c.repeats < 1 || c.repeats > MAX_REPEATS)) throw new Error(`${label}: case ${c.id}: "repeats" must be 1..${MAX_REPEATS}`);
     if (c.passRate !== undefined && (typeof c.passRate !== 'number' || c.passRate <= 0 || c.passRate > 1)) throw new Error(`${label}: case ${c.id}: "passRate" must be in (0, 1]`);
   }
@@ -103,6 +112,8 @@ export function lintVoiceSpec(spec: VoiceSpec): string[] {
 const sha = (s: string): string => createHash('sha1').update(s).digest('hex').slice(0, 8);
 
 export interface AttemptResult {
+  /** What the simulated customer said (generated) — or the fixed `say`. */
+  question?: string;
   attempt: number;
   passed: boolean;
   error?: string;
@@ -173,35 +184,46 @@ export async function runVoiceSpec(spec: VoiceSpec, o: RunOptions): Promise<Voic
   mkdirSync(join(o.outDir, 'replies'), { recursive: true });
   const specFacts = readFacts(spec, specDir);
   const cases: CaseResult[] = [];
+  const generated = new Map<string, string>(); // caseId -> question, for simulated customers that are not `fresh`
 
   for (const c of spec.cases.filter((x) => !o.only || o.only.includes(x.id))) {
     const repeats = c.repeats ?? 1;
     const required = c.passRate ?? 1;
     const attempts: AttemptResult[] = [];
     for (let n = 1; n <= repeats; n++) {
-      attempts.push(await runAttempt(spec, c, n, repeats, o, specDir, specFacts));
+      attempts.push(await runAttempt(spec, c, n, repeats, o, specDir, specFacts, generated));
       log(`${attempts.at(-1)!.passed ? 'PASS' : 'FAIL'}  ${c.id}${repeats > 1 ? ` [${n}/${repeats}]` : ''}${attempts.at(-1)!.error ? `  (${attempts.at(-1)!.error})` : ''}`);
     }
     const passedN = attempts.filter((a) => a.passed).length;
     const rate = Math.round((passedN / attempts.length) * 1000) / 1000;
     // the case shows its first failing attempt (what to look at), else the first one
     const shown = attempts.find((a) => !a.passed) ?? attempts[0]!;
-    cases.push({ ...shown, id: c.id, lang: c.lang, say: c.say, tags: c.tags ?? [], repeats, passRate: rate, requiredPassRate: required, passed: rate >= required, ...(repeats > 1 ? { attempts } : {}) });
+    cases.push({ ...shown, id: c.id, lang: c.lang, say: shown.question ?? c.say, tags: c.tags ?? [], repeats, passRate: rate, requiredPassRate: required, passed: rate >= required, ...(repeats > 1 ? { attempts } : {}) });
   }
   const passed = cases.filter((c) => c.passed).length;
   return { name: spec.name, startedAt: started.toISOString(), provider: o.provider.name, judge: !!o.judge, agent: o.agent.name, outDir: o.outDir, summary: { cases: cases.length, passed, failed: cases.length - passed, attempts: cases.reduce((n, c) => n + c.repeats, 0) }, cases };
 }
 
-async function runAttempt(spec: VoiceSpec, c: VoiceCase, n: number, repeats: number, o: RunOptions, specDir: string, specFacts: string | undefined): Promise<AttemptResult> {
+async function runAttempt(spec: VoiceSpec, c: VoiceCase, n: number, repeats: number, o: RunOptions, specDir: string, specFacts: string | undefined, generated: Map<string, string>): Promise<AttemptResult> {
   const t0 = Date.now();
   const tag = repeats > 1 ? `${c.id}.${n}` : c.id;
   try {
     // 1. the question as audio (generated once per text, reused by every attempt) or a recording
     let inputPath: string;
+    let question = c.say;
+    if (c.user) {
+      const key = c.user.fresh ? `${c.id}#${n}` : c.id;
+      let q = generated.get(key);
+      if (q === undefined) {
+        q = await simulateCustomer(c.user, c.lang ?? 'en', n, o.judge);
+        generated.set(key, q);
+      }
+      question = q;
+    }
     if (c.audio) inputPath = isAbsolute(c.audio) ? c.audio : resolve(specDir, c.audio);
     else {
-      inputPath = join(o.outDir, 'inputs', `${c.id}.${sha(`${c.lang}|${c.say}`)}.wav`);
-      if (!existsSync(inputPath)) await o.provider.tts({ text: c.say ?? '', lang: c.lang ?? 'en', out: inputPath });
+      inputPath = join(o.outDir, 'inputs', `${c.id}.${sha(`${c.lang}|${question}`)}.wav`);
+      if (!existsSync(inputPath)) await o.provider.tts({ text: question ?? '', lang: c.lang ?? 'en', out: inputPath });
     }
     const inWav = parseWav(readFileSync(inputPath));
     const assertions = [...(spec.defaults?.assert ?? []), ...(c.assert ?? [])];
@@ -222,11 +244,12 @@ async function runAttempt(spec: VoiceSpec, c: VoiceCase, n: number, repeats: num
     const replyMetrics = analyzeAudio(repWav.samples, repWav.sampleRate);
     const transcript = await o.provider.stt({ audio: answer.replyAudio });
     const facts = [specFacts, c.facts].filter(Boolean).join('\n') || undefined;
-    const ctx = { lang: c.lang, say: c.say, input: { metrics: inputMetrics, transcript: inputTranscript }, reply: { metrics: replyMetrics, transcript }, replyText: answer.replyText, heard: answer.heard, timings: answer.timings, meta: answer.meta, judge: o.judge, facts };
+    const ctx = { lang: c.lang, say: question, intent: c.user?.intent, input: { metrics: inputMetrics, transcript: inputTranscript }, reply: { metrics: replyMetrics, transcript }, replyText: answer.replyText, heard: answer.heard, timings: answer.timings, meta: answer.meta, judge: o.judge, facts };
     const checks = await evaluate(assertions, ctx);
 
     const base: AttemptResult = {
       attempt: n,
+      ...(question ? { question } : {}),
       passed: false,
       input: { path: inputPath, ...inputMetrics, ...(inputTranscript ? { transcript: inputTranscript.text } : {}) },
       reply: { path: answer.replyAudio, ...replyMetrics, transcript: transcript.text, transcriptLanguage: transcript.language },
@@ -248,6 +271,28 @@ async function runAttempt(spec: VoiceSpec, c: VoiceCase, n: number, repeats: num
   } catch (e) {
     return { attempt: n, passed: false, error: e instanceof Error ? e.message : String(e), checks: [], elapsedMs: Date.now() - t0 };
   }
+}
+
+const LANG_NAME = { pl: 'Polish', en: 'English' } as const;
+
+/**
+ * A simulated customer: a model writes what the customer says from an intent (and a persona). Spoken language is natural speech —
+ * short, no quotes or stage directions. Needs the judge LLM (the add-on's LLM source); no judge, no simulated customer.
+ */
+export async function simulateCustomer(user: NonNullable<VoiceCase['user']>, lang: string, attempt: number, judge: Judge | undefined): Promise<string> {
+  if (!judge) throw new Error('a simulated customer (user:) needs a model: configure the LLM source of the add-on (Add-ons → LLM source of the judge) and do not run with --no-judge');
+  const prompt = [
+    `You play a customer who speaks to a voice assistant. Write what the customer SAYS, in ${LANG_NAME[lang as 'pl' | 'en'] ?? 'English'}, as natural spoken language: one or two short sentences, no quotation marks, no stage directions, no explanation.`,
+    `The customer's intent: ${user.intent.trim()}`,
+    user.persona ? `The customer's manner: ${user.persona.trim()}` : '',
+    attempt > 1 && user.fresh ? `This is attempt ${attempt}: word it differently from a typical first phrasing.` : '',
+    'Reply with one JSON object only: {"question": "<what the customer says>"}',
+  ].filter(Boolean).join('\n');
+  const raw = await judge.evaluate(prompt);
+  const parsed = extractJson(raw) as { question?: unknown } | null;
+  const text = (typeof parsed?.question === 'string' ? parsed.question : String(raw)).replace(/^["'“„\s]+|["'”\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!text) throw new Error('the simulated customer produced no question');
+  return text;
 }
 
 // ---------- reports ----------

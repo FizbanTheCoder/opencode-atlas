@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { recordingName, toBase64, toWav16k } from '../lib/audio-wav';
 
 /** Editor of voice specs (`*.voice.yaml`). Rendered only by the Voice page, which exists only while the add-on is on for the project. */
 
 interface Meta { specs: string[]; template: string; assertionTypes: string[]; specsDir: string; writable: boolean }
+interface Rec { name: string; durationMs: number; bytes: number }
 interface Check { ok: boolean; error?: string; warnings: string[]; name?: string; cases?: number; saved?: boolean }
 
 const box: React.CSSProperties = { backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.25rem', marginBottom: '1.25rem' };
@@ -43,6 +45,84 @@ export default function VoiceSpecEditor({ project, onChanged, onRun }: { project
   const [result, setResult] = useState<Check | null>(null);
   const [busy, setBusy] = useState(false);
   const q = encodeURIComponent(project);
+  const [recs, setRecs] = useState<Rec[]>([]);
+  const [recMsg, setRecMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [recording, setRecording] = useState(false);
+  const mediaRef = useRef<MediaRecorder | null>(null);
+
+  const loadRecs = useCallback(async () => {
+    const r = await fetch(`/api/voice/recordings?project=${q}`);
+    if (r.ok) setRecs(((await r.json()) as { recordings: Rec[] }).recordings);
+  }, [q]);
+  useEffect(() => { void loadRecs(); }, [loadRecs]);
+
+  /** Converts (any audio the browser can decode) to WAV and stores it next to the specs. */
+  const upload = async (blob: Blob, fileName: string) => {
+    setRecMsg(null);
+    try {
+      const wav = await toWav16k(blob);
+      const name = recordingName(fileName);
+      const exists = recs.some((x) => x.name === name);
+      if (exists && !window.confirm(`${name} already exists. Replace it?`)) return;
+      const r = await fetch('/api/voice/recordings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, name, wavBase64: toBase64(wav), overwrite: exists }) });
+      const j = (await r.json()) as { error?: string; recording?: Rec };
+      if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      setRecMsg({ kind: 'ok', text: `${name} stored (${((j.recording?.durationMs ?? 0) / 1000).toFixed(1)} s).` });
+      await loadRecs();
+    } catch (e) {
+      setRecMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const toggleMic = async () => {
+    if (recording) {
+      mediaRef.current?.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      mr.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setRecording(false);
+        void upload(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), `mic-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`);
+      };
+      mediaRef.current = mr;
+      mr.start();
+      setRecording(true);
+      setRecMsg(null);
+    } catch (e) {
+      setRecMsg({ kind: 'err', text: `The microphone is not available: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  };
+
+  const removeRec = async (name: string) => {
+    if (!window.confirm(`Delete the recording ${name}?`)) return;
+    await fetch(`/api/voice/recordings?project=${q}&name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+    await loadRecs();
+  };
+
+  /** Adds a case that uses the recording to the spec text. */
+  const insertCase = (name: string) => {
+    const id = `rec-${name.replace(/\.wav$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
+    const snippet = [
+      '',
+      `  - id: ${id}`,
+      '    lang: pl                      # the language of the recording',
+      `    audio: recordings/${name}`,
+      '    assert:',
+      '      - { type: same_language_as_input }',
+      '      - { type: llm_judge, rubric: "The reply answers what the customer asked." }',
+      '',
+    ].join('\n');
+    setContent((c) => {
+      const base = c.replace(/\s*$/, '\n');
+      return /(^|\n)cases:/.test(base) ? base + snippet : `${base}\ncases:${snippet}`;
+    });
+    setDirty(true);
+  };
 
   const load = useCallback(async () => {
     const r = await fetch(`/api/voice/specs?project=${q}`);
@@ -132,6 +212,34 @@ export default function VoiceSpecEditor({ project, onChanged, onRun }: { project
           {result.warnings.map((w) => <div key={w} style={{ color: '#fbbf24' }}>⚠ {w}</div>)}
         </div>
       )}
+      <div style={{ marginTop: '1rem', borderTop: '1px solid #334155', paddingTop: '0.8rem' }}>
+        <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.4rem' }}>Recordings <span style={muted}>(a spoken question of your own; used by <code>audio:</code> cases)</span></div>
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <label style={ghost}>
+            Add an audio file…
+            <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm" style={{ display: 'none' }} disabled={meta?.writable === false} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f, f.name); }} />
+          </label>
+          <button style={recording ? { ...btn, backgroundColor: '#b91c1c' } : ghost} disabled={meta?.writable === false} onClick={() => { void toggleMic(); }}>{recording ? '■ Stop and save' : '● Record with the microphone'}</button>
+          <span style={muted}>any audio file is converted to WAV (mono, 16 kHz); max 2 min</span>
+        </div>
+        {recMsg && <div style={{ marginTop: '0.4rem', fontSize: '0.82rem', color: recMsg.kind === 'ok' ? '#4ade80' : '#f87171' }}>{recMsg.text}</div>}
+        {recs.length > 0 && (
+          <table style={{ borderCollapse: 'collapse', marginTop: '0.5rem', width: '100%' }}>
+            <tbody>{recs.map((r) => (
+              <tr key={r.name}>
+                <td style={{ padding: '0.2rem 0.6rem 0.2rem 0', fontFamily: 'ui-monospace, monospace', fontSize: '0.8rem' }}>{r.name}</td>
+                <td style={{ ...muted, padding: '0.2rem 0.6rem' }}>{(r.durationMs / 1000).toFixed(1)} s</td>
+                <td style={{ padding: '0.2rem 0.6rem' }}><audio controls preload="none" style={{ height: 30, width: 260 }} src={`/api/voice/recordings?project=${q}&name=${encodeURIComponent(r.name)}`} /></td>
+                <td style={{ padding: '0.2rem 0' }}>
+                  <button style={{ ...ghost, padding: '0.2rem 0.6rem', fontSize: '0.78rem' }} disabled={!content} onClick={() => insertCase(r.name)}>Add a case using it</button>{' '}
+                  <button style={{ ...ghost, padding: '0.2rem 0.6rem', fontSize: '0.78rem' }} disabled={meta?.writable === false} onClick={() => { void removeRec(r.name); }}>Delete</button>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+
       <details style={{ marginTop: '0.8rem' }}>
         <summary style={{ cursor: 'pointer', ...muted }}>Checks you can use ({meta?.assertionTypes.length ?? 0})</summary>
         <table style={{ borderCollapse: 'collapse', marginTop: '0.4rem' }}>

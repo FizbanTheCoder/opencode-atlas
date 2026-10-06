@@ -203,3 +203,16 @@ describe('meta_includes (what the agent says about its own work, e.g. which suba
     expect((await evaluate([{ type: 'meta_includes', path: 'x', value: 'y' }], ctx()))[0]?.status).toBe('skip');
   });
 });
+
+describe('reading the judge verdict', () => {
+  it('strict JSON, fenced JSON, and JSON broken by double quotes inside the reason (the verdict is not lost to punctuation)', async () => {
+    const { parseVerdict } = await import('../../src/addons/voice/assertions.js');
+    expect(parseVerdict('{"pass": true, "score": 0.9, "reason": "fine"}')).toEqual({ pass: true, score: 0.9, reason: 'fine' });
+    expect(parseVerdict('```json\n{"pass": false, "score": 0, "reason": "wrong"}\n```')).toMatchObject({ pass: false, score: 0 });
+    const broken = parseVerdict('{"pass": false, "score": 0.0, "reason": "47 + 38 = 85, so the reply "Wynik to 85" is correct but FACTS do not list it"}');
+    expect(broken).toMatchObject({ pass: false, score: 0 });
+    expect(broken?.reason).toContain('Wynik to 85');
+    expect(parseVerdict('{"pass": true, "reason": "ok "quoted" more"}\n')).toMatchObject({ pass: true });
+    expect(parseVerdict('I think it is fine')).toBeNull();
+  });
+});

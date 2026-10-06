@@ -168,3 +168,42 @@ describe('LLM source of the judge and speech provider sanity', () => {
     expect((await custom.stt({ audio: join(tmpdir(), 'x2.wav') })).text).toBe('ok');
   });
 });
+
+describe('recordings of spoken questions', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'voice-rec-')); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('a PCM16 WAV is stored beside the specs, listed, played back by path, deleted; anything else is refused', async () => {
+    const svc = await import('../../src/addons/voice/service.js');
+    const { writeWav } = await import('../../src/addons/voice/wav.js');
+    const tone = (ms: number) => Float32Array.from({ length: (ms * 16) }, (_, n) => 0.3 * Math.sin((2 * Math.PI * 220 * n) / 16000));
+    const specs = join(dir, 'voice-evals');
+    expect(svc.listRecordings(specs)).toEqual([]);
+    const info = svc.saveRecording(specs, 'question-1.wav', writeWav(tone(1500), 16000));
+    expect(info).toMatchObject({ name: 'question-1.wav', durationMs: 1500 });
+    expect(svc.listRecordings(specs).map((r) => r.name)).toEqual(['question-1.wav']);
+    expect(svc.recordingPath(specs, 'question-1.wav')).toBe(join(specs, 'recordings', 'question-1.wav'));
+    expect(() => svc.saveRecording(specs, 'question-1.wav', writeWav(tone(1000), 16000))).toThrow(/already exists/);
+    expect(svc.saveRecording(specs, 'question-1.wav', writeWav(tone(1000), 16000), { overwrite: true }).durationMs).toBe(1000);
+    expect(() => svc.saveRecording(specs, 'x.wav', Buffer.from('not audio at all, just some text bytes....................'))).toThrow(/RIFF/);
+    expect(() => svc.saveRecording(specs, 'short.wav', writeWav(tone(50), 16000))).toThrow(/shorter/);
+    expect(() => svc.saveRecording(specs, 'long.wav', writeWav(tone(130_000), 16000))).toThrow(/too long/);
+    for (const evil of ['../x.wav', 'a/b.wav', 'x.mp3', '.wav', 'a b.wav']) {
+      expect(() => svc.saveRecording(specs, evil, writeWav(tone(1000), 16000)), evil).toThrow(/recording name/);
+      expect(svc.recordingPath(specs, evil), evil).toBeUndefined();
+    }
+    expect(svc.deleteRecording(specs, 'question-1.wav')).toBe(true);
+    expect(svc.deleteRecording(specs, 'question-1.wav')).toBe(false);
+  });
+
+  it('the editor warns about an audio: case whose recording is not there, and stays quiet once it is', async () => {
+    const svc = await import('../../src/addons/voice/service.js');
+    const { writeWav } = await import('../../src/addons/voice/wav.js');
+    const text = 'name: t\nagent: { type: command, command: x }\ncases:\n  - { id: a, lang: pl, audio: recordings/q.wav, assert: [ { type: audible } ] }\n';
+    const specs = join(dir, 'v');
+    expect(svc.validateVoiceSpecText('t.voice.yaml', text, specs).warnings.join('\n')).toMatch(/recording recordings\/q.wav does not exist/);
+    svc.saveRecording(specs, 'q.wav', writeWav(Float32Array.from({ length: 16000 }, (_, n) => 0.3 * Math.sin(n / 10)), 16000));
+    expect(svc.validateVoiceSpecText('t.voice.yaml', text, specs).warnings.join('\n')).not.toMatch(/does not exist/);
+  });
+});

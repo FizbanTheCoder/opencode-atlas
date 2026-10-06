@@ -28,11 +28,22 @@ describe('orchestrator-project voice pretest', () => {
     const spec = loadVoiceSpec(join(DIR, 'orchestrator-voice-stub.voice.yaml'));
     const provider = createMockProvider();
     const agent = await createAgent(spec.agent, { provider, baseDir: DIR });
-    const judge: Judge = { evaluate: async (p) => JSON.stringify({ pass: /42|84|53/.test(p.split('Assistant replied')[1] ?? ''), score: 1, reason: 'ok' }) };
+    // plays both roles of the model: the customer (writes the question for `user:` cases) and the grader (checks the arithmetic it is shown)
+    const judge: Judge = { evaluate: async (p) => {
+      if (p.includes('You play a customer')) return JSON.stringify({ question: p.includes('Polish') ? 'Ile to jest 23 plus 19?' : 'What is 34 plus 28?' });
+      const said = /Customer said: (.*)/.exec(p)?.[1] ?? '';
+      const nums = said.match(/\d+/g)?.map(Number) ?? [];
+      const sum = nums.length === 2 ? nums[0]! + nums[1]! : undefined;
+      const reply = p.split('Assistant replied')[1] ?? '';
+      const ok = sum !== undefined ? reply.includes(String(sum)) : /42|84|53/.test(reply);
+      return JSON.stringify({ pass: ok, score: 1, reason: 'ok' });
+    } };
     const r = await runVoiceSpec(spec, { provider, agent, judge, outDir: out, specDir: DIR });
     const failed = r.cases.filter((c) => !c.passed).map((c) => `${c.id}: ${c.checks.filter((k) => k.status === 'fail').map((k) => k.detail).join(' | ')}`);
     expect(failed).toEqual([]);
     expect(r.cases.find((c) => c.id === 'pl-add')?.reply?.transcript).toBe('Wynik to 42.');
     expect(r.cases.find((c) => c.id === 'en-sub')?.reply?.transcript).toBe('The result is 53.');
+    expect(r.cases.find((c) => c.id === 'sim-pl-add')?.reply?.transcript).toBe('Wynik to 42.'); // 23 + 19, said by the simulated customer
+    expect(r.cases.find((c) => c.id === 'sim-en-add')?.reply?.transcript).toBe('The result is 62.');
   });
 });

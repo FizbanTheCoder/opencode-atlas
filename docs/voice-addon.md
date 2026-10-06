@@ -80,6 +80,37 @@ cases:
       - { type: llm_judge, rubric: "Offers running shoes at about 249 zloty and says it is a discount." }
 ```
 
+### Who asks: a fixed sentence, a recording, or a simulated customer
+
+A case has exactly one of:
+
+| field | the question is | use it for |
+|---|---|---|
+| `say: "…"` | a fixed sentence, spoken by the speech provider (`lang: pl \| en`) | regression: the same question every time |
+| `audio: recordings/question.wav` | a recording of a real voice | accents, noise, a real customer's call |
+| `user: { intent, persona?, fresh? }` | a **simulated customer**: a model writes what is said from the intent (and a manner), and that is spoken | variability of the *input*: every attempt can sound different |
+
+```yaml
+- id: sim-shoes
+  lang: pl
+  user:
+    intent: "Looks for running shoes on offer and asks about the price."
+    persona: "polite, short sentences"
+    fresh: true            # a new sentence for every attempt (default: one sentence per run, shared by the repeats)
+  repeats: 3
+  passRate: 0.67
+  assert:
+    - { type: llm_judge, rubric: "The reply offers running shoes and states the price." }
+```
+
+The generated sentence is stored in the report (so a failure can be reproduced by hand) and shown to the judge together with the
+intent, so the reply is judged against what the customer actually said. A simulated customer needs a model — the LLM source of the
+add-on (the same one as the judge); without one the case reports why instead of speaking nothing.
+
+**Recordings** — in the Voice spec editor, box *Recordings*: add any audio file (wav, mp3, m4a, ogg …) or record with the
+microphone. The browser converts it to a mono 16 kHz WAV and the add-on stores it in `<specsDir>/recordings/`; *Add a case using it*
+inserts an `audio:` case into the spec. The editor warns when a spec points to a recording that is not there.
+
 **Exact checks:** `transcript_contains` / `transcript_not_contains` (`value`, `any`, `all`; case- and diacritic-insensitive) ·
 `transcript_regex` · `language` · `same_language_as_input` · `heard_wer` (what the agent says it understood vs. what was said) ·
 `input_intelligible` (is the generated question itself recognisable — so a bad test input is not blamed on the agent) ·

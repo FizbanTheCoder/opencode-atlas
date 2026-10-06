@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
   const name = String(body.name ?? '');
   const content = String(body.content ?? '');
   try {
-    if (body.dryRun) return NextResponse.json({ ...validateVoiceSpecText(name, content), saved: false });
+    if (body.dryRun) return NextResponse.json({ ...validateVoiceSpecText(name, content, scope.specsDir), saved: false });
     const blocked = writeBlocked(scope);
     if (blocked) return blocked;
     const r = saveVoiceSpecText(scope.specsDir, name, content, { overwrite: body.overwrite === true });
