@@ -5,12 +5,16 @@
 //   voice-eval say  "text" --lang pl|en --out file.wav [--provider ...]
 //   voice-eval hear file.wav [--lang pl|en] [--provider ...]
 //   voice-eval analyze file.wav
+//   voice-eval report [runDir] [--open]     HTML report with audio players (newest run by default)
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createAgent, loadPromotions } from '../src/agents.js';
 import { analyzeAudio } from '../src/audio-metrics.js';
 import { createProvider, labHome, pythonPath } from '../src/providers.js';
 import { loadSpec, runSpec, writeReport } from '../src/run.js';
+import { spawn } from 'node:child_process';
+import { readdirSync, statSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { parseWav } from '../src/wav.js';
 
 function parseArgs(argv) {
@@ -38,6 +42,7 @@ async function main() {
     return;
   }
   if (cmd === 'doctor') return doctor();
+  if (cmd === 'report') return report();
   if (cmd === 'analyze') {
     const w = parseWav(readFileSync(rest[0]));
     return console.log(JSON.stringify({ file: rest[0], sampleRate: w.sampleRate, ...analyzeAudio(w.samples, w.sampleRate) }, null, 2));
@@ -77,6 +82,27 @@ async function run(provider) {
   console.log(`\n${result.summary.passed}/${result.summary.cases} passed — report: ${files.md}`);
   agent.close();
   if (result.summary.failed > 0 && !opt['keep-going']) process.exitCode = 1;
+}
+
+/** `report [runDir]` — (re)builds report.html of a run (default: the newest run) and, with --open, shows it in the browser. */
+function report() {
+  const runs = join(labHome(), 'runs');
+  let dir = rest[0] ? resolve(rest[0]) : undefined;
+  if (!dir) {
+    const all = existsSync(runs) ? readdirSync(runs).map((n) => join(runs, n)).filter((p) => existsSync(join(p, 'report.json'))).sort((a, b) => statSync(join(b, 'report.json')).mtimeMs - statSync(join(a, 'report.json')).mtimeMs) : [];
+    if (all.length === 0) throw new Error(`no runs in ${runs} — run \`voice-eval run …\` first`);
+    dir = all[0];
+  }
+  const result = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf-8'));
+  result.outDir = dir;
+  const files = writeReport(result);
+  const url = pathToFileURL(files.html).href;
+  console.log(`report: ${files.html}
+${url}`);
+  if (opt.open) {
+    const cmdline = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', files.html]] : process.platform === 'darwin' ? ['open', [files.html]] : ['xdg-open', [files.html]];
+    spawn(cmdline[0], cmdline[1], { detached: true, stdio: 'ignore' }).unref();
+  }
 }
 
 async function doctor() {

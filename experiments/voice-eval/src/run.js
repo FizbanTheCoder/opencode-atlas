@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { analyzeAudio } from './audio-metrics.js';
 import { evaluate, needsInputTranscript, responseLatencyMs } from './assertions.js';
 import { parseWav } from './wav.js';
@@ -121,7 +121,48 @@ export function writeReport(r) {
   mkdirSync(r.outDir, { recursive: true });
   writeFileSync(join(r.outDir, 'report.json'), JSON.stringify(r, null, 2));
   writeFileSync(join(r.outDir, 'report.md'), reportMarkdown(r));
-  return { json: join(r.outDir, 'report.json'), md: join(r.outDir, 'report.md') };
+  writeFileSync(join(r.outDir, 'report.html'), reportHtml(r));
+  return { json: join(r.outDir, 'report.json'), md: join(r.outDir, 'report.md'), html: join(r.outDir, 'report.html') };
 }
 
 export const ensureDir = (p) => mkdirSync(dirname(p), { recursive: true });
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const rel = (outDir, p) => relative(outDir, p).split(sep).map(encodeURIComponent).join('/');
+
+/** Self-contained HTML (data inline, audio by relative path): open the file in a browser and press play. */
+export function reportHtml(r) {
+  const cases = r.cases.map((c) => {
+    const audio = (label, p) => (p ? `<div class="a"><span>${label}</span><audio controls preload="none" src="${rel(r.outDir, p)}"></audio></div>` : '');
+    const checks = (c.checks ?? []).map((k) => `<li class="${k.status}"><b>${esc(k.type)}</b> ${esc(k.detail)}</li>`).join('');
+    return `<section class="case ${c.passed ? 'ok' : 'bad'}">
+  <h2>${esc(c.id)} <small>${esc(c.lang ?? '')}</small> <em>${c.passed ? 'PASS' : 'FAIL'}</em></h2>
+  ${c.error ? `<p class="err">error: ${esc(c.error)}</p>` : ''}
+  <div class="grid">
+    <div><h3>Question</h3><p class="say">${esc(c.say ?? '(recording)')}</p>${audio('play question', c.input?.path)}
+      <p class="muted">the agent understood: <q>${esc(c.heard ?? '(not reported)')}</q></p></div>
+    <div><h3>Reply</h3><p class="say">${esc(c.reply?.transcript ?? '')}</p>${audio('play reply', c.reply?.path)}
+      <p class="muted">${c.responseLatencyMs !== undefined ? `first sound after ${c.responseLatencyMs} ms · ` : ''}${c.reply ? `${(c.reply.durationMs / 1000).toFixed(1)} s · ${c.reply.rmsDb} dBFS · ${Math.round(c.reply.silenceRatio * 100)}% silence` : ''}</p></div>
+  </div>
+  <ul class="checks">${checks}</ul>
+</section>`;
+  }).join('\n');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voice eval — ${esc(r.name)}</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c2330;--mut:#667085;--card:#f5f7fa;--ok:#1a7f4b;--bad:#c0362c;--line:#d9dee6}
+@media (prefers-color-scheme:dark){:root{--bg:#0f172a;--fg:#e2e8f0;--mut:#94a3b8;--card:#1e293b;--ok:#4ade80;--bad:#f87171;--line:#334155}}
+body{margin:0;padding:1.5rem;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,Segoe UI,sans-serif;max-width:1100px;margin-inline:auto}
+h1{margin:0 0 .25rem}h2{margin:.2rem 0;font-size:1.05rem}h2 em{font-style:normal;font-size:.8rem;padding:.1rem .5rem;border-radius:1rem;border:1px solid currentColor;margin-left:.4rem}
+.case{background:var(--card);border-left:5px solid var(--line);border-radius:.5rem;padding:1rem;margin:1rem 0}.case.ok{border-color:var(--ok)}.case.ok em{color:var(--ok)}.case.bad{border-color:var(--bad)}.case.bad em{color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}@media (max-width:700px){.grid{grid-template-columns:1fr}}
+h3{margin:.2rem 0;font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}.say{margin:.2rem 0 .5rem;font-size:1.02rem}.muted{color:var(--mut);font-size:.85rem;margin:.4rem 0 0}
+.a{display:flex;align-items:center;gap:.6rem}.a span{color:var(--mut);font-size:.8rem;min-width:5.5rem}audio{width:100%;max-width:340px;height:34px}
+.checks{list-style:none;padding:0;margin:.8rem 0 0;font-size:.88rem}.checks li{padding:.15rem 0}.checks li.fail{color:var(--bad)}.checks li.pass::before{content:"✓ ";color:var(--ok)}.checks li.fail::before{content:"✗ "}.checks li.skip{color:var(--mut)}.checks li.skip::before{content:"– "}.err{color:var(--bad)}
+</style></head><body>
+<h1>Voice eval — ${esc(r.name)}</h1>
+<p class="muted">${r.summary.passed}/${r.summary.cases} passed · provider ${esc(r.provider)} · agent ${esc(r.agent)} · ${esc(r.startedAt)}</p>
+${cases}
+<p class="muted">Experiment. Transcripts are produced by a speech recogniser and can contain recognition errors; listen to the audio before trusting a verdict.</p>
+</body></html>
+`;
+}

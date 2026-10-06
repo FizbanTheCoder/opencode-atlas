@@ -71,7 +71,7 @@ npm run demo                              # real speech: Piper + Whisper (needs 
 node bin/voice-eval.js run specs/evaluator-selftest.voice-eval.json --provider local --keep-going
 ```
 
-Other commands: `say "text" --lang pl --out q.wav`, `hear q.wav [--lang pl]`, `analyze reply.wav`. Reports land in
+**In the browser:** every run also writes `report.html` (question and reply with audio players, transcripts, per-check verdicts). `node bin/voice-eval.js report --open` opens the newest run (or `report <runDir> --open`); the file is self-contained, so you can also double-click it. Other commands: `say "text" --lang pl --out q.wav`, `hear q.wav [--lang pl]`, `analyze reply.wav`. Reports land in
 `<lab home>/runs/<name>-<time>/` (`report.md`, `report.json`, all `inputs/` and `replies/` audio files).
 
 ### Local setup (once)
