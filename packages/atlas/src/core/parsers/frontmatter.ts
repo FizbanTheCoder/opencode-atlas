@@ -32,7 +32,7 @@ export function parseMarkdown(raw: string): ParsedMarkdown {
     const bodyStartLine = linesBeforeClose + 2;
     return { hasFrontmatter: true, data, content: parsed.content, bodyStartLine };
   } catch (err) {
-    const message = (err instanceof Error ? err.message : String(err)).split(/\r?\n/)[0]!.trim();
+    const message = (err instanceof Error ? err.message : String(err)).split(/\r?\n/)[0]!.trim().replace(/:$/, "");
     // js-yaml reports a 0-based line inside the frontmatter text; its first line is the file's opening fence, so the file line is +1
     const mark = (err as { mark?: { line?: unknown } } | undefined)?.mark;
     const errorLine = typeof mark?.line === "number" ? mark.line + 1 : undefined;

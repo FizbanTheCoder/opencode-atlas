@@ -23,7 +23,7 @@ You are the Test Wizard.
 describe("YAML errors in the frontmatter", () => {
   it("points at the line of the error and keeps only its first line", () => {
     const p = parseMarkdown(DUPLICATE_KEY);
-    expect(p.error).toBe("duplicated mapping key at line 8, column 5:");
+    expect(p.error).toBe("duplicated mapping key at line 8, column 5");
     expect(p.errorLine).toBe(8);
     expect(p.data).toEqual({});
     expect(p.error).not.toContain("\n");
@@ -33,7 +33,7 @@ describe("YAML errors in the frontmatter", () => {
     const first = parseMarkdown(DUPLICATE_KEY);
     const second = parseMarkdown(DUPLICATE_KEY);
     const third = parseMarkdown(DUPLICATE_KEY);
-    expect([first.error, second.error, third.error]).toEqual(Array(3).fill("duplicated mapping key at line 8, column 5:"));
+    expect([first.error, second.error, third.error]).toEqual(Array(3).fill("duplicated mapping key at line 8, column 5"));
   });
 
   let dir: string;
