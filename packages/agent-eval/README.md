@@ -19,7 +19,7 @@ agent-eval dashboard           # launch results dashboard
 
 ## Requirements
 
-- **Node.js ≥ 20** and **git** available on your `PATH`.
+- **Node.js ≥ 22.13** (22 LTS or 24) and **git** available on your `PATH`. Setup guide: [docs/SETUP.md](../../docs/SETUP.md) ([po polsku](../../docs/SETUP.pl.md)).
 - `npm install` compiles the native `better-sqlite3` module. Prebuilt binaries cover common platforms/Node versions; if none matches your setup you also need C/C++ build tools (on Windows: Visual Studio "Desktop development with C++" or `npm i -g windows-build-tools`, plus Python).
 - To run agents against a real model you also need the **OpenCode** and/or **GitHub Copilot** CLI — see [Runner backends](#runner-backends-opencode-vs-copilot).
 

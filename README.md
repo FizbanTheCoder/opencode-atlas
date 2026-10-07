@@ -39,7 +39,7 @@ node bin/atlas.js coverage ../../out/g.rt.json --format md
 cd ../agent-eval && node bin/agent-eval.js dashboard --port 3003
 ```
 
-Requirements: Node ≥ 20, pnpm. Windows, Linux and macOS.
+Requirements: Node ≥ 22.13 (22 LTS or 24), pnpm 11. Windows, Linux and macOS. Step-by-step setup: [docs/SETUP.md](docs/SETUP.md) ([po polsku](docs/SETUP.pl.md)).
 
 ## Credentials & models
 
