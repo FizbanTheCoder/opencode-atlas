@@ -57,6 +57,12 @@ const NOT_COVERED_WHY: Record<string, string> = {
   'forbidden-tool-used': 'no assertion type forbids a tool; deny it in the agent permissions',
   'stage-out-of-order': 'the order of stages is not visible in the final output',
   'expected-step-missing': 'only for the agent under test; a subagent step needs a replay of that subagent',
+  'subagent-rework': 'no assertion counts delegations per request; cap the rounds in the caller instructions and watch the token budget',
+  'delegation-without-session': 'a gap of the recording, not a behaviour of the agent',
+  'idle-gap': 'depends on the environment (provider, tools, humans), not on the agent prompt',
+  'sequential-independent-delegations': 'a speed matter; the final output does not show it',
+  'delegation-fanout': 'guarded only indirectly by the token budget',
+  'unvalidated-final-artifact': 'needs a replay that checks the order of steps; the final output does not show it',
 };
 
 /** The literal marker an `internal-marker-leak` reply contained, so the eval can forbid it. */
@@ -183,7 +189,7 @@ export function generateEvalDrafts(sessions: Session[], findings: Finding[], opt
     }
 
     // the happy path of the recording: which first-level subagents the flow is expected to use (only when the structure is clean)
-    const structural = own.some((f) => f.category === 'structure');
+    const structural = own.some((f) => f.category === 'structure' && f.rule !== 'delegation-fanout');
     const firstLevel = [...new Set(delegations.map((x) => x.to))];
     if (!structural && firstLevel.length > 0) addUnique(assertions, { type: 'invocation', expect_subagents: firstLevel });
 

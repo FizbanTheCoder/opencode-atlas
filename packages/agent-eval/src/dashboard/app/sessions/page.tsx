@@ -538,6 +538,8 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
         {a.aggregate.outliers.length > 0 && <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem', fontSize: '0.82rem' }}>{a.aggregate.outliers.map((o) => <li key={o}>{o}</li>)}</ul>}
       </div>
 
+      {a.advice.items.length > 0 && <AdviceCard advice={a.advice} />}
+
       {a.aggregate.rules.length > 0 && (
         <div style={card}>
           <h2 style={h2}>Problem classes found</h2>
@@ -650,6 +652,55 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
         ))}
       </div>
     </>
+  );
+}
+
+
+type AdviceT = AnalysisResult['advice'];
+
+const fmtRange = (r: { min: number; max: number } | undefined, f: (n: number) => string, unit: string): string => (r && r.max > 0 ? `${f(r.min)}–${f(r.max)} ${unit}` : '');
+const CONF: Record<string, string> = { measured: 'measured', estimated: 'estimated', hypothesis: 'hypothesis — check first' };
+
+/** One suggestion as a short task text to paste into Claude / OpenCode or a tracker. */
+function adviceText(a: AdviceT['items'][number]): string {
+  return [
+    `Task: ${a.title}`,
+    `Why: ${a.why}`,
+    ...(a.agent ? [`Agent: ${a.agent}`] : []),
+    `Evidence: ${a.evidence.slice(0, 4).map((e) => `${e.sessionId}${e.turn !== undefined ? `#${e.turn}` : ''} ${e.note}`).join('; ')}`,
+    `Expected gain (${a.confidence}): ${[fmtRange(a.saving.tokens, fmtTok, 'tokens'), fmtRange(a.saving.ms, fmtMs, 'faster')].filter(Boolean).join(', ')}`,
+    ...a.caveats.map((c) => `Caution: ${c}`),
+    `Check afterwards: ${a.verify}`,
+  ].join('\n');
+}
+
+function AdviceCard({ advice }: { advice: AdviceT }) {
+  const [copied, setCopied] = useState('');
+  const t = advice.total;
+  const total = [fmtRange(t.tokens, fmtTok, 'tokens'), fmtRange(t.ms, fmtMs, 'less waiting'), t.costUsd ? fmtRange(t.costUsd, (n) => n.toFixed(4), 'USD') : ''].filter(Boolean).join(' · ');
+  const copy = (a: AdviceT['items'][number]) => {
+    void navigator.clipboard?.writeText(adviceText(a)).then(() => { setCopied(a.id); setTimeout(() => setCopied(''), 1500); }, () => undefined);
+  };
+  return (
+    <div style={card}>
+      <h2 style={h2}>Savings &amp; speed ({advice.items.length})</h2>
+      <p style={muted}>{total ? <>Counted together (nothing counted twice): <strong>{total}</strong>. </> : ''}Gains are ranges, not promises: each shows how sure it is and what could go wrong. Tokens are mostly cache reads, which cost much less than fresh input.</p>
+      {advice.items.map((a) => (
+        <details key={a.id} style={{ borderTop: '1px solid #334155', padding: '0.4rem 0', opacity: a.counted ? 1 : 0.65 }}>
+          <summary style={{ cursor: 'pointer' }}>
+            <strong>{a.title}</strong>{' '}
+            <span style={muted}>— {[fmtRange(a.saving.tokens, fmtTok, 'tokens'), fmtRange(a.saving.ms, fmtMs, 'faster'), a.saving.costUsd ? fmtRange(a.saving.costUsd, (n) => n.toFixed(4), 'USD') : ''].filter(Boolean).join(', ') || 'not measurable'} · {CONF[a.confidence] ?? a.confidence}{a.counted ? '' : ' · alternative, not added to the total'}</span>
+          </summary>
+          <div style={{ fontSize: '0.85rem', margin: '0.4rem 0 0.2rem 1rem' }}>
+            <div>{a.why}</div>
+            {a.evidence.length > 0 && <ul style={{ margin: '0.3rem 0', paddingLeft: '1.2rem' }}>{a.evidence.slice(0, 5).map((e, i) => <li key={i}><span style={muted}>{e.sessionId}{e.turn !== undefined ? `#${e.turn}` : ''}</span> {e.note}</li>)}</ul>}
+            {a.caveats.map((c, i) => <div key={i} style={{ ...muted, color: '#fbbf24' }}>Caution: {c}</div>)}
+            <div style={muted}>Check afterwards: {a.verify}</div>
+            <button style={{ ...btnGhost, marginTop: '0.3rem' }} onClick={() => copy(a)}>{copied === a.id ? 'Copied' : 'Copy as task'}</button>
+          </div>
+        </details>
+      ))}
+    </div>
   );
 }
 

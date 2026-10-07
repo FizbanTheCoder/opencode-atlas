@@ -27,6 +27,8 @@ export interface ExpectConfig {
   agents?: Record<string, AgentExpect>;
   /** Mine obligations from agent instructions (default true). */
   mineInstructions?: boolean;
+  /** After the last write the work must be validated: by a subagent (name), a tool (name) or a shell command (substring). */
+  validateAfterWrite?: { writers?: string[]; validators: string[] };
 }
 
 const MAX_LIST = 50;
@@ -48,6 +50,17 @@ export function sanitizeExpect(raw: unknown): { expect: ExpectConfig; ignored: s
     if (k === 'stages') {
       const l = list(v, 'stages');
       if (l) expect.stages = l;
+    } else if (k === 'validateAfterWrite') {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) { ignored.push('validateAfterWrite (must be an object with validators)'); continue; }
+      const out: { writers?: string[]; validators: string[] } = { validators: [] };
+      for (const [vk, vv] of Object.entries(v as Record<string, unknown>)) {
+        const l = list(vv, `validateAfterWrite.${vk}`);
+        if (vk === 'validators' && l) out.validators = l;
+        else if (vk === 'writers' && l) out.writers = l;
+        else if (vk !== 'validators' && vk !== 'writers') ignored.push(`validateAfterWrite.${vk} (unknown setting)`);
+      }
+      if (out.validators.length === 0) ignored.push('validateAfterWrite.validators (needs at least one validator)');
+      else expect.validateAfterWrite = out;
     } else if (k === 'mineInstructions') {
       if (typeof v === 'boolean') expect.mineInstructions = v;
       else ignored.push('mineInstructions (must be true or false)');
@@ -155,9 +168,23 @@ export interface ExpectLookup {
   requirementsFor(agentName: string): Requirement[];
   /** Expected first-appearance order of the workflow stages. */
   stages?: string[];
+  /** Is the work validated after the last write? Absent = not configured, the rule stays silent. */
+  validateAfterWrite?: { validators: string[]; isWriter(call: ToolCall): boolean; isValidator(call: ToolCall): boolean };
 }
 
 const norm = (s: string): string => s.trim().toLowerCase();
+
+const DEFAULT_WRITERS = ['write', 'edit', 'multiedit', 'patch', 'apply_patch'];
+
+function buildValidateAfterWrite(cfg: { writers?: string[]; validators: string[] }, sameAgent: (call: ToolCall, target: string) => boolean): NonNullable<ExpectLookup['validateAfterWrite']> {
+  const writers = (cfg.writers && cfg.writers.length > 0 ? cfg.writers : DEFAULT_WRITERS).map(norm);
+  return {
+    validators: cfg.validators,
+    isWriter: (c) => c.status !== 'error' && writers.includes(norm(c.tool)),
+    // a validator is a subagent by name, a tool by name, or a shell command containing the text
+    isValidator: (c) => cfg.validators.some((v) => sameAgent(c, v) || norm(c.tool) === norm(v) || (c.tool === 'bash' && c.inputText.toLowerCase().includes(norm(v)))),
+  };
+}
 
 export function buildExpectLookup(structure: GraphStructure | undefined, mined: Obligation[], config: ExpectConfig): ExpectLookup {
   const agentKey = (name: string): string => structure?.agentId(name) ?? norm(name);
@@ -196,5 +223,6 @@ export function buildExpectLookup(structure: GraphStructure | undefined, mined: 
   return {
     requirementsFor: (agentName) => byAgent.get(agentKey(agentName)) ?? [],
     ...(config.stages && config.stages.length > 0 ? { stages: config.stages } : {}),
+    ...(config.validateAfterWrite ? { validateAfterWrite: buildValidateAfterWrite(config.validateAfterWrite, sameAgent) } : {}),
   };
 }

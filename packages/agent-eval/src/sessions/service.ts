@@ -1,4 +1,5 @@
 import { buildGraph, loadConfig, type AtlasGraph } from 'opencode-atlas';
+import { formatAdvice, sanitizePrices } from './advice.js';
 import { analyzeSessions, type AnalysisResult } from './analyze.js';
 import { MAX_SESSIONS_PER_ANALYSIS, totalTokens, type Session } from './model.js';
 import { parseSession } from './parse.js';
@@ -52,7 +53,7 @@ function buildExpectations(graph: AtlasGraph | undefined, project: string | unde
   return buildExpectLookup(structure, mined, config);
 }
 
-export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph; thresholds?: unknown; expect?: unknown } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; graph?: AtlasGraph; warning?: string }> {
+export async function analyzeStored(dir: string, key: string, opts: { ids?: string[]; project?: string; atlasConfig?: string; graph?: AtlasGraph; thresholds?: unknown; expect?: unknown; prices?: unknown } = {}): Promise<{ analysis: AnalysisResult; sessions: Session[]; graph?: AtlasGraph; warning?: string }> {
   const roots = chooseRoots(dir, key, opts.ids);
   if (roots.length === 0) throw new Error('no sessions to analyse — import some first');
   const sessions = loadWithDescendants(dir, key, roots);
@@ -66,8 +67,9 @@ export async function analyzeStored(dir: string, key: string, opts: { ids?: stri
   const { thresholds, ignored } = sanitizeThresholds(opts.thresholds);
   const { expect: expectConfig, ignored: ignoredExpect } = sanitizeExpect(opts.expect);
   const expectLookup = buildExpectations(graph, opts.project, expectConfig);
-  const notes = [warning, ignored.length ? `ignored threshold settings: ${ignored.join(', ')}` : undefined, ignoredExpect.length ? `ignored expectation settings: ${ignoredExpect.join(', ')}` : undefined].filter(Boolean).join('; ');
-  const analysis = analyzeSessions(sessions, { ...(graph ? { graph } : {}), thresholds, triage: loadTriage(dir, key), ...(expectLookup ? { expect: expectLookup } : {}) });
+  const { prices, ignored: ignoredPrices } = sanitizePrices(opts.prices);
+  const notes = [warning, ignored.length ? `ignored threshold settings: ${ignored.join(', ')}` : undefined, ignoredPrices.length ? `ignored price settings: ${ignoredPrices.join(', ')}` : undefined, ignoredExpect.length ? `ignored expectation settings: ${ignoredExpect.join(', ')}` : undefined].filter(Boolean).join('; ');
+  const analysis = analyzeSessions(sessions, { ...(graph ? { graph } : {}), thresholds, triage: loadTriage(dir, key), ...(Object.keys(prices).length ? { prices } : {}), ...(expectLookup ? { expect: expectLookup } : {}) });
   return { analysis, sessions, ...(graph ? { graph } : {}), ...(notes ? { warning: notes } : {}) };
 }
 
@@ -351,6 +353,7 @@ export function formatAnalysis(a: AnalysisResult, format: 'table' | 'md' = 'tabl
       L.push(`${md ? '  ' : '      '}→ ${f.recommendation}`);
     }
   }
+  if (a.advice.items.length) L.push('', formatAdvice(a.advice, md).trimEnd());
   L.push(h('Agents'));
   for (const g of a.aggregate.agents) L.push(`${md ? '- ' : '  '}${g.agent}  ${g.turns} turns, self ${fmtMs(g.selfMs)}, ${tilde}${fmtTok(totalTokens(g.tokens))} tok, ${g.findings} finding(s)${g.nodeId ? '' : a.graphAvailable ? '  (not in graph)' : ''}`);
   if (a.aggregate.delegations.length) {

@@ -22,6 +22,7 @@ export async function POST(request: NextRequest) {
       ...(scope.atlasConfig ? { atlasConfig: scope.atlasConfig } : {}),
       ...(scope.thresholds ? { thresholds: scope.thresholds } : {}),
       ...(scope.expect ? { expect: scope.expect } : {}),
+      ...(scope.prices ? { prices: scope.prices } : {}),
     });
     return NextResponse.json({ analysis, ...(warning ? { warning } : {}) });
   } catch (e) {

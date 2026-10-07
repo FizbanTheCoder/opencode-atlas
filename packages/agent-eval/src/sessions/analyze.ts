@@ -1,5 +1,6 @@
 import type { ExpectLookup } from './expect.js';
 import { applyTriage, type TriageEntry } from './triage.js';
+import { buildAdvice, type AdviceSummary, type PriceTable } from './advice.js';
 import type { AtlasGraph } from 'opencode-atlas';
 import { DEFAULT_THRESHOLDS, RULE_BY_ID, type Finding, type Severity, type SessionThresholds } from './findings.js';
 import { structureFromGraph, type GraphStructure } from './link.js';
@@ -127,6 +128,8 @@ export interface AnalysisResult {
   graphAvailable: boolean;
   sessions: SessionReport[];
   findings: Finding[];
+  /** Savings and speed suggestions with their estimated gain (S26). */
+  advice: AdviceSummary;
   aggregate: {
     totals: { tokens: TokenCounts; cost: number; durationMs: number; agentMs: number; turns: number; toolCalls: number; tokensEstimated: boolean };
     agents: AgentStat[];
@@ -146,6 +149,8 @@ export interface AnalyzeOptions {
   triage?: TriageEntry[];
   graph?: AtlasGraph;
   thresholds?: Partial<SessionThresholds>;
+  /** Optional price table (USD per million tokens, per model) so advice can also speak about money. */
+  prices?: PriceTable;
   now?: () => string;
 }
 
@@ -497,6 +502,7 @@ export function analyzeSessions(sessions: Session[], options: AnalyzeOptions = {
     graphAvailable: structure !== undefined,
     sessions: reports,
     findings,
+    advice: buildAdvice(all, findings, { thresholds, ...(options.prices ? { prices: options.prices } : {}) }),
     aggregate: {
       totals: { tokens: totalsTokens, cost: totalsCost, durationMs: totalsMs, agentMs: totalsAgentMs, turns: totalsTurns, toolCalls: totalsCalls, tokensEstimated: estimated },
       agents: [...agents.values()].sort((a, b) => totalTokens(b.tokens) - totalTokens(a.tokens)),
