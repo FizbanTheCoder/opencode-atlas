@@ -1,6 +1,7 @@
 import { DEFAULT_THRESHOLDS, type Finding, type SessionThresholds } from './findings.js';
 import type { ExpectLookup } from './expect.js';
 import { EXTRA_RULES } from './rules-extra.js';
+import { FLOW_RULES } from './rules-flow.js';
 import { callTokens, flatCalls, mk, preview, uniq, type FlatCall, type RuleContext, type StructureLookup } from './rule-kit.js';
 import { totalTokens, type Session, type ToolCall, type Turn } from './model.js';
 import { detectCycle, stageBefore } from './stage.js';
@@ -344,6 +345,7 @@ export function ruleStructure(ctx: RuleContext): Finding[] {
 
 export const SESSION_RULES: Array<(ctx: RuleContext) => Finding[]> = [
   ...EXTRA_RULES,
+  ...FLOW_RULES,
   ruleFinalReplyJson,
   ruleUserConfusion,
   ruleNoFinalAnswer,

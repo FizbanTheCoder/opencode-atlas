@@ -72,6 +72,12 @@ export interface SessionThresholds {
   tinyStepContextTokens: number;
   /** ... and at least this many such steps are needed for a finding. */
   tinyStepMinTurns: number;
+  /** Calls to the same subagent within one request of the user from which `subagent-rework` fires. */
+  reworkRounds: number;
+  /** A pause between two turns longer than this (ms) is reported by `idle-gap`. */
+  idleGapMs: number;
+  /** Delegations inside one request of the user from which `delegation-fanout` fires. */
+  fanout: number;
 }
 
 export const DEFAULT_THRESHOLDS: SessionThresholds = {
@@ -95,6 +101,9 @@ export const DEFAULT_THRESHOLDS: SessionThresholds = {
   tinyStepOutputTokens: 50,
   tinyStepContextTokens: 60_000,
   tinyStepMinTurns: 5,
+  reworkRounds: 3,
+  idleGapMs: 600_000,
+  fanout: 8,
 };
 
 /**
