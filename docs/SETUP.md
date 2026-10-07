@@ -250,6 +250,10 @@ Other providers: `claude-code`, `openrouter` (`OPENROUTER_API_KEY`), `opencode-z
 any OpenAI-compatible endpoint. Details: [packages/llm-providers/README.md](../packages/llm-providers/README.md). The review
 button always shows what it would send and to which provider/model, and sends nothing until you confirm.
 
+### E2. Evals for a voice agent (optional add-on)
+Off by default; per project. Switch it on in the dashboard (**Add-ons**) or `agent-eval voice enable --project …`, then follow
+[voice-addon.md](voice-addon.md) (a one-time local speech setup: Python 3.13, ~1 GB, Polish and English voices, Whisper).
+
 ### F. OpenCode / Claude / Copilot installed in a non-standard place
 ```bash
 export AGENT_EVAL_OPENCODE_BIN=/path/to/opencode     # Windows: $env:AGENT_EVAL_OPENCODE_BIN = "C:\tools\opencode.cmd"

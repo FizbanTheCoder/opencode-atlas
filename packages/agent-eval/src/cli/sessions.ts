@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
+import { exportSessionsZip } from '../sessions/export.js';
+import { fetchMissingChildren, findMissingChildren } from '../sessions/missing.js';
 import { createClient } from 'llm-providers';
 import { readdirSync, statSync } from 'node:fs';
 import { formatTree, importSet } from '../sessions/set.js';
@@ -233,6 +235,33 @@ common(sessionsCommand.command('compare').description('Compare sessions (each id
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;
     }
+  });
+
+common(sessionsCommand.command('fetch-missing').description('Fetch the subagent sessions that stored sessions reference but that are not stored yet (local `opencode export`, every level); --list only shows them'))
+  .option('--list', 'only list the missing sessions')
+  .action(async (opts: Common & { list?: boolean }) => {
+    const { dir, key, project } = setup(opts);
+    if (opts.list) {
+      const m = findMissingChildren(dir, key);
+      for (const x of m) console.log(`${x.id}  level ${x.depth}  started by ${x.parentId}`);
+      if (m.length === 0) console.log('nothing missing');
+      return;
+    }
+    const r = await fetchMissingChildren(dir, key, project);
+    for (const f of r.fetched) console.log(`fetched ${f.id}  level ${f.depth}  ${f.title}`);
+    for (const f of r.failed) { console.error(`not fetched ${f.id}: ${f.error}`); process.exitCode = 1; }
+    console.log(`${r.fetched.length} fetched, ${r.failed.length} failed, ${r.remaining.length} still missing`);
+  });
+
+common(sessionsCommand.command('export').description('Export sessions with all their subagent sessions as Markdown files in a ZIP (overview tree, one file per session, analysis)'))
+  .argument('<ids...>', 'main session ids')
+  .option('--out <file>', 'ZIP file to write', 'sessions-export.zip')
+  .option('--no-analysis', 'leave the analysis out')
+  .action(async (ids: string[], opts: Common & { out: string; analysis: boolean }) => {
+    const { dir, key, project } = setup(opts);
+    const r = await exportSessionsZip(dir, key, ids, { project, withAnalysis: opts.analysis });
+    writeFileSync(opts.out, r.zip);
+    console.log(`${opts.out}: ${r.files.length} file(s)${r.missing.length ? `; ${r.missing.length} referenced subagent session(s) not stored (run \`sessions fetch-missing\` first)` : ''}`);
   });
 
 common(sessionsCommand.command('autolink').description('Link subagent sessions (titled "... (@agent subagent)") to the delegation that started them, at any depth'))

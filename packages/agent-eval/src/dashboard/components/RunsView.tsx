@@ -7,6 +7,7 @@ import { formatDurationMs } from '../lib/format';
 import { scopeQuery } from '../lib/current-project';
 import { ChipList, KindChip } from './ChipList';
 import { RunLifecycleButtons } from './RunLifecycleButtons';
+import VoiceRunsSection from './VoiceRunsSection';
 
 const DEFAULT_RUNS_LIMIT = 50;
 
@@ -413,6 +414,8 @@ export function RunsView({ archived }: { archived: boolean }) {
           {renderPager()}
         </div>
       </div>
+
+      {!archived && <VoiceRunsSection />}
 
       <div
         style={{

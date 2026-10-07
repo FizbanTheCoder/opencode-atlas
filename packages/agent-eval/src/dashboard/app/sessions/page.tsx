@@ -85,6 +85,18 @@ export default function SessionsPage() {
   const [openSession, setOpenSession] = useState('');
   const [triage, setTriage] = useState<TriageEntry[]>([]);
   const [tagFilter, setTagFilter] = useState('');
+  /** Folded / unfolded override per session id (a group of subagent sessions); remembered in this browser. */
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('atlas.sessions.open');
+      if (raw) setOpenMap(JSON.parse(raw) as Record<string, boolean>);
+    } catch { /* storage unavailable: folding just is not remembered */ }
+  }, []);
+  const setOpen = (next: Record<string, boolean>) => {
+    setOpenMap(next);
+    try { window.localStorage.setItem('atlas.sessions.open', JSON.stringify(next)); } catch { /* ignore */ }
+  };
   const [fix, setFix] = useState<FixText | null>(null);
   const [setName, setSetName] = useState('');
   const [setResult, setSetResult] = useState<SetResult | null>(null);
@@ -242,6 +254,18 @@ export default function SessionsPage() {
       setMessage({ kind: r.ambiguous.length || r.unmatched.length ? 'err' : 'ok', text: `${r.linked.length} subagent session(s) linked to the delegation that started them${r.ambiguous.length ? `; ${r.ambiguous.length} ambiguous (link by hand with “Make subagent of…”)` : ''}${r.unmatched.length ? `; ${r.unmatched.length} without a matching delegation` : ''}` });
     });
 
+  const fetchMissing = (rootIds?: string[]) =>
+    run('fetch-missing', async () => {
+      const r = await api<{ fetched: Array<{ id: string }>; failed: Array<{ id: string; error: string }>; remaining: Array<{ id: string }> }>('/api/sessions/fetch-missing', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ...(rootIds ? { rootIds } : {}) }) });
+      await refresh(project);
+      setAnalysis(null);
+      setMessage({ kind: r.failed.length || r.remaining.length ? 'err' : 'ok', text: `${r.fetched.length} subagent session(s) fetched via opencode export${r.failed.length ? `; not fetched: ${r.failed.map((f) => `${f.id} (${f.error})`).join('; ')}` : ''}${r.remaining.length && !r.failed.length ? `; ${r.remaining.length} still missing (limit per run reached - click again)` : ''}` });
+    });
+
+  const exportZip = () => {
+    window.location.href = `/api/sessions/export?project=${q}&ids=${encodeURIComponent(selected.join(','))}`;
+  };
+
   const makeFix = (o: FixOpts) =>
     run('fix', async () => {
       const r = await api<FixText>('/api/sessions/fixprompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected, ...o }) });
@@ -282,6 +306,35 @@ export default function SessionsPage() {
     walk(h, 1);
     return out;
   };
+  /** Referenced subagent sessions of a main session (at any level) that are not stored. */
+  const missingOf = (h: Header): string[] => [...new Set([h, ...descendantsOf(h).map((d) => d.h)].flatMap((x) => x.childIds).filter((id) => !headers.some((y) => y.id === id)))];
+  const missingAll = [...new Set(allRoots.flatMap(missingOf))];
+  /** Main sessions start folded when there are many of them, subagent groups start unfolded. */
+  const isOpen = (id: string, isRoot: boolean): boolean => openMap[id] ?? (isRoot ? allRoots.length <= 3 : true);
+  const toggleOpen = (id: string, isRoot: boolean) => setOpen({ ...openMap, [id]: !isOpen(id, isRoot) });
+  const foldAll = (open: boolean) => setOpen(Object.fromEntries(headers.filter((h) => h.childIds.length > 0).map((h) => [h.id, open])));
+  /** Descendants that are visible: nothing below a folded session. */
+  const visibleDescendants = (h: Header): Array<{ h: Header; depth: number }> => {
+    const out: Array<{ h: Header; depth: number }> = [];
+    const seen = new Set([h.id]);
+    const walk = (x: Header, depth: number, isRoot: boolean): void => {
+      if (!isOpen(x.id, isRoot)) return;
+      for (const c of childrenOf(x)) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        out.push({ h: c, depth });
+        walk(c, depth + 1, false);
+      }
+    };
+    walk(h, 1, true);
+    return out;
+  };
+  const foldButton = (x: Header, isRoot: boolean, count: number) =>
+    x.childIds.length > 0 ? (
+      <button style={{ ...btnGhost, padding: '0 0.4rem', fontSize: '0.72rem', marginRight: '0.4rem' }} onClick={() => toggleOpen(x.id, isRoot)} title={isOpen(x.id, isRoot) ? 'Fold this group' : 'Unfold this group'}>
+        {isOpen(x.id, isRoot) ? '▼' : '▶'}{isOpen(x.id, isRoot) ? '' : ` ${count}`}
+      </button>
+    ) : null;
   const maybeOrphans = allRoots.filter((h) => /\(@?[^()\s]+\s+subagent\)\s*$/i.test(h.title)).length;
 
   return (
@@ -355,13 +408,13 @@ export default function SessionsPage() {
                     <React.Fragment key={h.id}>
                       <tr>
                         <td style={td}><input type="checkbox" checked={selected.includes(h.id)} disabled={h.unreadable || (!selected.includes(h.id) && selected.length >= MAX_SELECTED)} onChange={() => toggle(h.id)} /></td>
-                        <td style={td}><div>{h.label ? <strong>{h.label}</strong> : h.title || h.id}</div><div style={muted}>{h.label ? `${h.title} · ` : ''}{h.id}{h.unreadable ? ' — UNREADABLE' : ''}</div>{(h.tags?.length ?? 0) > 0 && <div>{h.tags!.map((t) => <span key={t} style={{ ...muted, border: '1px solid #475569', borderRadius: '0.75rem', padding: '0 0.45rem', marginRight: '0.3rem' }}>{t}</span>)}</div>}{!!h.redactions && <div style={{ ...muted, color: '#fbbf24' }}>{h.redactions} secret-looking string(s) were masked on import</div>}</td>
+                        <td style={td}><div>{foldButton(h, true, descendantsOf(h).length)}{h.label ? <strong>{h.label}</strong> : h.title || h.id}</div><div style={muted}>{h.label ? `${h.title} · ` : ''}{h.id}{h.unreadable ? ' — UNREADABLE' : ''}</div>{(h.tags?.length ?? 0) > 0 && <div>{h.tags!.map((t) => <span key={t} style={{ ...muted, border: '1px solid #475569', borderRadius: '0.75rem', padding: '0 0.45rem', marginRight: '0.3rem' }}>{t}</span>)}</div>}{!!h.redactions && <div style={{ ...muted, color: '#fbbf24' }}>{h.redactions} secret-looking string(s) were masked on import</div>}</td>
                         <td style={td}>{fmtDate(h.importedAt)}</td>
                         <td style={td}>{h.agent ?? '?'}</td>
                         <td style={td}>{h.turns}</td>
                         <td style={td}>{h.toolCalls}</td>
                         <td style={td}>{h.tokensEstimated ? '~' : ''}{fmtTok(h.tokens)}</td>
-                        <td style={td}>{descendantsOf(h).length} stored{h.childIds.length > childrenOf(h).length ? `, ${h.childIds.length - childrenOf(h).length} direct not imported` : ''}</td>
+                        <td style={td}>{descendantsOf(h).length} stored{missingOf(h).length > 0 && <> , <span style={{ color: '#fbbf24' }}>{missingOf(h).length} not imported</span> <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} disabled={!!busy} onClick={() => { void fetchMissing([h.id]); }}>fetch</button></>}</td>
                         <td style={td}>
                           <button style={btnGhost} disabled={!!busy} onClick={() => rename(h)}>Name</button>{' '}
                           <button style={btnGhost} disabled={!!busy} onClick={() => editTags(h)}>Tags</button>{' '}
@@ -372,8 +425,8 @@ export default function SessionsPage() {
                           <button style={btnGhost} disabled={!!busy} onClick={() => { void remove(h.id); }}>Remove</button>
                         </td>
                       </tr>
-                      {descendantsOf(h).map(({ h: c, depth }) => (
-                        <tr key={c.id}><td style={td}></td><td style={{ ...td, paddingLeft: `${0.6 + depth * 1.2}rem` }}>└ {c.label ? <strong>{c.label}</strong> : c.title || c.id}<div style={muted}>{c.id}</div></td><td style={td}>{fmtDate(c.importedAt)}</td><td style={td}>{c.agent ?? '?'}</td><td style={td}>{c.turns}</td><td style={td}>{c.toolCalls}</td><td style={td}>{c.tokensEstimated ? '~' : ''}{fmtTok(c.tokens)}</td><td style={td}></td><td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => rename(c)}>Name</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void patch({ id: c.id, parentId: null }); }}>Detach</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void remove(c.id); }}>Remove</button></td></tr>
+                      {visibleDescendants(h).map(({ h: c, depth }) => (
+                        <tr key={c.id}><td style={td}></td><td style={{ ...td, paddingLeft: `${0.6 + depth * 1.2}rem` }}>└ {foldButton(c, false, descendantsOf(c).length)}{c.label ? <strong>{c.label}</strong> : c.title || c.id}<div style={muted}>{c.id}</div></td><td style={td}>{fmtDate(c.importedAt)}</td><td style={td}>{c.agent ?? '?'}</td><td style={td}>{c.turns}</td><td style={td}>{c.toolCalls}</td><td style={td}>{c.tokensEstimated ? '~' : ''}{fmtTok(c.tokens)}</td><td style={td}></td><td style={td}><button style={btnGhost} disabled={!!busy} onClick={() => rename(c)}>Name</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void patch({ id: c.id, parentId: null }); }}>Detach</button>{' '}<button style={btnGhost} disabled={!!busy} onClick={() => { void remove(c.id); }}>Remove</button></td></tr>
                       ))}
                     </React.Fragment>
                   ))}
@@ -408,6 +461,10 @@ export default function SessionsPage() {
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
               <button style={btnGhost} disabled={selected.length < 2 || !!busy} onClick={() => { void compare({ ids: selected }); }}>{busy === 'compare' ? 'Comparing…' : `Compare ${selected.length >= 2 ? selected.length : ''} selected`}</button>
               <button style={btnGhost} disabled={allRoots.length < 2 || !!busy} onClick={() => { void suggest(); }}>Find similar sessions</button>
+              <button style={btnGhost} disabled={roots.length === 0} onClick={() => foldAll(false)}>Fold all</button>
+              <button style={btnGhost} disabled={roots.length === 0} onClick={() => foldAll(true)}>Unfold all</button>
+              {missingAll.length > 0 && <button style={btnGhost} disabled={!!busy} onClick={() => { void fetchMissing(); }}>{busy === 'fetch-missing' ? 'Fetching…' : `Fetch ${missingAll.length} missing subagent session(s)`}</button>}
+              <button style={btnGhost} disabled={selected.length === 0 || !!busy} onClick={exportZip} title="Markdown files, one per session, with the agent → subagent tree and the analysis">Export {selected.length || ''} as ZIP (md)</button>
               {maybeOrphans > 0 && <button style={btnGhost} disabled={!!busy} onClick={() => { void autolink(); }}>Link {maybeOrphans} loose subagent session(s)</button>}
               <button style={btn} disabled={selected.length === 0 || !!busy} onClick={analyze}>{busy === 'analyze' ? 'Analysing…' : `Analyse ${selected.length || ''} session(s)`}</button>
               <button style={btnGhost} disabled={roots.length === 0} onClick={() => setSelected(roots.filter((h) => !h.unreadable).slice(0, MAX_SELECTED).map((h) => h.id))}>Select newest {MAX_SELECTED}{tagFilter ? ` tagged ${tagFilter}` : ''}</button>
@@ -432,13 +489,14 @@ export default function SessionsPage() {
 
       {comparison && <CompareView c={comparison} />}
 
-      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} fix={fix} onFix={makeFix} review={review} onReview={doReview} />}
+      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} fix={fix} onFix={makeFix} review={review} onReview={doReview} onFetchMissing={() => { void fetchMissing(selected); }} />}
     </div>
   );
 }
 
-function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide, fix, onFix, review, onReview }: {
+function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide, fix, onFix, review, onReview, onFetchMissing }: {
   analysis: AnalysisResult;
+  onFetchMissing: () => void;
   warning: string;
   openSession: string;
   setOpenSession: (id: string) => void;
@@ -476,7 +534,7 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
         </div>
         {a.aggregate.totals.tokensEstimated && <p style={muted}>~ = estimated from text length (markdown exports carry no token counts).</p>}
         {!a.graphAvailable && <p style={{ ...muted, color: '#fbbf24' }}>No project graph, so structure links and structure rules are off.{warning ? ` ${warning}` : ''}</p>}
-        {a.aggregate.coverage.childrenReferenced > a.aggregate.coverage.childrenLoaded && <p style={{ ...muted, color: '#fbbf24' }}>{a.aggregate.coverage.childrenReferenced - a.aggregate.coverage.childrenLoaded} of {a.aggregate.coverage.childrenReferenced} subagent session(s) are not imported; their tokens are missing from the numbers.</p>}
+        {a.aggregate.coverage.childrenReferenced > a.aggregate.coverage.childrenLoaded && <p style={{ ...muted, color: '#fbbf24' }}>{a.aggregate.coverage.childrenReferenced - a.aggregate.coverage.childrenLoaded} of {a.aggregate.coverage.childrenReferenced} subagent session(s) are not imported; their tokens are missing from the numbers. <button style={btnGhost} disabled={!!busy} onClick={onFetchMissing}>Fetch them now</button></p>}
         {a.aggregate.outliers.length > 0 && <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem', fontSize: '0.82rem' }}>{a.aggregate.outliers.map((o) => <li key={o}>{o}</li>)}</ul>}
       </div>
 

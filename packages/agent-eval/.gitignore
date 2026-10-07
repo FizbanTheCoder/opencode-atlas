@@ -16,3 +16,4 @@ src/dashboard/tsconfig.tsbuildinfo
 *.db-wal
 *.db.old
 agent-eval.sessions/
+agent-eval.voice/

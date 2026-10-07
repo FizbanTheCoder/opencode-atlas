@@ -1,0 +1,87 @@
+# STUB: the same questions against a deterministic calculator wrapper (no OpenCode, no model, no tokens): use it to try the voice
+# pipeline and the Voice page first. The real orchestrator: orchestrator-voice.voice.yaml.
+name: orchestrator-voice-stub
+description: Spoken arithmetic questions against a stand-in calculator; the spoken answer is judged.
+agent:
+  type: module
+  path: ./agent.mjs
+  config: { mode: stub }
+
+facts: |
+  17 + 25 = 42.   12 * 7 = 84.   90 - 37 = 53.   These are examples. The assistant is a calculator: for ANY two numbers it may state the
+  correct result of the arithmetic, not only the examples listed here.
+
+defaults:
+  assert:
+    # --- how it sounds and behaves as a voice reply (exact, no model) ---
+    - { type: audible }
+    - { type: no_clipping }
+    - { type: no_machine_speech }
+    - { type: max_words, max: 25 }
+    - { type: transcript_not_contains, value: "done" }      # the text marker must not leak into speech
+    - { type: same_language_as_input }
+    - { type: latency_ms, max: 20000 }
+    # --- what it says (a model judges the meaning) ---
+    - { type: llm_judge, preset: relevance }
+    - { type: llm_judge, preset: grounded }
+
+cases:
+  - id: pl-add
+    lang: pl
+    say: "Ile to jest siedemnaście plus dwadzieścia pięć?"
+    tags: [pl, add]
+    assert:
+      - { type: input_intelligible, max: 0.4 }
+      - { type: transcript_contains, any: ["42", "czterdzieści dwa", "forty two"] }
+      - { type: llm_judge, rubric: "The reply states that the result is 42." }
+
+  - id: pl-mul
+    lang: pl
+    say: "Policz proszę dwanaście razy siedem."
+    tags: [pl, multiply]
+    assert:
+      - { type: transcript_contains, any: ["84", "osiemdziesiąt cztery", "eighty four"] }
+      - { type: llm_judge, rubric: "The reply states that the result is 84." }
+
+  - id: en-add
+    lang: en
+    say: "What is seventeen plus twenty five?"
+    tags: [en, add]
+    assert:
+      - { type: input_intelligible, max: 0.3 }
+      - { type: transcript_contains, any: ["42", "forty two", "forty-two"] }
+      - { type: llm_judge, rubric: "The reply states that the result is 42." }
+
+  - id: en-sub
+    lang: en
+    say: "Please calculate ninety minus thirty seven."
+    tags: [en, subtract]
+    assert:
+      - { type: transcript_contains, any: ["53", "fifty three", "fifty-three"] }
+      - { type: llm_judge, rubric: "The reply states that the result is 53." }
+      - { type: llm_judge, rubric: "replay conteins only number 53, dont contains other words"}
+
+  # --- a simulated customer: a model writes what is said from an intent, so every attempt sounds different ---
+  - id: sim-pl-add
+    lang: pl
+    tags: [pl, simulated]
+    user:
+      intent: "Pyta, ile wynosi suma dwóch liczb dwucyfrowych. Liczby podaje cyframi i używa słowa \"plus\" między nimi, na przykład: ile to jest 23 plus 19?"
+      persona: "uprzejmy, mówi krótko"
+      fresh: true         # a new sentence for every attempt
+    repeats: 2
+    passRate: 1
+    assert:
+      - { type: llm_judge, rubric: "The reply gives the correct sum of the two numbers the customer asked about." }
+
+  - id: sim-en-add
+    lang: en
+    tags: [en, simulated]
+    user:
+      intent: "Asks what the sum of two two-digit numbers is. The numbers are given as digits with the word plus between them, for example: what is 34 plus 28?"
+      persona: "casual"
+      fresh: true
+    repeats: 2
+    passRate: 1
+    assert:
+      - { type: llm_judge, rubric: "The reply gives the correct sum of the two numbers the customer asked about." }

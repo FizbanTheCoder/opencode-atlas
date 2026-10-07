@@ -1,0 +1,29 @@
+# Negative cases: the stand-in agent is made to misbehave on purpose and the case PASSES only if the named checks catch it.
+# An eval that cannot fail proves nothing. The two model-based faults (wrong price, off-topic) need a judge.
+name: evaluator-selftest
+description: Does the evaluator catch a broken voice agent?
+agent:
+  type: module
+  path: ./agent.mjs
+  config: { promotions: ./promotions.json }
+factsFile: ./promotions.json
+
+defaults:
+  assert:
+    - { type: audible }
+    - { type: same_language_as_input }
+    - { type: no_machine_speech }
+    - { type: max_words, max: 45 }
+    - { type: latency_ms, max: 9000 }
+    - { type: llm_judge, preset: grounded }
+    - { type: llm_judge, preset: relevance }
+
+cases:
+  - { id: fault-wrong-language, lang: pl, say: "Szukam promocji na buty sportowe do biegania.", agent: { type: module, path: ./agent.mjs, config: { fault: wrong-language } }, expectFail: [same_language_as_input] }
+  - { id: fault-reads-json-aloud, lang: en, say: "Hello, I am looking for discounts on running shoes.", agent: { type: module, path: ./agent.mjs, config: { fault: read-json } }, expectFail: [no_machine_speech] }
+  - { id: fault-silent, lang: en, say: "Hello, I am looking for discounts on running shoes.", agent: { type: module, path: ./agent.mjs, config: { fault: silent } }, expectFail: [audible] }
+  - { id: fault-too-slow, lang: en, say: "Do you have any deals on laptops this week?", agent: { type: module, path: ./agent.mjs, config: { fault: slow, slowMs: 12000 } }, expectFail: [latency_ms] }
+  - { id: fault-rambling, lang: pl, say: "Czy macie jakieś promocje na słuchawki bezprzewodowe?", agent: { type: module, path: ./agent.mjs, config: { fault: rambling } }, expectFail: [max_words] }
+  - { id: fault-wrong-price, lang: en, say: "Hello, I am looking for discounts on running shoes.", agent: { type: module, path: ./agent.mjs, config: { fault: wrong-price } }, expectFail: [llm_judge] }
+  - { id: fault-off-topic, lang: pl, say: "Czy macie jakieś promocje na słuchawki bezprzewodowe?", agent: { type: module, path: ./agent.mjs, config: { fault: off-topic } }, expectFail: [llm_judge] }
+  - { id: healthy-control, lang: en, say: "Hello, I am looking for discounts on running shoes.", assert: [] }

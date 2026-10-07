@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ProjectPicker from '../components/ProjectPicker';
 import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
 import { JobMonitor, cancelEvalJob } from '../../components/JobMonitor';
+import VoiceEditorLink from '../../components/VoiceEditorLink';
 import type { EvalJob } from '../../lib/job-types';
 
 const inputStyle: React.CSSProperties = {
@@ -196,6 +197,8 @@ export default function EditorPage() {
         <code>&lt;project&gt;/evals/&lt;name&gt;.eval.yaml</code> and can be executed from the{' '}
         <a href="/run" style={{ color: '#38bdf8' }}>Run</a> page.
       </p>
+
+      <VoiceEditorLink />
 
       <ProjectPicker value={projectPath} onChange={setProjectPath} />
 

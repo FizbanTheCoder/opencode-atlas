@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import ProjectScope from './components/ProjectScope';
 import BranchScope from './components/BranchScope';
 import LiveJobsStrip from './components/LiveJobsStrip';
+import AddonNav from './components/AddonNav';
 
 export const metadata: Metadata = {
   title: 'agent-eval Dashboard',
@@ -42,9 +43,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <a href="/trends" style={{ color: '#94a3b8', textDecoration: 'none' }}>Trends</a>
           <a href="/map" style={{ color: '#94a3b8', textDecoration: 'none' }}>Map</a>
           <a href="/sessions" style={{ color: '#94a3b8', textDecoration: 'none' }}>Sessions</a>
+          <AddonNav />
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <ProjectScope />
             <BranchScope />
+            <a href="/settings/addons" title="Settings: optional add-ons per project" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '0.85rem' }}>Add-ons</a>
             <a href="/settings/providers" title="Settings: LLM providers and roles" aria-label="Settings" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '1.3rem', lineHeight: 1 }}>⚙</a>
           </div>
         </nav>
