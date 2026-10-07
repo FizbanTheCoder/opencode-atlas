@@ -242,6 +242,18 @@ export default function SessionsPage() {
       setMessage({ kind: r.ambiguous.length || r.unmatched.length ? 'err' : 'ok', text: `${r.linked.length} subagent session(s) linked to the delegation that started them${r.ambiguous.length ? `; ${r.ambiguous.length} ambiguous (link by hand with “Make subagent of…”)` : ''}${r.unmatched.length ? `; ${r.unmatched.length} without a matching delegation` : ''}` });
     });
 
+  const fetchMissing = (rootIds?: string[]) =>
+    run('fetch-missing', async () => {
+      const r = await api<{ fetched: Array<{ id: string }>; failed: Array<{ id: string; error: string }>; remaining: Array<{ id: string }> }>('/api/sessions/fetch-missing', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ...(rootIds ? { rootIds } : {}) }) });
+      await refresh(project);
+      setAnalysis(null);
+      setMessage({ kind: r.failed.length || r.remaining.length ? 'err' : 'ok', text: `${r.fetched.length} subagent session(s) fetched via opencode export${r.failed.length ? `; not fetched: ${r.failed.map((f) => `${f.id} (${f.error})`).join('; ')}` : ''}${r.remaining.length && !r.failed.length ? `; ${r.remaining.length} still missing (limit per run reached - click again)` : ''}` });
+    });
+
+  const exportZip = () => {
+    window.location.href = `/api/sessions/export?project=${q}&ids=${encodeURIComponent(selected.join(','))}`;
+  };
+
   const makeFix = (o: FixOpts) =>
     run('fix', async () => {
       const r = await api<FixText>('/api/sessions/fixprompt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, ids: selected, ...o }) });
@@ -282,6 +294,9 @@ export default function SessionsPage() {
     walk(h, 1);
     return out;
   };
+  /** Referenced subagent sessions of a main session (at any level) that are not stored. */
+  const missingOf = (h: Header): string[] => [...new Set([h, ...descendantsOf(h).map((d) => d.h)].flatMap((x) => x.childIds).filter((id) => !headers.some((y) => y.id === id)))];
+  const missingAll = [...new Set(allRoots.flatMap(missingOf))];
   const maybeOrphans = allRoots.filter((h) => /\(@?[^()\s]+\s+subagent\)\s*$/i.test(h.title)).length;
 
   return (
@@ -361,7 +376,7 @@ export default function SessionsPage() {
                         <td style={td}>{h.turns}</td>
                         <td style={td}>{h.toolCalls}</td>
                         <td style={td}>{h.tokensEstimated ? '~' : ''}{fmtTok(h.tokens)}</td>
-                        <td style={td}>{descendantsOf(h).length} stored{h.childIds.length > childrenOf(h).length ? `, ${h.childIds.length - childrenOf(h).length} direct not imported` : ''}</td>
+                        <td style={td}>{descendantsOf(h).length} stored{missingOf(h).length > 0 && <> , <span style={{ color: '#fbbf24' }}>{missingOf(h).length} not imported</span> <button style={{ ...btnGhost, padding: '0 0.45rem', fontSize: '0.72rem' }} disabled={!!busy} onClick={() => { void fetchMissing([h.id]); }}>fetch</button></>}</td>
                         <td style={td}>
                           <button style={btnGhost} disabled={!!busy} onClick={() => rename(h)}>Name</button>{' '}
                           <button style={btnGhost} disabled={!!busy} onClick={() => editTags(h)}>Tags</button>{' '}
@@ -408,6 +423,8 @@ export default function SessionsPage() {
             <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
               <button style={btnGhost} disabled={selected.length < 2 || !!busy} onClick={() => { void compare({ ids: selected }); }}>{busy === 'compare' ? 'Comparing…' : `Compare ${selected.length >= 2 ? selected.length : ''} selected`}</button>
               <button style={btnGhost} disabled={allRoots.length < 2 || !!busy} onClick={() => { void suggest(); }}>Find similar sessions</button>
+              {missingAll.length > 0 && <button style={btnGhost} disabled={!!busy} onClick={() => { void fetchMissing(); }}>{busy === 'fetch-missing' ? 'Fetching…' : `Fetch ${missingAll.length} missing subagent session(s)`}</button>}
+              <button style={btnGhost} disabled={selected.length === 0 || !!busy} onClick={exportZip} title="Markdown files, one per session, with the agent → subagent tree and the analysis">Export {selected.length || ''} as ZIP (md)</button>
               {maybeOrphans > 0 && <button style={btnGhost} disabled={!!busy} onClick={() => { void autolink(); }}>Link {maybeOrphans} loose subagent session(s)</button>}
               <button style={btn} disabled={selected.length === 0 || !!busy} onClick={analyze}>{busy === 'analyze' ? 'Analysing…' : `Analyse ${selected.length || ''} session(s)`}</button>
               <button style={btnGhost} disabled={roots.length === 0} onClick={() => setSelected(roots.filter((h) => !h.unreadable).slice(0, MAX_SELECTED).map((h) => h.id))}>Select newest {MAX_SELECTED}{tagFilter ? ` tagged ${tagFilter}` : ''}</button>
@@ -432,13 +449,14 @@ export default function SessionsPage() {
 
       {comparison && <CompareView c={comparison} />}
 
-      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} fix={fix} onFix={makeFix} review={review} onReview={doReview} />}
+      {analysis && <AnalysisView analysis={analysis} warning={warning} openSession={openSession} setOpenSession={setOpenSession} onEvals={genEvals} drafts={drafts} busy={busy} onDecide={decide} fix={fix} onFix={makeFix} review={review} onReview={doReview} onFetchMissing={() => { void fetchMissing(selected); }} />}
     </div>
   );
 }
 
-function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide, fix, onFix, review, onReview }: {
+function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals, drafts, busy, onDecide, fix, onFix, review, onReview, onFetchMissing }: {
   analysis: AnalysisResult;
+  onFetchMissing: () => void;
   warning: string;
   openSession: string;
   setOpenSession: (id: string) => void;
@@ -476,7 +494,7 @@ function AnalysisView({ analysis, warning, openSession, setOpenSession, onEvals,
         </div>
         {a.aggregate.totals.tokensEstimated && <p style={muted}>~ = estimated from text length (markdown exports carry no token counts).</p>}
         {!a.graphAvailable && <p style={{ ...muted, color: '#fbbf24' }}>No project graph, so structure links and structure rules are off.{warning ? ` ${warning}` : ''}</p>}
-        {a.aggregate.coverage.childrenReferenced > a.aggregate.coverage.childrenLoaded && <p style={{ ...muted, color: '#fbbf24' }}>{a.aggregate.coverage.childrenReferenced - a.aggregate.coverage.childrenLoaded} of {a.aggregate.coverage.childrenReferenced} subagent session(s) are not imported; their tokens are missing from the numbers.</p>}
+        {a.aggregate.coverage.childrenReferenced > a.aggregate.coverage.childrenLoaded && <p style={{ ...muted, color: '#fbbf24' }}>{a.aggregate.coverage.childrenReferenced - a.aggregate.coverage.childrenLoaded} of {a.aggregate.coverage.childrenReferenced} subagent session(s) are not imported; their tokens are missing from the numbers. <button style={btnGhost} disabled={!!busy} onClick={onFetchMissing}>Fetch them now</button></p>}
         {a.aggregate.outliers.length > 0 && <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem', fontSize: '0.82rem' }}>{a.aggregate.outliers.map((o) => <li key={o}>{o}</li>)}</ul>}
       </div>
 
