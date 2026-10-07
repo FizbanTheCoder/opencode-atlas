@@ -435,6 +435,12 @@ async function listCompanionFiles(skillDir: string, root: string): Promise<strin
 /**
  * Builds the static graph for one project directory. Deterministic: nodes and edges are sorted, timestamps injectable.
  */
+/** Message of a frontmatter parse error: where it is, and that nothing else of the frontmatter was read because of it. */
+function frontmatterErrorMessage(rel: string, parsed: ParsedMarkdown): string {
+  const hint = /duplicated mapping key/i.test(parsed.error ?? "") ? " Remove the repeated key." : "";
+  return `${rel}${parsed.errorLine ? `:${parsed.errorLine}` : ""}: ${parsed.error}.${hint} The rest of the frontmatter (description, mode, permission …) is not read until this is fixed, so other findings about this file may be consequences of it.`;
+}
+
 export async function buildGraph(rootInput: string, config: AtlasConfig, options: BuildOptions = {}): Promise<AtlasGraph> {
   const scan = await scanProject(rootInput, config);
   const b = new GraphBuilder(scan, config);
@@ -456,7 +462,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
       continue;
     }
     const entity: AgentEntity = { name, file: f, fm: parsed.data, body: parsed.content, bodyStartLine: parsed.bodyStartLine, parsed, inline: false, ...(short ? { short } : {}) };
-    if (parsed.error) b.issue({ rule: "frontmatter-parse-error", severity: "error", message: `${f.relPath}: ${parsed.error}`, nodeId: nodeId("agent", name), path: f.relPath, line: 1 });
+    if (parsed.error) b.issue({ rule: "frontmatter-parse-error", severity: "error", message: frontmatterErrorMessage(f.relPath, parsed), nodeId: nodeId("agent", name), path: f.relPath, line: parsed.errorLine ?? 1 });
     agents.set(name, entity);
   }
   // inline agents from opencode.json `agent`
@@ -515,7 +521,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
       b.issue({ rule: "duplicate-name", severity: "error", message: `command "${name}" defined in both ${commands.get(name)!.file?.relPath} and ${f.relPath}`, nodeId: nodeId("command", name), path: f.relPath });
       continue;
     }
-    if (parsed.error) b.issue({ rule: "frontmatter-parse-error", severity: "error", message: `${f.relPath}: ${parsed.error}`, nodeId: nodeId("command", name), path: f.relPath, line: 1 });
+    if (parsed.error) b.issue({ rule: "frontmatter-parse-error", severity: "error", message: frontmatterErrorMessage(f.relPath, parsed), nodeId: nodeId("command", name), path: f.relPath, line: parsed.errorLine ?? 1 });
     commands.set(name, { name, file: f, fm: parsed.data, body: parsed.content, bodyStartLine: parsed.bodyStartLine, parsed, inline: false });
   }
   const inlineCommands = cfg.command;
@@ -568,7 +574,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
     for (const k of Object.keys(meta)) if (meta[k] === undefined) delete meta[k];
     const n = b.node("agent", a.name, { meta, ...(a.file ? { path: a.file.relPath } : {}), ...(description ? { summary: description } : {}) });
 
-    if (!description) {
+    if (!description && !a.parsed?.error) { // with a YAML error the description is unreadable, not missing: frontmatter-parse-error is the finding
       b.issue({ rule: "agent-missing-description", severity: "error", message: `agent "${a.name}" has no description — OpenCode uses it to decide when to invoke the agent`, nodeId: id, ...(a.file ? { path: a.file.relPath, line: 1 } : {}) });
     }
     if (a.parsed && !a.parsed.hasFrontmatter) {
@@ -634,9 +640,10 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
     if (!s.parsed.hasFrontmatter) {
       b.issue({ rule: "skill-missing-frontmatter", severity: "error", message: `${s.file.relPath} has no frontmatter (name + description are required by OpenCode)`, nodeId: id, path: s.file.relPath, line: 1 });
     } else {
-      if (s.parsed.error) b.issue({ rule: "frontmatter-parse-error", severity: "error", message: `${s.file.relPath}: ${s.parsed.error}`, nodeId: id, path: s.file.relPath, line: 1 });
-      if (!asString(fm.name)) b.issue({ rule: "skill-missing-name", severity: "error", message: `${s.file.relPath}: frontmatter has no name`, nodeId: id, path: s.file.relPath, line: 1 });
-      if (!description) b.issue({ rule: "skill-missing-description", severity: "error", message: `${s.file.relPath}: frontmatter has no description`, nodeId: id, path: s.file.relPath, line: 1 });
+      if (s.parsed.error) b.issue({ rule: "frontmatter-parse-error", severity: "error", message: frontmatterErrorMessage(s.file.relPath, s.parsed), nodeId: id, path: s.file.relPath, line: s.parsed.errorLine ?? 1 });
+      // a missing name / description is only a consequence while the frontmatter cannot be parsed: the parse error is the finding
+      if (!s.parsed.error && !asString(fm.name)) b.issue({ rule: "skill-missing-name", severity: "error", message: `${s.file.relPath}: frontmatter has no name`, nodeId: id, path: s.file.relPath, line: 1 });
+      if (!s.parsed.error && !description) b.issue({ rule: "skill-missing-description", severity: "error", message: `${s.file.relPath}: frontmatter has no description`, nodeId: id, path: s.file.relPath, line: 1 });
     }
     if (!SKILL_NAME_RE.test(s.name)) {
       b.issue({ rule: "skill-invalid-name", severity: "error", message: `skill name "${s.name}" violates ^[a-z0-9]+(-[a-z0-9]+)*$`, nodeId: id, path: s.file.relPath, line: 1 });
@@ -665,7 +672,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
     };
     for (const k of Object.keys(meta)) if (meta[k] === undefined) delete meta[k];
     b.node("command", c.name, { meta, ...(c.file ? { path: c.file.relPath } : {}), ...(description ? { summary: description } : {}) });
-    if (!description) b.issue({ rule: "command-missing-description", severity: "warning", message: `command "${c.name}" has no description`, nodeId: id, ...(c.file ? { path: c.file.relPath, line: 1 } : {}) });
+    if (!description && !c.parsed?.error) b.issue({ rule: "command-missing-description", severity: "warning", message: `command "${c.name}" has no description`, nodeId: id, ...(c.file ? { path: c.file.relPath, line: 1 } : {}) });
 
     // D10 agent:
     const agent = asString(c.fm.agent);
