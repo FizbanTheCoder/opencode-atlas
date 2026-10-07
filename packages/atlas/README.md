@@ -10,7 +10,7 @@ dokłada krawędzie `source: "llm"` z cytatem.
 
 ## Wymagania
 
-Node ≥ 20, pnpm (lub npm). Działa na Windows, Linux i macOS — bez zależności od narzędzi systemowych.
+Node ≥ 22.13 (22 LTS lub 24), pnpm (lub npm). Instrukcja instalacji: [docs/SETUP.pl.md](../../docs/SETUP.pl.md). Działa na Windows, Linux i macOS — bez zależności od narzędzi systemowych.
 
 ## Pierwsze uruchomienie na cudzym projekcie
 

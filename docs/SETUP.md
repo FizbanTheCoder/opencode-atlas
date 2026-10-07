@@ -1,5 +1,7 @@
 # Setup guide — running opencode-atlas / agent-eval on another machine
 
+*(Po polsku: [SETUP.pl.md](SETUP.pl.md).)*
+
 This guide takes you from an empty machine to a working installation, then walks through the configurations people actually
 use. Every step was exercised on a clean clone with an empty home directory (see [§12 Verification](#12-how-this-guide-was-verified)).
 
@@ -154,6 +156,20 @@ node packages/agent-eval/bin/agent-eval.js sessions import path/to/folder --set 
 The tree agent → subagents → their subagents is rebuilt automatically (child ids in the exports, `parentID`, or the title
 "… (@agent subagent)" plus the delegation time). What cannot be placed unambiguously is reported, never guessed — attach it
 by hand ("Make subagent of…" or `sessions attach <child> <parent>`).
+
+### 5a. Missing subagent sessions, folding, export, savings advice
+
+* **Missing subagent sessions.** When a session points to a child that is not stored, the row shows "N not imported" and a **fetch**
+  button; above the list there is **Fetch N missing subagent session(s)**. The tool pulls the missing ones itself, level by level,
+  with the local `opencode export <id>` (read-only; at most 40 sessions per click). CLI: `sessions fetch-missing [--list]`. Needs
+  `opencode` on `PATH` and the sessions present in the local OpenCode.
+* **Folding.** Every session with children has a ▼ / ▶ button, plus **Fold all** / **Unfold all**. With more than 3 main sessions
+  they start folded; the state is remembered in the browser.
+* **Export as ZIP (md).** Tick main sessions and click **Export N as ZIP (md)**: per session a folder with a tree overview, one
+  Markdown file per session and `analysis.md`. CLI: `sessions export <ids…> --out sessions.zip [--no-analysis]`.
+* **Savings and speed.** The analysis has a **Savings & speed** card: suggestions (merge repeated calls, start independent
+  delegations together, shrink the fixed context …) with the gain as a **range**, a confidence and cautions. CLI:
+  `sessions advice [ids] [--prices prices.json]`. A price table is optional (§6, `sessionPrices`).
 
 ### Smoke test with the bundled demo (2 minutes, no OpenCode, no network)
 
@@ -316,6 +332,7 @@ After an update, do a hard refresh in the browser (Ctrl+Shift+R) — the old pag
 | `corepack enable` → permission denied / EPERM | use `npm install -g pnpm@11.1.1` instead, or run the terminal as administrator once |
 | `better-sqlite3` fails to install / "no prebuilt binary" | your Node/OS/arch has no prebuilt binary. Install build tools — Windows: Visual Studio Build Tools "Desktop development with C++" + Python; Linux: `build-essential python3`; macOS: `xcode-select --install` — then `pnpm install` again |
 | `Dashboard not found at: …` | old version of the command; update. (Current versions find the dashboard from any directory) |
+| "Failed to build the dashboard" with `EPERM … symlink` (Windows) | delete `packages/agent-eval/src/dashboard/.next/standalone` and start again; or enable Windows developer mode (symlinks without admin) |
 | Port already in use (`EADDRINUSE`) | pick another port `--port 3010`, or stop the other process |
 | First `--prod` start looks stuck | it is running `next build` (≈ 2 min, needs ~2 GB RAM). Wait for "Ready" |
 | Page is blank / old UI after an update | hard refresh (Ctrl+Shift+R); if still old, stop the dashboard, delete `packages/agent-eval/src/dashboard/.next` and start again |
