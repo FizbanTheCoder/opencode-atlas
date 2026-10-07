@@ -5,6 +5,7 @@ import { loadConfig } from '../config.js';
 import { generateEvalDrafts } from '../sessions/evalgen.js';
 import { importFromOpenCode } from '../sessions/import-opencode.js';
 import { exportSessionsZip } from '../sessions/export.js';
+import { formatAdvice } from '../sessions/advice.js';
 import { fetchMissingChildren, findMissingChildren } from '../sessions/missing.js';
 import { createClient } from 'llm-providers';
 import { readdirSync, statSync } from 'node:fs';
@@ -103,12 +104,13 @@ common(sessionsCommand.command('analyze').description('Analyse stored sessions (
   .option('--atlas-config <file>', 'atlas config kept outside the project (groups etc.)')
   .option('--thresholds <file>', 'JSON file overriding rule thresholds, e.g. {"largeToolOutputChars": 50000}')
   .option('--expect <file>', 'JSON file with expected behaviour: {"stages": [...], "agents": {"name": {"requireSkills": [...]}}}')
+  .option('--prices <file>', 'JSON file with USD per million tokens per model, e.g. {"gpt-x": {"input": 1, "output": 4}} (lets the advice speak about money)')
   .option('--format <fmt>', 'table | md | json', 'table')
   .option('--out <file>', 'write the report to a file instead of stdout')
-  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; expect?: string; format: string; out?: string }) => {
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; expect?: string; prices?: string; format: string; out?: string }) => {
     try {
       const { dir, key, project } = setup(opts);
-      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}), ...(opts.expect ? { expect: JSON.parse(readFileSync(resolve(opts.expect), 'utf-8')) as unknown } : {}) });
+      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.prices ? { prices: JSON.parse(readFileSync(resolve(opts.prices), 'utf-8')) as unknown } : {}), ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: JSON.parse(readFileSync(resolve(opts.thresholds), 'utf-8')) as unknown } : {}), ...(opts.expect ? { expect: JSON.parse(readFileSync(resolve(opts.expect), 'utf-8')) as unknown } : {}) });
       if (warning) console.error(`warning: ${warning}`);
       const text = opts.format === 'json' ? JSON.stringify(analysis, null, 2) + '\n' : formatAnalysis(analysis, opts.format === 'md' ? 'md' : 'table');
       if (opts.out) {
@@ -231,6 +233,26 @@ common(sessionsCommand.command('compare').description('Compare sessions (each id
       const { dir, key, project } = setup(opts);
       const r = await compareStored(dir, key, { ids, ...(opts.tags ? { tags: opts.tags } : {}) }, { project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}) });
       process.stdout.write(opts.format === 'json' ? JSON.stringify(r.comparison, null, 2) + '\n' : formatComparison(r.comparison));
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
+
+common(sessionsCommand.command('advice').description('Savings and speed suggestions for stored sessions: what to change to spend fewer tokens or finish sooner, with the estimated gain as a range, how sure it is, and what could go wrong'))
+  .argument('[ids...]', 'root session ids (default: the newest roots)')
+  .option('--atlas-config <file>', 'atlas config kept outside the project')
+  .option('--thresholds <file>', 'JSON file overriding rule thresholds')
+  .option('--expect <file>', 'JSON file with expected behaviour')
+  .option('--prices <file>', 'JSON file with USD per million tokens per model')
+  .option('--format <fmt>', 'table | md | json', 'table')
+  .action(async (ids: string[], opts: Common & { atlasConfig?: string; thresholds?: string; expect?: string; prices?: string; format: string }) => {
+    try {
+      const { dir, key, project } = setup(opts);
+      const read = (f: string): unknown => JSON.parse(readFileSync(resolve(f), 'utf-8')) as unknown;
+      const { analysis, warning } = await analyzeStored(dir, key, { ids, project, ...(opts.atlasConfig ? { atlasConfig: resolve(opts.atlasConfig) } : {}), ...(opts.thresholds ? { thresholds: read(opts.thresholds) } : {}), ...(opts.expect ? { expect: read(opts.expect) } : {}), ...(opts.prices ? { prices: read(opts.prices) } : {}) });
+      if (warning) console.error(`warning: ${warning}`);
+      process.stdout.write(opts.format === 'json' ? JSON.stringify(analysis.advice, null, 2) + '\n' : formatAdvice(analysis.advice, opts.format === 'md'));
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;

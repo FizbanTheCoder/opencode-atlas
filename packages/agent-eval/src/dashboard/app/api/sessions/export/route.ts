@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
       ...(scope.atlasConfig ? { atlasConfig: scope.atlasConfig } : {}),
       ...(scope.thresholds ? { thresholds: scope.thresholds } : {}),
       ...(scope.expect ? { expect: scope.expect } : {}),
+      ...(scope.prices ? { prices: scope.prices } : {}),
     });
     return new NextResponse(new Uint8Array(r.zip), { headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${r.fileName}"`, 'x-missing-sessions': String(r.missing.length), 'cache-control': 'no-store' } });
   } catch (e) {

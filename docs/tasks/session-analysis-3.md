@@ -1,6 +1,6 @@
 # S26 — Analiza sesji, etap 3: pętle poprawek, bezczynność, walidacja wyniku i sugestie oszczędności / wydajności
 
-Status: **plan do akceptacji** (2026-10-07). Rozszerza S24 (`session-analysis.md`) i S25 (`session-analysis-2.md`).
+Status: **wdrożone w gałęzi `feat/session-advice`** (2026-10-07; decyzje: tokeny, próg 10 min, całość, merge PR #24 przed startem). Odstępstwa od planu: patrz §8. Rozszerza S24 (`session-analysis.md`) i S25 (`session-analysis-2.md`).
 Zasady bez zmian: moduł addytywny, nic nie psuje istniejących funkcji, każdy etap na osobnym commicie z testami, cel to **narzędzie**, a nie analiza jednej sesji, koszt liczymy w **tokenach** (dolary tylko opcjonalnie, przy podanym cenniku).
 
 ## 1. Skąd to się bierze (dowody z sesji CARTORD-9, 15 sesji, 3 poziomy)
@@ -103,3 +103,10 @@ interface Advice {
 2. **Próg przerwy** `idleGapMs`: 10 min domyślnie (rekomendacja) — czy inny dla tego projektu?
 3. **Kolejność**: zacząć od S26a–S26b (dane i reguły) i pokazać wyniki przed `advice` (rekomendacja), czy robić całość do końca bez przerwy?
 4. **PR #24 (Voice)**: zmergować przed startem, czy równolegle?
+
+## 8. Co wdrożono i czym różni się od planu
+
+- S26a–c: `delegations.ts` (rejestr delegacji, przerwy, kontekst startowy), `rules-flow.ts` (6 reguł), `expect.validateAfterWrite`; progi `reworkRounds` (3), `idleGapMs` (10 min), `fanout` (8). Sesja subagenta traktowana jako jedno żądanie (jej „user" to polecenia rodzica), więc `subagent-rework` działa też na wznawianych sesjach (na CARTORD-9: matcher ×3, tagger ×4 — zmierzony koszt rund).
+- S26d: `advice.ts` — 8 rodzajów sugestii, zakresy zysku, pewność, przestrogi, „claims" zapobiegające podwójnemu liczeniu; `cheaper-model` tylko z cennikiem (`sessionPrices`).
+- S26e: karta „Savings & speed" (zwijane pozycje, „Copy as task"), `sessions advice`, sugestie w `analysis.md` i w eksporcie ZIP.
+- **Odstępstwa:** (1) `tree-too-deep` pominięte — głębokość jest już ograniczona do 3 przy imporcie; (2) `delegation-without-session` ma kategorię `reliability` (niekompletne dane), nie `structure`; (3) progi i cennik ustawia się w `agent-eval.projects.json` (`sessionThresholds`, `sessionPrices`), bez osobnego formularza w Settings — tak jak dotychczasowe progi; (4) prompt naprawczy dla sugestii to przycisk „Copy as task" (tekst budowany w przeglądarce), bez zmian w `fixprompt.ts`; (5) drafty evali dla nowych reguł: brak asercji, które potrafią je wyrazić, więc wpisy „not covered" z uzasadnieniem; (6) „zrealizowano?" realizuje pole `verify` każdej sugestii + istniejące porównanie grup tagów (przed/po) — bez automatycznego przypisywania zmierzonego zysku do sugestii.

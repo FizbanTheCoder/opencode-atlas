@@ -20,6 +20,7 @@ interface StoredProject {
   sessionThresholds?: Record<string, unknown>;
   /** Expected behaviour for the session analyser (S25d): { stages, agents: { name: { requireSkills, requireDelegations, requireTools, forbidTools } }, mineInstructions }. */
   sessionExpect?: Record<string, unknown>;
+  sessionPrices?: Record<string, unknown>;
   /** Optional add-ons switched on for this project (S27): { voice: { enabled, provider, specsDir } }. */
   addons?: Record<string, unknown>;
 }
@@ -68,6 +69,14 @@ export function projectSessionExpect(rawProject: string): Record<string, unknown
   const project = resolve(rawProject);
   const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
   const t = stored?.sessionExpect;
+  return t && typeof t === 'object' && !Array.isArray(t) ? t : undefined;
+}
+
+/** Price table of an allowlisted project (`sessionPrices`: model -> { input, output, cacheRead? } in USD per million tokens), or undefined. */
+export function projectSessionPrices(rawProject: string): Record<string, unknown> | undefined {
+  const project = resolve(rawProject);
+  const stored = storedProjects().find((p) => p?.path && resolve(p.path) === project);
+  const t = stored?.sessionPrices;
   return t && typeof t === 'object' && !Array.isArray(t) ? t : undefined;
 }
 

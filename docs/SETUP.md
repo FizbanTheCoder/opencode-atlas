@@ -182,8 +182,10 @@ the dashboard is stopped, or use the dashboard for name/path and edit the rest b
     "readOnly": false,
     "evalsDir": "C:/work/my-project-evals",
     "atlasConfig": "C:/work/my-project-evals/atlas.config.mjs",
-    "sessionThresholds": { "largeToolOutputChars": 50000, "slowTurnMs": 120000 },
+    "sessionThresholds": { "largeToolOutputChars": 50000, "slowTurnMs": 120000, "reworkRounds": 3, "idleGapMs": 600000, "fanout": 8 },
+    "sessionPrices": { "my-model-id": { "input": 1.0, "output": 4.0, "cacheRead": 0.1 }, "cheaper-model-id": { "input": 0.2, "output": 0.8 } },
     "sessionExpect": {
+      "validateAfterWrite": { "validators": ["gauge-spec-validator", "gauge validate"] },
       "stages": ["PLAN", "CHECKPOINT_A", "CHECKPOINT_B", "DONE"],
       "mineInstructions": true,
       "agents": {
@@ -201,7 +203,8 @@ the dashboard is stopped, or use the dashboard for name/path and edit the rest b
 | `evalsDir` | where the project's `*.eval.yaml` live when they are kept **outside** the repo (absolute, or relative to `path`); drafts from session analysis go to `<evalsDir>/drafts/` |
 | `atlasConfig` | atlas config kept outside the repo (groups, lint severities) |
 | `sessionThresholds` | overrides of the rule thresholds (unknown / invalid keys are reported, never applied) |
-| `sessionExpect` | expected behaviour: stage order, required skills / delegations / tools per agent, forbidden tools |
+| `sessionExpect` | expected behaviour: stage order, required skills / delegations / tools per agent, forbidden tools, `validateAfterWrite` (validator agent / tool / shell-command text that must follow the last write) |
+| `sessionPrices` | optional price table, USD per million tokens per model id (`input`, `output`, optional `cacheRead`); without it the advice speaks in tokens only, with it the `cheaper-model` suggestion can appear |
 
 ### A. Your own project, everything on one machine
 Install (§2), start the dashboard (§3), add the project, import sessions (§5). Nothing else to configure.

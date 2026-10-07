@@ -67,7 +67,7 @@ export interface ExportResult {
   missing: string[];
 }
 
-export async function exportSessionsZip(dir: string, key: string, rootIds: string[], opts: { project?: string; withAnalysis?: boolean; atlasConfig?: string; thresholds?: unknown; expect?: unknown } = {}): Promise<ExportResult> {
+export async function exportSessionsZip(dir: string, key: string, rootIds: string[], opts: { project?: string; withAnalysis?: boolean; atlasConfig?: string; thresholds?: unknown; expect?: unknown; prices?: unknown } = {}): Promise<ExportResult> {
   if (rootIds.length === 0) throw new Error('choose at least one session to export');
   const entries: ZipEntry[] = [];
   const missing: string[] = [];
@@ -107,7 +107,7 @@ export async function exportSessionsZip(dir: string, key: string, rootIds: strin
     for (const x of tree) entries.push({ name: `${folder}/${x.file}`, content: sessionMarkdown(x.s, { depth: x.depth, ...(x.parent ? { parent: x.parent } : {}) }) });
     if (opts.withAnalysis !== false) {
       try {
-        const { analysis } = await analyzeStored(dir, key, { ids: [rootId], ...(opts.project ? { project: opts.project } : {}), ...(opts.atlasConfig ? { atlasConfig: opts.atlasConfig } : {}), ...(opts.thresholds !== undefined ? { thresholds: opts.thresholds } : {}), ...(opts.expect !== undefined ? { expect: opts.expect } : {}) });
+        const { analysis } = await analyzeStored(dir, key, { ids: [rootId], ...(opts.project ? { project: opts.project } : {}), ...(opts.atlasConfig ? { atlasConfig: opts.atlasConfig } : {}), ...(opts.thresholds !== undefined ? { thresholds: opts.thresholds } : {}), ...(opts.expect !== undefined ? { expect: opts.expect } : {}), ...(opts.prices !== undefined ? { prices: opts.prices } : {}) });
         entries.push({ name: `${folder}/analysis.md`, content: formatAnalysis(analysis, 'md') });
       } catch (err) {
         entries.push({ name: `${folder}/analysis.md`, content: `# Analysis\n\nNot available: ${err instanceof Error ? err.message : String(err)}\n` });
