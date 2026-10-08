@@ -10,6 +10,8 @@ import { exportAtlasCommand } from './export-atlas.js';
 import { providersCommand } from './providers.js';
 import { sessionsCommand } from './sessions.js';
 import { voiceCommand } from './voice.js';
+import { verifyCommand } from './verify.js';
+import { skillCommand } from './skill.js';
 
 const program = new Command()
   .name('agent-eval')
@@ -27,5 +29,7 @@ program.addCommand(exportAtlasCommand);
 program.addCommand(providersCommand);
 program.addCommand(sessionsCommand);
 program.addCommand(voiceCommand);
+program.addCommand(verifyCommand);
+program.addCommand(skillCommand);
 
 await program.parseAsync(process.argv);

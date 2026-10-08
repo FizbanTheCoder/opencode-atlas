@@ -280,6 +280,13 @@ postępuj według [voice-addon.md](voice-addon.md) (jednorazowa konfiguracja lok
 polski i angielski, Whisper). Uwaga: zapis ustawień dodatku w starszych wersjach dashboardu usuwał pole `specsDir`; używaj
 aktualnej wersji.
 
+### E3. Niech OpenCode sam uruchamia evale (verify + skill)
+`agent-eval skill install --project-dir <projekt> --evals-dir <evale> --with-command` zapisuje skill dla OpenCode (i komendę `/verify-evals`),
+który mówi agentowi, żeby uruchomił świeżo napisany eval (`agent-eval verify --changed`) i po poprawce zrobił test regresji
+(`agent-eval verify --suite <nazwa>`). Dla projektu klienta tylko do odczytu użyj `--global` (nic nie jest zapisywane do projektu).
+Werdykty i szczegóły: [packages/agent-eval/README.md](../packages/agent-eval/README.md#letting-an-agent-run-the-evals-verify--opencode-skill).
+Ustaw `AGENT_EVAL_DB` (§4), żeby uruchomienia agenta i punkty odniesienia (baseline) leżały w tej samej bazie co dashboard.
+
 ### F. OpenCode / Claude / Copilot zainstalowany w niestandardowym miejscu
 ```bash
 export AGENT_EVAL_OPENCODE_BIN=/path/to/opencode     # Windows: $env:AGENT_EVAL_OPENCODE_BIN = "C:\tools\opencode.cmd"
