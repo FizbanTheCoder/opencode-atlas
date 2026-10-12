@@ -20,6 +20,7 @@ import { CliRunner } from '../runner/cli-runner.js';
 import type { AgentRunner } from '../runner/interface.js';
 import { resolveBackends, type EvalBackend } from '../runner/backends.js';
 import { prepareWorkspace } from '../runner/isolation.js';
+import { closeSpeechProviders, loadAudioReply, prepareAudioInput, type AudioEvalContext } from '../audio/eval-audio.js';
 import { runAssertions } from '../assertions/engine.js';
 import { ClientJudge, OpenCodeJudge } from '../assertions/judge.js';
 import type { ResolvedSettings } from 'llm-providers';
@@ -159,7 +160,7 @@ function agentForRun(spec: EvalSpec, cwd?: string): string | undefined {
  * Run a single test case once against the runner, in the given working
  * directory (`cwd`, an isolated workspace when isolation is enabled).
  */
-async function runTestCase(
+export async function runTestCase(
   runner: AgentRunner,
   spec: EvalSpec,
   tc: TestCaseDef,
@@ -168,7 +169,7 @@ async function runTestCase(
   judge?: Judge,
   budgets?: Budgets,
   defaultModel?: string,
-  extras?: { configTimeout?: number; signal?: AbortSignal },
+  extras?: { configTimeout?: number; signal?: AbortSignal; evalsDir?: string },
 ): Promise<TestCaseResult> {
   void runIndex;
   // UUID is the test_cases.id PK. Session logs must use the same value so
@@ -194,12 +195,36 @@ async function runTestCase(
     permissionMode: spec.runner?.permission_mode,
   };
   const started = Date.now();
+  let prompt = tc.prompt;
+  const audioCtx: AudioEvalContext = {};
+  let cleanupAudio = (): void => undefined;
 
   try {
-    const output = await runner.invoke(tc.prompt, runConfig);
+    // Optional spoken input (S27): the agent gets the transcript as text and / or the audio file as an attachment.
+    if (tc.audio) {
+      const prepared = await prepareAudioInput(tc.audio, tc.prompt, {
+        caseId: tc.id,
+        bases: [extras?.evalsDir, cwd],
+        needTranscript: tc.assert.some((a) => a.type === 'audio' && a.audio_check === 'input_intelligible'),
+      });
+      cleanupAudio = prepared.cleanup;
+      prompt = prepared.prompt;
+      audioCtx.input = prepared.context;
+      audioCtx.lang = tc.audio.lang;
+      if (prepared.attachments.length > 0) {
+        if (runner.attaches) runConfig.attachments = prepared.attachments;
+        else prompt += `
+
+(Audio file of the user's message: ${prepared.attachments.join(', ')})`; // this runner cannot attach files: name the path
+      }
+    }
+    const output = await runner.invoke(prompt, runConfig);
+    // Optional audio reply: a file the agent produced in its working directory.
+    if (tc.audio_reply) audioCtx.reply = await loadAudioReply(tc.audio_reply, cwd);
     const assertions = await runAssertions(output.output, output.trace, tc.assert, {
       judge,
       cwd,
+      ...(tc.audio || tc.audio_reply ? { audio: audioCtx, durationMs: output.duration } : {}),
       // Primary agent: caller of top-level delegations (delegation / atlas-consistency),
       // owner of atlas deniedWrites (no-forbidden-writes).
       agent: spec.parent ?? runConfig.agent,
@@ -218,7 +243,7 @@ async function runTestCase(
       caseId: tc.id,
       status: allPassed ? 'pass' : 'fail',
       description: tc.description,
-      prompt: tc.prompt,
+      prompt,
       output: output.output,
       duration: output.duration,
       tokens: output.tokens,
@@ -234,7 +259,7 @@ async function runTestCase(
       caseId: tc.id,
       status: timedOut ? 'timeout' : 'error',
       description: tc.description,
-      prompt: tc.prompt,
+      prompt,
       output: message,
       duration: Date.now() - started,
       tokens: { input: 0, output: 0 },
@@ -242,6 +267,8 @@ async function runTestCase(
       assertions: [],
       trace: [],
     };
+  } finally {
+    cleanupAudio();
   }
 }
 
@@ -328,6 +355,8 @@ interface BackendRunContext {
   configTimeout?: number;
   db: BetterSqlite3.Database;
   git: Awaited<ReturnType<typeof getGitInfo>>;
+  /** Where the *.eval.yaml live: relative audio recordings of test cases are looked up here first. */
+  evalsDir?: string;
   onProgress?: (event: ProgressEvent) => void;
   signal?: AbortSignal;
 }
@@ -408,7 +437,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
         judge,
         budgets,
         ctx.defaultModel,
-        { configTimeout: ctx.configTimeout, signal: ctx.signal },
+        { configTimeout: ctx.configTimeout, signal: ctx.signal, ...(ctx.evalsDir ? { evalsDir: ctx.evalsDir } : {}) },
       );
       completed += 1;
       reportProgress(ctx, {
@@ -767,6 +796,7 @@ export const runCommand = new Command('run')
           configTimeout: config.runner.timeout,
           db,
           git,
+          evalsDir,
           signal: abort.signal,
         });
         allResults.push(...results);
@@ -787,6 +817,7 @@ export const runCommand = new Command('run')
 
     process.removeListener('SIGINT', onAbort);
     process.removeListener('SIGTERM', onAbort);
+    closeSpeechProviders(); // the local speech engine is a Python worker; stop it when the run is over
 
     if (!anyBackendRan) {
       console.error('No eval specs matched the selected runner backend(s).');

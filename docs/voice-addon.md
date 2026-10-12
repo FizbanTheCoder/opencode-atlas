@@ -20,6 +20,8 @@ Why two kinds of checks: an agent never words an answer the same way twice. **Ex
 you give it, so different wordings of a correct answer all pass and an invented price does not. For variability, a case can be
 asked several times (`repeats`) and must pass in a share of them (`passRate`).
 
+> **Audio in ordinary evals.** The speech engine and the checks below are also available in classic `*.eval.yaml` specs (a spoken input, an audio reply, `type: audio` assertions) without switching the add-on on: see the README section *Audio in classic evals*.
+
 ## Switching it on
 
 ```bash

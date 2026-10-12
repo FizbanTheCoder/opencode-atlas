@@ -273,7 +273,9 @@ button always shows what it would send and to which provider/model, and sends no
 Off by default; per project. Switch it on in the dashboard (**Add-ons**) or `agent-eval voice enable --project …`, then follow
 [voice-addon.md](voice-addon.md) (a one-time local speech setup: Python 3.13, ~1 GB, Polish and English voices, Whisper).
 
-### F. OpenCode / Claude / Copilot installed in a non-standard place
+Voice samples and audio assertions also work in ordinary evals (`audio:` / `audio_reply:` / `type: audio` in a `*.eval.yaml`) with the same local speech setup, no add-on needed: README section *Audio in classic evals*.
+
+### E3. Let OpenCode run the evals itself
 ```bash
 export AGENT_EVAL_OPENCODE_BIN=/path/to/opencode     # Windows: $env:AGENT_EVAL_OPENCODE_BIN = "C:\tools\opencode.cmd"
 # also AGENT_EVAL_CLAUDE_BIN, AGENT_EVAL_COPILOT_BIN

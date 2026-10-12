@@ -280,7 +280,9 @@ postępuj według [voice-addon.md](voice-addon.md) (jednorazowa konfiguracja lok
 polski i angielski, Whisper). Uwaga: zapis ustawień dodatku w starszych wersjach dashboardu usuwał pole `specsDir`; używaj
 aktualnej wersji.
 
-### F. OpenCode / Claude / Copilot zainstalowany w niestandardowym miejscu
+Próbki głosowe i asercje dźwiękowe działają też w zwykłych evalach (`audio:` / `audio_reply:` / `type: audio` w `*.eval.yaml`) z tą samą lokalną konfiguracją mowy, bez włączania dodatku: sekcja README *Audio in classic evals*.
+
+### E3. Niech OpenCode sam uruchamia evale
 ```bash
 export AGENT_EVAL_OPENCODE_BIN=/path/to/opencode     # Windows: $env:AGENT_EVAL_OPENCODE_BIN = "C:\tools\opencode.cmd"
 # także AGENT_EVAL_CLAUDE_BIN, AGENT_EVAL_COPILOT_BIN
