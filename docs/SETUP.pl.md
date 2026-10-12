@@ -282,7 +282,7 @@ aktualnej wersji.
 
 Próbki głosowe i asercje dźwiękowe działają też w zwykłych evalach (`audio:` / `audio_reply:` / `type: audio` w `*.eval.yaml`) z tą samą lokalną konfiguracją mowy, bez włączania dodatku: sekcja README *Audio in classic evals*.
 
-### E3. Niech OpenCode sam uruchamia evale
+### F. OpenCode / Claude / Copilot zainstalowany w niestandardowym miejscu
 ```bash
 export AGENT_EVAL_OPENCODE_BIN=/path/to/opencode     # Windows: $env:AGENT_EVAL_OPENCODE_BIN = "C:\tools\opencode.cmd"
 # także AGENT_EVAL_CLAUDE_BIN, AGENT_EVAL_COPILOT_BIN
