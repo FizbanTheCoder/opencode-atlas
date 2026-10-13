@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { mkdirSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { findExecutable } from "../credentials.js";
 import type { Harness } from "../settings.js";
 import type { Usage } from "../usage.js";
@@ -78,7 +78,11 @@ export class HarnessClient implements LlmClient {
     const cwd = this.opts.cwd ?? scratchCwd();
     const timeoutMs = this.opts.timeoutMs ?? 180_000;
     const env = { ...(this.opts.env ?? process.env) };
-    const args = this.opts.harness === "opencode" ? ["run", "--format", "json", "--dir", cwd, ...(this.model ? ["--model", this.model] : []), ...(req.effort ? ["--variant", req.effort] : [])] : ["-p", "--output-format", "json", ...(this.model ? ["--model", this.model] : [])];
+    if (this.opts.harness === "opencode") env.PWD = cwd; // OpenCode 2 reads its directory from $PWD, not the process cwd
+    // The process already runs in `cwd`, so no `--dir` (OpenCode v2 dropped it). v2 also dropped `--variant`: it takes `provider/model#variant`.
+    const v2 = this.opts.harness === "opencode" && openCodeMajor(file, env, Boolean(this.opts.exec)) >= 2;
+    const ocModel = this.model ? (v2 && req.effort ? `${this.model}#${req.effort}` : this.model) : "";
+    const args = this.opts.harness === "opencode" ? ["run", "--format", "json", ...(ocModel ? ["--model", ocModel] : []), ...(!v2 && req.effort ? ["--variant", req.effort] : [])] : ["-p", "--output-format", "json", ...(this.model ? ["--model", this.model] : [])];
     if (this.opts.harness === "claude-code") {
       // Running `claude -p` from inside a Claude Code session is refused unless these are unset.
       delete env.CLAUDECODE;
@@ -100,6 +104,25 @@ export class HarnessClient implements LlmClient {
     if (req.json && parsed.text) result.json = extractJson(parsed.text);
     return result;
   }
+}
+
+const majors = new Map<string, number>();
+/** Major version of the OpenCode binary (cached). `AGENT_EVAL_OPENCODE_MAJOR` overrides; an injected exec (tests) or an unreadable version means 1. */
+function openCodeMajor(file: string, env: NodeJS.ProcessEnv, injected: boolean): number {
+  const forced = Number(env.AGENT_EVAL_OPENCODE_MAJOR);
+  if (Number.isInteger(forced) && forced > 0) return forced;
+  if (injected) return 1;
+  const known = majors.get(file);
+  if (known !== undefined) return known;
+  let major = 1;
+  try {
+    const out = execFileSync(file, ["--version"], { encoding: "utf8", timeout: 15_000, windowsHide: true, env, stdio: ["ignore", "pipe", "ignore"] });
+    major = Number(/(\d+)\.\d+/.exec(out)?.[1]) || 1;
+  } catch {
+    // an old or odd binary: assume the v1 command line
+  }
+  majors.set(file, major);
+  return major;
 }
 
 function classify(detail: string): LlmError["kind"] {

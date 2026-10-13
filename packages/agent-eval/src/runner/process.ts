@@ -27,22 +27,28 @@ function winQuote(value: string): string {
  * On Windows `.cmd`/`.bat` shims go through `cmd /s /c` with one quoted
  * command line so prompt text cannot be reparsed as extra commands.
  */
-export function spawnArgv(exe: string, args: string[]): ChildProcess {
+export function spawnArgv(exe: string, args: string[], cwd?: string): ChildProcess {
   const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
+  // OpenCode 2 takes its working directory from $PWD (set by Git Bash / MSYS shells) before the real cwd, so keep the two in step.
+  const env = cwd ? { ...process.env, PWD: cwd } : undefined;
   if (/\.(mjs|cjs|js)$/i.test(exe)) {
-    return spawn(process.execPath, [exe, ...args], { stdio, detached: process.platform !== 'win32' });
+    return spawn(process.execPath, [exe, ...args], { stdio, cwd, env, detached: process.platform !== 'win32' });
   }
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
     const comspec = process.env['ComSpec'] || 'cmd.exe';
     const command = [exe, ...args].map(winQuote).join(' ');
     return spawn(comspec, ['/d', '/s', '/c', command], {
       stdio,
+      cwd,
+      env,
       windowsHide: true,
       windowsVerbatimArguments: true,
     });
   }
   return spawn(exe, args, {
     stdio,
+    cwd,
+    env,
     detached: process.platform !== 'win32',
   });
 }
@@ -81,13 +87,14 @@ export function runTimedProcess(
   args: string[],
   timeoutMs: number,
   signal?: AbortSignal,
+  cwd?: string,
 ): Promise<TimedSpawnResult> {
   return new Promise((resolvePromise, reject) => {
     if (signal?.aborted) {
       reject(new Error('Run cancelled'));
       return;
     }
-    const child = spawnArgv(exe, args);
+    const child = spawnArgv(exe, args, cwd);
     let stdout = '';
     let stderr = '';
     let settled = false;

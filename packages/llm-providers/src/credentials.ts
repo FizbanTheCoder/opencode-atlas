@@ -65,7 +65,8 @@ ode_modulesopencode-aiin` is preferred over the `.cmd` shim (which needs a shel
 export function findExecutable(bin: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir(), platform = process.platform): string | undefined {
   const exts = platform === "win32" ? [".exe", ".cmd", ".bat"] : [""];
   const dirs: string[] = [];
-  if (platform === "win32" && env.APPDATA && bin === "opencode") dirs.push(path.join(env.APPDATA, "npm", "node_modules", "opencode-ai", "bin"));
+  // OpenCode 2 is the npm package `@opencode/cli`, OpenCode 1 is `opencode-ai`; both ship a real .exe next to the shim.
+  if (platform === "win32" && env.APPDATA && bin === "opencode") for (const pkg of [["@opencode", "cli"], ["opencode-ai"]]) dirs.push(path.join(env.APPDATA, "npm", "node_modules", ...pkg, "bin"));
   dirs.push(...(env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean));
   dirs.push(path.join(home, ".local", "bin"));
   if (platform === "win32" && env.APPDATA) dirs.push(path.join(env.APPDATA, "npm"));
