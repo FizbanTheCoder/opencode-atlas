@@ -4,7 +4,7 @@ import net from 'node:net';
 import type { AgentRunner } from './interface.js';
 import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { parseOpenCodeTrace } from './trace-parse.js';
-import { resolveOpenCodeExecutable } from './opencode-bin.js';
+import { opencodeMajor, resolveOpenCodeExecutable } from './opencode-bin.js';
 import { stripAnsi } from '../reporter/ansi.js';
 import {
   buildCheckpointContinuation,
@@ -262,20 +262,22 @@ export function prepareOpenCodePrompt(prompt: string, config: RunConfig): string
  * Build `opencode run` argv (excluding the executable). `--agent` is omitted
  * for skill and subagent modes: skills are inlined, and subagents cannot be
  * selected as the primary `--agent`. Pass `sessionId` to continue an existing
- * orchestrator session past a human checkpoint (`opencode run --session`).
+ * orchestrator session past a human checkpoint (`opencode run --session`). With `major >= 2` (OpenCode 2) there is no `--dir`
+ * (the caller starts the process in `config.cwd`) and the running server is attached with `--server`.
  */
 export function buildOpenCodeCliArgs(
   prompt: string,
   config: RunConfig,
   server?: string,
   sessionId?: string,
+  major = 1,
 ): string[] {
   const args = ['run', '--format', 'json', '--auto'];
   // When continuing an existing session, the session already has a cwd. Passing
   // `--dir` again can break continuation when the server canonicalizes the path
   // differently than the client provides (leading to "Session not found").
-  if (!sessionId && config.cwd) args.push('--dir', config.cwd);
-  if (server) args.push('--attach', server);
+  if (major < 2 && !sessionId && config.cwd) args.push('--dir', config.cwd);
+  if (server) args.push(major >= 2 ? '--server' : '--attach', server);
   if (config.model) args.push('--model', config.model);
   if (sessionId) {
     args.push('--session', sessionId.trim());
@@ -298,6 +300,10 @@ export function formatOpenCodeFailure(code: number | null, stderr: string, stdou
   return `opencode run exited ${String(code)}: ${detail}`;
 }
 
+/**
+ * The message of the first fatal `{"type":"error"}` event. v1 sends `error: { name, data: { message } }`, v2 `error: { type, message }`.
+ * v2 also emits `aborted` ("Step interrupted") in the middle of runs that go on to finish — that one is not an error.
+ */
 function extractJsonErrorMessage(text: string): string | undefined {
   for (const line of text.split(/\r?\n/)) {
     const s = line.trim();
@@ -305,18 +311,38 @@ function extractJsonErrorMessage(text: string): string | undefined {
     try {
       const parsed = JSON.parse(s) as {
         type?: string;
-        error?: { name?: string; data?: { message?: string; ref?: string } };
+        error?: { name?: string; type?: string; message?: string; data?: { message?: string; ref?: string } };
       };
-      const data = parsed.error?.data;
-      if (parsed.type === 'error' && data?.message) {
-        const ref = data.ref ? ` (${data.ref})` : '';
-        return `${parsed.error?.name ?? 'Error'}: ${data.message}${ref}`;
-      }
+      if (parsed.type !== 'error') continue;
+      const e = parsed.error;
+      if (e?.type === 'aborted') continue;
+      const message = e?.data?.message ?? e?.message;
+      if (!message) continue;
+      const ref = e?.data?.ref ? ` (${e.data.ref})` : '';
+      return `${e?.name ?? e?.type ?? 'Error'}: ${message}${ref}`;
     } catch {
       /* not json */
     }
   }
   return undefined;
+}
+
+/** OpenCode 2 can exit 1 after an interrupted step although the run finished: the stream ends with a `stop` finish and has text. */
+export function finishedDespiteExit(stdout: string): boolean {
+  let lastReason: string | undefined;
+  let text = false;
+  for (const line of stdout.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s.startsWith('{')) continue;
+    try {
+      const ev = JSON.parse(s) as { type?: string; part?: { type?: string; reason?: string; text?: string } };
+      if (ev.part?.type === 'text' && ev.part.text) text = true;
+      if (ev.type === 'step_finish' || ev.part?.type === 'step-finish') lastReason = ev.part?.reason;
+    } catch {
+      /* not json */
+    }
+  }
+  return text && lastReason === 'stop';
 }
 
 function normalizeServerUrl(server: string): URL | undefined {
@@ -392,7 +418,8 @@ export class OpenCodeCliRunner implements AgentRunner {
     let nextPrompt = prompt;
     let lastExitCode: number | null = null;
     let errorMessage: string | undefined;
-    const args = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
+    const major = await opencodeMajor(exe);
+    const args = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId, major);
 
     if (this.opts.server) {
       await assertAttachServerReachable(this.opts.server);
@@ -402,8 +429,8 @@ export class OpenCodeCliRunner implements AgentRunner {
       while (true) {
         const elapsedMs = Number(process.hrtime.bigint() - startTime) / 1e6;
         const remaining = Math.max(1_000, timeoutMs - elapsedMs);
-        const currentArgs = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId);
-        const result = await runTimedProcess(exe, currentArgs, remaining, config.signal);
+        const currentArgs = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId, major);
+        const result = await runTimedProcess(exe, currentArgs, remaining, config.signal, major >= 2 ? config.cwd : undefined);
 
         allStderr += result.stderr;
         lastExitCode = result.code;
@@ -417,7 +444,7 @@ export class OpenCodeCliRunner implements AgentRunner {
           throw new Error(`opencode run reported an error: ${jsonErr}`);
         }
 
-        if (result.code !== 0) {
+        if (result.code !== 0 && !(major >= 2 && finishedDespiteExit(result.stdout))) {
           combinedStdout = combinedStdout || result.stdout;
           throw new Error(formatOpenCodeFailure(result.code, result.stderr, result.stdout));
         }

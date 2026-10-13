@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
-import { resolveOpenCodeExecutable } from '../runner/opencode-bin.js';
+import { opencodeMajor, resolveOpenCodeExecutable } from '../runner/opencode-bin.js';
 import type { Session } from './model.js';
 import { parseSession } from './parse.js';
 import { assertSessionId } from './store.js';
 
 /**
- * Imports a session by id with the local OpenCode CLI (`opencode export <id>`) — read-only, no network, no shell (arguments are an
+ * Imports a session by id with the local OpenCode CLI (`opencode export <id>`, `opencode session export <id>` on OpenCode 2) — read-only, no network, no shell (arguments are an
  * array, the id is validated). The **non-sanitized** export is used on purpose: `--sanitize` blanks tool inputs and metadata,
  * which removes the subagent names and child-session ids this analysis links to the graph; secrets are masked by the parser.
  * Child sessions are fetched recursively (depth ≤ 3, at most 30 sessions per import).
@@ -13,19 +13,21 @@ import { assertSessionId } from './store.js';
 
 export type ExportFn = (sessionId: string, cwd: string) => Promise<string>;
 
-export const defaultExport: ExportFn = (sessionId, cwd) =>
-  new Promise((resolvePromise, reject) => {
-    const exe = resolveOpenCodeExecutable();
+export const defaultExport: ExportFn = async (sessionId, cwd) => {
+  const exe = resolveOpenCodeExecutable();
+  const verb = (await opencodeMajor(exe)) >= 2 ? ['session', 'export'] : ['export'];
+  return new Promise((resolvePromise, reject) => {
     const viaCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe);
     const file = viaCmd ? 'cmd' : exe;
-    const args = viaCmd ? ['/c', exe, 'export', sessionId] : ['export', sessionId];
+    const args = viaCmd ? ['/c', exe, ...verb, sessionId] : [...verb, sessionId];
     execFile(file, args, { cwd, timeout: 90_000, maxBuffer: 128 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
       if (err) {
         const hint = /ENOENT/.test(String(err)) ? ' (is the opencode CLI installed and on PATH?)' : '';
-        reject(new Error(`opencode export ${sessionId} failed: ${String(stderr || err.message).trim().slice(0, 300)}${hint}`));
+        reject(new Error(`opencode ${verb.join(' ')} ${sessionId} failed: ${String(stderr || err.message).trim().slice(0, 300)}${hint}`));
       } else resolvePromise(stdout);
     });
   });
+};
 
 export interface ImportResult {
   sessions: Session[];

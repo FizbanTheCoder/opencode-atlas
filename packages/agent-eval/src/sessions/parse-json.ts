@@ -1,6 +1,7 @@
 import { EMPTY_TOKENS, addTokens, type Session, type TokenCounts, type ToolCall, type ToolStatus, type Turn } from './model.js';
 import { maskSecretsDeep, maskSecretsInText } from './redact.js';
 import { assignStages } from './stage.js';
+import { isOpenCodeV2Export, openCodeV2ToV1 } from './parse-json-v2.js';
 import { MAX_TEXT_CHARS, MAX_TOOL_INPUT_CHARS, MAX_TOOL_OUTPUT_CHARS, cap, stableStringify } from './util.js';
 
 type Obj = Record<string, unknown>;
@@ -59,10 +60,10 @@ function toolCall(part: Obj, turnIndex: number, n: number): ToolCall {
   if (tool === 'task') {
     const sub = str(input['subagent_type']);
     if (sub) call.subagent = sub;
-    const child = str(metadata['sessionId']) ?? /<task id="(ses_[A-Za-z0-9]+)"/.exec(rawOutput)?.[1];
+    const child = str(metadata['sessionId']) ?? str(metadata['sessionID']) ?? /<task id="(ses_[A-Za-z0-9]+)"/.exec(rawOutput)?.[1];
     if (child) call.childSessionId = child;
   } else if (tool === 'skill') {
-    const name = str(input['name']) ?? str(input['skill']);
+    const name = str(input['name']) ?? str(input['skill']) ?? str(input['id']);
     if (name) call.skill = name;
   }
   return call;
@@ -72,7 +73,9 @@ function toolCall(part: Obj, turnIndex: number, n: number): ToolCall {
  * Parses the JSON of `opencode export <sessionID>` (the full, non-sanitized form — `--sanitize` blanks tool inputs and metadata,
  * which removes the subagent names this tool links to the graph). Unknown shapes become warnings, never exceptions.
  */
-export function parseOpenCodeJson(raw: unknown): Session {
+export function parseOpenCodeJson(input: unknown): Session {
+  const sourceMessages = isObj(input) && Array.isArray(input['messages']) ? input['messages'].filter((m) => !(isObj(m) && m['type'] === 'idle')).length : 0;
+  const raw = isOpenCodeV2Export(input) ? openCodeV2ToV1(input as Obj) : input;
   if (!isObj(raw) || !isObj(raw['info']) || !Array.isArray(raw['messages'])) throw new Error('not an OpenCode session export (expected { info, messages })');
   const info = raw['info'];
   const warnings: string[] = [];
@@ -158,6 +161,7 @@ export function parseOpenCodeJson(raw: unknown): Session {
     }
     turns.push(turn);
   }
+  if (sourceMessages > 0 && turns.length === 0) throw new Error('no readable messages in this session export (an unsupported OpenCode export format?)');
   if (unknownParts.size) warnings.push(`unrecognised part types ignored: ${[...unknownParts].join(', ')}`);
 
   assignStages(turns);

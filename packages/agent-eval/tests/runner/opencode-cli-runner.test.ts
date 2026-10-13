@@ -171,6 +171,7 @@ describe('OpenCodeCliRunner (stub executable)', () => {
         'import { writeFileSync } from "node:fs";',
         'import { join } from "node:path";',
         'const args = process.argv.slice(2);',
+        'if (args[0] === "--version") process.exit(0);', // the version probe must not run the stub body
         'let dir = ".";',
         'for (let i = 0; i < args.length; i++) {',
         '  if (args[i] === "--dir") dir = args[i + 1] ?? dir;',

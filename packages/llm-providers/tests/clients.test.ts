@@ -154,14 +154,14 @@ describe("HarnessClient", () => {
     expect(parseClaudeResult("garbage").error).toMatch(/unparseable/);
   });
 
-  it("opencode: argv (run --format json --dir --model), prompt on stdin with system + schema; result from the fixture", async () => {
+  it("opencode: argv (run --format json --model, cwd instead of --dir), prompt on stdin with system + schema; result from the fixture", async () => {
     const exec = vi.fn<HarnessExec>(async () => ({ code: 0, stdout: fixture("opencode-run.jsonl"), stderr: "", timedOut: false }));
     const c = new HarnessClient({ harness: "opencode", model: "opencode/gpt-5-nano", executable: "/bin/opencode", cwd: "/scratch", exec, env: {} });
     const r = await c.complete({ system: "be terse", messages: [{ role: "user", content: "say pong" }], json: schema });
     expect(exec).toHaveBeenCalledTimes(1);
     const [file, args, stdin, opts] = exec.mock.calls[0]!;
     expect(file).toBe("/bin/opencode");
-    expect(args).toEqual(["run", "--format", "json", "--dir", "/scratch", "--model", "opencode/gpt-5-nano"]);
+    expect(args).toEqual(["run", "--format", "json", "--model", "opencode/gpt-5-nano"]);
     expect(stdin).toMatch(/Do not use any tools/);
     expect(stdin).toMatch(/<system>\nbe terse\n<\/system>/);
     expect(stdin).toMatch(/say pong/);
@@ -169,6 +169,13 @@ describe("HarnessClient", () => {
     expect(opts.cwd).toBe("/scratch");
     expect(r).toMatchObject({ text: "pong", provider: "opencode", model: "opencode/gpt-5-nano", stopReason: "end_turn", usage: { input: 13836, output: 24, cost: 0.000727 } });
     expect(r.json).toBeUndefined(); // "pong" is not JSON — caller decides
+  });
+
+  it("opencode v2: effort becomes model#variant (no --variant)", async () => {
+    const exec = vi.fn<HarnessExec>(async () => ({ code: 0, stdout: fixture("opencode-run.jsonl"), stderr: "", timedOut: false }));
+    const c = new HarnessClient({ harness: "opencode", model: "opencode/gpt-5-nano", executable: "/bin/opencode", cwd: "/scratch", exec, env: { AGENT_EVAL_OPENCODE_MAJOR: "2" } });
+    await c.complete({ messages: [{ role: "user", content: "hi" }], effort: "high" });
+    expect(exec.mock.calls[0]![1]).toEqual(["run", "--format", "json", "--model", "opencode/gpt-5-nano#high"]);
   });
 
   it("claude-code: `-p --output-format json --model`, nested-session env vars stripped; failures become LlmError", async () => {

@@ -122,7 +122,7 @@ Agents that create or edit code can otherwise leak side effects into the project
 
 Each `repeats` execution is a separate `prepareWorkspace()` call. Specs can set `runner.isolation` and `runner.parallel` (the dashboard does not pass `--parallel`; the runner takes the max spec `parallel`). CLI flags still win.
 
-Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode run --dir` (attaching to a running `opencode serve` when `runner.server` is set). Config equivalents: `runner.isolation`, `runner.parallel`. The legacy fixed-cwd server runner remains available with `runner.exec: server`.
+Under the hood the OpenCode agent runs IN the (isolated) workspace via `opencode run --dir` (attaching to a running `opencode serve` when `runner.server` is set). **OpenCode 2** is supported: it has no `--dir` / `--attach`, so the process is started in the workspace (with `$PWD` set to it — v2 reads its directory from there) and `--server` is used instead; the version is detected with `opencode --version` (override: `AGENT_EVAL_OPENCODE_MAJOR=1|2`). Session import uses `opencode session export <id>` on v2 and reads both export formats. Judges that use `opencode serve` over HTTP (`runner.server` + `llm-judge`) talk to the v1 API and are not verified against v2 — use the library judge (`opencode run`) instead. Config equivalents: `runner.isolation`, `runner.parallel`. The legacy fixed-cwd server runner remains available with `runner.exec: server`.
 
 On Windows, `opencode run` is invoked as `opencode.cmd` (Node cannot spawn the extensionless npm shim). Override with `AGENT_EVAL_OPENCODE_BIN`. Specs whose agent or skill is missing from `--project-dir/.opencode` are skipped, so stubs like `example-agent` never run against a real project.
 
