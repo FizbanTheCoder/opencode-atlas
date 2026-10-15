@@ -74,7 +74,7 @@ export interface GitInfo {
 }
 
 /** Agent execution backend that produced a run (`opencode` | `copilot` | `claude` | `cli`). */
-export type RunBackend = 'opencode' | 'copilot' | 'claude' | 'cli';
+export type RunBackend = 'opencode' | 'copilot' | 'claude' | 'cli' | 'voice';
 
 /** Complete result of an evaluation run. */
 export interface RunResult {

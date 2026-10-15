@@ -1,0 +1,45 @@
+# A voice spec for the example shop assistant (chat-service/server.mjs): a spoken question goes in, the spoken answer is judged.
+# Start the service first:  node chat-service/server.mjs     Run (Voice page -> Run, or CLI):
+#   agent-eval voice run shop-assistant.voice.yaml --project examples/audio-chat-project --no-judge
+# The run is listed on the Voice page AND under Runs (runner: voice), with the question and the answer to play.
+name: shop-assistant
+description: A customer asks the shop assistant by voice; the spoken answer is checked.
+agent:
+  type: http
+  url: http://127.0.0.1:8787/chat
+  requestAs: json
+  audioField: audio
+  replyAs: json
+  replyAudioPath: audio
+  replyTextPath: reply_text
+  heardPath: heard
+  metaPath: meta
+
+defaults:
+  assert:
+    - { type: audible }
+    - { type: same_language_as_input }
+    - { type: no_machine_speech }
+    - { type: max_words, max: 30 }
+
+cases:
+  - id: pl-hours
+    lang: pl
+    say: "O której godzinie jesteście otwarci?"
+    assert:
+      - { type: heard_wer, max: 0.4 }
+      - { type: transcript_contains, any: ["ósmej", "osmej", "8"] }
+      - { type: meta_includes, path: intent, value: opening-hours }
+
+  - id: en-hello
+    lang: en
+    say: "Hello there"
+    assert:
+      - { type: transcript_contains, any: ["hello", "help"] }
+
+  # Your own voice: record a question on the Voice page (Recordings -> Record) and add a case that uses it:
+  # - id: my-question
+  #   lang: pl
+  #   audio: recordings/mic-....wav
+  #   assert:
+  #     - { type: transcript_contains, any: ["..."] }
