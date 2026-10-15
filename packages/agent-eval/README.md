@@ -451,6 +451,39 @@ agent-eval skill print ...                                                      
 
 Installing never writes into a project marked `readOnly` in `agent-eval.projects.json` (use `--global` or `--skills-dir`), and never overwrites a different existing file without `--force`. Re-install after moving the project, the evals or the database.
 
+## Audio in classic evals (optional)
+
+A classic eval can **send a voice sample to the agent** and / or **check audio the agent produces** — for example someone speaks and gets the answer as text. Nothing changes for specs that do not use these fields. It needs a speech engine (local Piper + Whisper, `mock` for dry runs, opt-in OpenAI): see [docs/voice-addon.md](../../docs/voice-addon.md) for the one-time local setup; the voice add-on itself does **not** have to be switched on. Check the engine with `agent-eval voice doctor`, make a sample with `agent-eval voice say "…" --out q.wav --lang pl`, hear one with `agent-eval voice hear q.wav`.
+
+```yaml
+test_cases:
+  - id: spoken-add
+    audio:                          # the input: a sentence to speak ...
+      say: "Ile to jest siedemnaście plus dwadzieścia pięć?"
+      lang: pl
+      # file: recordings/question.wav   # ... or a recording (looked up in the evals directory, then the project)
+      # deliver: transcript             # transcript (default) | attach | both
+      # prompt: 'The customer said: "{{transcript}}". Reply briefly.'
+    audio_reply:                    # optional: a file the agent must produce (relative to its working directory)
+      file: out/answer.wav
+      lang: pl
+    assert:
+      - type: contains              # classic checks on the agent's text reply
+        value: "42"
+      - type: audio                 # checks on the sample that was sent ...
+        audio_check: input_intelligible
+      - type: audio                 # ... and on the audio the agent produced
+        audio_check: transcript_contains
+        any: ["42", "czterdzieści dwa"]
+      - { type: audio, audio_check: language, is: pl }
+      - { type: audio, audio_check: duration_s, max: 8 }
+```
+
+* **Input.** By default the agent receives the **transcript as text** (what a voice front-end does; `prompt` of the case, if given, comes first). `deliver: attach` sends the audio file itself with `opencode run --file` (the model must accept audio; other runners get the file path in the prompt), `both` does both. The prompt that was really sent is stored as the case's prompt.
+* **Reply audio.** `audio_reply.file` is read after the agent finished, from its working directory (the isolated copy when isolation is on). A missing or unreadable file fails every reply check with the reason; text checks are unaffected.
+* **`type: audio` checks** (`audio_check`) are the voice add-on's: `transcript_contains` (`value` / `any` / `all`), `transcript_regex`, `language`, `same_language_as_input`, `input_intelligible`, `text_audio_wer` (the agent's text reply vs what the audio says), `duration_s`, `max_words`, `silence_ratio`, `longest_pause_ms`, `audible`, `no_clipping`, `no_machine_speech`, `latency_ms` (the agent's run time) and `llm_judge` (`rubric` / `preset` / `facts` — the classic judge model). A check that cannot apply is shown as `skipped: …` and passes.
+* `provider` (`local` | `mock` | `openai`) per input / reply, default `AGENT_EVAL_SPEECH` or `local`; the local engine starts a Python worker once per run. Recordings of real people are personal data: keep them out of the repository.
+
 ## Session analysis
 
 Recorded OpenCode sessions (the `opencode export <id>` JSON, or the markdown export from the TUI) can be imported and analysed: rule-based findings, 33 rules (raw JSON as the final reply, confused or repeating or correcting user, answer in the wrong language, tool errors and malformed tool calls, repeated calls, ping-pong, retries without change, subagent contract breaks, success claimed after a failure, files reported but never written, secrets / denied permissions / destructive commands, truncated or aborted turns, large outputs, fat baseline context, context bloat, slow turns, declared-but-unused skills/delegations ...), the stage and agent each one happened in, real token/cost/time per agent, stage and delegation, and eval drafts built from the findings (assertions for raw-JSON replies, forbidden delegations, loops, wrong reply language, leaked internal markup, secrets, missing required steps, skipped stages and files reported but never written; what no assertion can express is listed as not covered). Findings are hypotheses with evidence and a recommendation, not verdicts. Rule catalogue and design: `docs/tasks/session-analysis.md`.

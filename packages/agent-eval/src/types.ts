@@ -129,7 +129,8 @@ export interface AssertionDef {
     | 'trajectory-judge'
     | 'delegation'
     | 'no-forbidden-writes'
-    | 'atlas-consistency';
+    | 'atlas-consistency'
+    | 'audio';
   value?: string;
   pattern?: string;
   schema?: Record<string, unknown>;
@@ -165,6 +166,45 @@ export interface AssertionDef {
   check?: AtlasCallKind[];
   /** Accept a prose `@mention` edge (atlas D-2, direction unknown) as a declaration. Default false: surfaces the gap. */
   allow_mentions?: boolean;
+  // --- audio (optional: checks on the voice sample sent to the agent and / or the audio reply it produced) ---
+  /** Which audio check: any of the voice checks (`transcript_contains`, `language`, `duration_s`, `silence_ratio`, `audible`, `input_intelligible`, `llm_judge` …). */
+  audio_check?: string;
+  any?: string[];
+  all?: string[];
+  flags?: string;
+  is?: string;
+  path?: string;
+  max?: number;
+  min?: number;
+  minRmsDb?: number;
+  preset?: 'relevance' | 'grounded' | 'concise' | 'polite';
+  facts?: string;
+  minScore?: number;
+}
+
+/**
+ * A spoken input for a test case (optional): a recording (`file`) or a sentence to be spoken by a speech engine (`say`).
+ * By default the agent receives the **transcript** as text (what a voice front-end does); `deliver: attach` sends the audio file
+ * itself (the agent / model must accept audio), `both` does both.
+ */
+export interface AudioInputDef {
+  /** A recording; relative paths are looked up in the evals directory, then in the project. */
+  file?: string;
+  /** A sentence to speak (text-to-speech) instead of a recording. */
+  say?: string;
+  lang?: string;
+  deliver?: 'transcript' | 'attach' | 'both';
+  /** Text template for the prompt: `{{transcript}}` and `{{file}}` are replaced. Without it the transcript is the prompt. */
+  prompt?: string;
+  /** Speech engine: local | mock | openai (default: AGENT_EVAL_SPEECH or local). */
+  provider?: string;
+}
+
+/** An audio file the agent is expected to produce (optional), relative to the run's working directory. */
+export interface AudioReplyDef {
+  file: string;
+  lang?: string;
+  provider?: string;
 }
 
 /** Prompt family for `trajectory-judge` (modelled on openevals' TRAJECTORY_ACCURACY / CORRECTNESS / PLAN_ADHERENCE / LAZINESS). */
@@ -197,7 +237,12 @@ export interface TrajectoryJudgeResult {
 export interface TestCaseDef {
   id: string;
   description?: string;
+  /** The text sent to the agent; may be empty when `audio` supplies the input. */
   prompt: string;
+  /** Optional spoken input (a recording or a sentence to speak). */
+  audio?: AudioInputDef;
+  /** Optional audio the agent must produce; the `audio` assertions then check it. */
+  audio_reply?: AudioReplyDef;
   assert: AssertionDef[];
   tags?: string[];
   repeats?: number;
@@ -302,6 +347,8 @@ export interface RunConfig {
   allowedTools?: string[];
   /** Claude Code runner: `--permission-mode` override. */
   permissionMode?: string;
+  /** Files to attach to the message (an audio sample with `audio.deliver: attach`); runners that cannot attach mention them in the prompt. */
+  attachments?: string[];
 }
 
 /** Application configuration (agent-eval.config.yaml). */

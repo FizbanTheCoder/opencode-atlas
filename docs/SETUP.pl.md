@@ -280,6 +280,8 @@ postępuj według [voice-addon.md](voice-addon.md) (jednorazowa konfiguracja lok
 polski i angielski, Whisper). Uwaga: zapis ustawień dodatku w starszych wersjach dashboardu usuwał pole `specsDir`; używaj
 aktualnej wersji.
 
+Próbki głosowe i asercje dźwiękowe działają też w zwykłych evalach (`audio:` / `audio_reply:` / `type: audio` w `*.eval.yaml`) z tą samą lokalną konfiguracją mowy, bez włączania dodatku: sekcja README *Audio in classic evals*.
+
 ### E3. Niech OpenCode sam uruchamia evale (verify + skill)
 `agent-eval skill install --project-dir <projekt> --evals-dir <evale> --with-command` zapisuje skill dla OpenCode (i komendę `/verify-evals`),
 który mówi agentowi, żeby uruchomił świeżo napisany eval (`agent-eval verify --changed`) i po poprawce zrobił test regresji

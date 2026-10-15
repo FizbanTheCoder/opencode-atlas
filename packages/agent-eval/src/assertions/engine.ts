@@ -13,6 +13,8 @@ import { assertTrajectoryJudge } from './trajectory-judge.js';
 import { assertDelegation } from './delegation.js';
 import { assertNoForbiddenWrites } from './no-forbidden-writes.js';
 import { assertAtlasConsistency } from './atlas-consistency.js';
+import { assertAudio } from './audio.js';
+import type { AudioEvalContext } from '../audio/eval-audio.js';
 import type { Judge } from './judge.js';
 import type { AtlasGraph } from 'opencode-atlas';
 import { buildProjectGraph } from '../discovery/atlas-adapter.js';
@@ -30,6 +32,10 @@ export interface AssertionContext {
    * When omitted it is built from `cwd` on first use (once per `runAssertions` call).
    */
   graph?: AtlasGraph;
+  /** Optional audio of the test case (spoken input, audio reply) for `type: audio` assertions. */
+  audio?: AudioEvalContext;
+  /** How long the agent took (ms), for latency checks of `type: audio`. */
+  durationMs?: number;
 }
 
 /** Assertion types that need the static atlas graph. */
@@ -146,6 +152,10 @@ export async function runAssertions(
         results.push(
           assertFileContains(def.file ?? '', def.value, def.pattern, ctx.cwd),
         );
+        break;
+
+      case 'audio':
+        results.push(await assertAudio(def, { audio: ctx.audio, replyText: output, ...(ctx.durationMs !== undefined ? { durationMs: ctx.durationMs } : {}), ...(ctx.judge ? { judge: ctx.judge } : {}) }));
         break;
 
       case 'trajectory-judge':

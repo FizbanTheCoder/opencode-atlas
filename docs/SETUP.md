@@ -273,6 +273,8 @@ button always shows what it would send and to which provider/model, and sends no
 Off by default; per project. Switch it on in the dashboard (**Add-ons**) or `agent-eval voice enable --project …`, then follow
 [voice-addon.md](voice-addon.md) (a one-time local speech setup: Python 3.13, ~1 GB, Polish and English voices, Whisper).
 
+Voice samples and audio assertions also work in ordinary evals (`audio:` / `audio_reply:` / `type: audio` in a `*.eval.yaml`) with the same local speech setup, no add-on needed: README section *Audio in classic evals*.
+
 ### E3. Let OpenCode run the evals itself (verify + skill)
 `agent-eval skill install --project-dir <project> --evals-dir <evals> --with-command` writes an OpenCode skill (and `/verify-evals`) that tells
 an agent to run an eval it has just written (`agent-eval verify --changed`) and to run the regression check after a fix

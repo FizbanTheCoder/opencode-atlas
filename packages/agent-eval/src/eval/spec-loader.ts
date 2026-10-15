@@ -44,6 +44,7 @@ const AssertionDefSchema = z.object({
     'delegation',
     'no-forbidden-writes',
     'atlas-consistency',
+    'audio',
   ]),
   value: z.string().optional(),
   pattern: z.string().optional(),
@@ -73,6 +74,19 @@ const AssertionDefSchema = z.object({
   // atlas-consistency
   check: z.array(z.enum(['subagents', 'skills', 'scripts'])).min(1).optional(),
   allow_mentions: z.boolean().optional(),
+  // audio
+  audio_check: z.string().optional(),
+  any: z.array(z.string()).optional(),
+  all: z.array(z.string()).optional(),
+  flags: z.string().optional(),
+  is: z.string().optional(),
+  path: z.string().optional(),
+  max: z.number().optional(),
+  min: z.number().optional(),
+  minRmsDb: z.number().optional(),
+  preset: z.enum(['relevance', 'grounded', 'concise', 'polite']).optional(),
+  facts: z.string().optional(),
+  minScore: z.number().min(0).max(1).optional(),
 }).superRefine((def, ctx) => {
   switch (def.type) {
     case 'contains':
@@ -128,6 +142,9 @@ const AssertionDefSchema = z.object({
         });
       }
       break;
+    case 'audio':
+      requireNonEmpty(ctx, def.audio_check, 'audio_check', 'audio requires audio_check (e.g. transcript_contains, language, duration_s, input_intelligible, llm_judge)');
+      break;
     // no-forbidden-writes: `forbid_paths` optional (falls back to atlas deniedWrites)
     // atlas-consistency: no required fields
     default:
@@ -136,14 +153,44 @@ const AssertionDefSchema = z.object({
 });
 
 /** Zod schema for a test case definition. */
+/** Optional spoken input of a test case: a recording or a sentence to speak. */
+const AudioInputSchema = z.object({
+  file: z.string().min(1).optional(),
+  say: z.string().min(1).optional(),
+  lang: z.string().optional(),
+  deliver: z.enum(['transcript', 'attach', 'both']).optional(),
+  prompt: z.string().optional(),
+  provider: z.enum(['local', 'mock', 'openai']).optional(),
+}).refine((a) => (a.file === undefined) !== (a.say === undefined), { message: 'audio needs exactly one of file (a recording) or say (a sentence to speak)' });
+
+/** Optional audio the agent must produce (a file in the run's working directory). */
+const AudioReplySchema = z.object({
+  file: z.string().min(1),
+  lang: z.string().optional(),
+  provider: z.enum(['local', 'mock', 'openai']).optional(),
+});
+
 const TestCaseDefSchema = z.object({
   id: z.string(),
   description: z.string().optional(),
-  prompt: z.string(),
+  // may be empty (or absent) when a spoken input supplies the question
+  prompt: z.string().default(''),
+  audio: AudioInputSchema.optional(),
+  audio_reply: AudioReplySchema.optional(),
   assert: z.array(AssertionDefSchema).min(1),
   tags: z.array(z.string()).optional(),
   repeats: z.number().int().positive().optional(),
   pass_threshold: z.number().optional(),
+}).superRefine((tc, ctx) => {
+  if (tc.prompt.trim() === '' && !tc.audio) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'a test case needs a prompt or an audio input', path: ['prompt'] });
+  }
+  if (!tc.audio_reply && tc.assert.some((a) => a.type === 'audio' && a.audio_check !== 'input_intelligible')) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'audio assertions on the reply need audio_reply (the file the agent produces); only input_intelligible works without it', path: ['audio_reply'] });
+  }
+  if (!tc.audio && tc.assert.some((a) => a.type === 'audio' && a.audio_check === 'input_intelligible')) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'audio_check input_intelligible needs an audio input on the test case', path: ['audio'] });
+  }
 });
 
 /** Zod schema for runner configuration. */

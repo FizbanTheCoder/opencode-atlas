@@ -288,6 +288,7 @@ export function buildOpenCodeCliArgs(
   } else if (config.agent && config.mode !== 'skill' && config.mode !== 'subagent') {
     args.push('--agent', config.agent);
   }
+  for (const file of config.attachments ?? []) args.push('--file', file); // `opencode run --file <path>`
   args.push(prepareOpenCodePrompt(prompt, config));
   return args;
 }
@@ -397,6 +398,7 @@ async function assertAttachServerReachable(server: string, timeoutMs = 1500): Pr
  * until a terminal stop or `maxContinues` / timeout budget is exhausted.
  */
 export class OpenCodeCliRunner implements AgentRunner {
+  readonly attaches = true;
   private recorder?: SessionLogRecorder;
 
   constructor(private opts: OpenCodeCliOptions = {}) {
