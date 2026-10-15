@@ -309,6 +309,11 @@ export interface EvalSpec {
    */
   runners?: Array<'opencode' | 'copilot' | 'claude'>;
   runner?: RunnerDef;
+  /**
+   * An agent that is spoken to (audio in, audio out) instead of an OpenCode / Claude / Copilot run: an HTTP service, a command or a
+   * module, the same adapters as the Voice add-on. Every test case then needs `audio:`; `agent` is only a label.
+   */
+  audio_agent?: AudioAgentDef;
   test_cases: TestCaseDef[];
   metrics?: MetricsDef;
   /** Source file name (basename) this spec was loaded from; set by the loader. */
@@ -322,6 +327,25 @@ export interface RunOutput {
   cost: number;
   duration: number;
   trace: TraceEntry[];
+  /** Set by the audio-agent runner: the spoken answer and what the service reported about it. */
+  audio?: AudioAgentReply;
+}
+
+/** `audio_agent:` of a spec; the keys are those of the Voice add-on's `agent:` (`http` needs `url`, `command` needs `command`, `module` needs `path`). */
+export interface AudioAgentDef {
+  type: 'http' | 'command' | 'module';
+  [key: string]: unknown;
+}
+
+export interface AudioAgentReply {
+  /** The agent's answer as an audio file (a temporary file: call `cleanup()` when done). */
+  replyAudio: string;
+  replyText?: string;
+  /** What the agent says it understood (its own speech recognition). */
+  heard?: string;
+  meta?: Record<string, unknown>;
+  timings?: { totalMs: number; firstByteMs?: number; [k: string]: number | undefined };
+  cleanup?: () => void;
 }
 
 /** Configuration for an agent invocation. */
@@ -347,6 +371,8 @@ export interface RunConfig {
   allowedTools?: string[];
   /** Claude Code runner: `--permission-mode` override. */
   permissionMode?: string;
+  /** Language of the spoken input (`audio.lang`), passed to an audio agent. */
+  audioLang?: string;
   /** Files to attach to the message (an audio sample with `audio.deliver: attach`); runners that cannot attach mention them in the prompt. */
   attachments?: string[];
 }

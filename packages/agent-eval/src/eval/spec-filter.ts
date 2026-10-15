@@ -54,6 +54,12 @@ export function checkSpecTargets(spec: EvalSpec, graph: AtlasGraph, index: Atlas
   const warnings: string[] = [];
   let agentId: string | undefined;
 
+  if (spec.audio_agent) {
+    // the system under test is a service / command / module, not an agent of this project: nothing to look up in the atlas graph
+    if (spec.test_cases.some((tc) => !tc.audio)) errors.push('audio_agent: every test case needs `audio:` (a file or a sentence to say)');
+    return { errors, warnings };
+  }
+
   if (spec.mode === 'skill') {
     if (!spec.skill) errors.push('skill mode but no skill name');
     else if (!resolveAtlasNodeId(index, 'skill', spec.skill)) errors.push(`skill "${spec.skill}" not found in project${didYouMean(index, 'skill', spec.skill)}`);

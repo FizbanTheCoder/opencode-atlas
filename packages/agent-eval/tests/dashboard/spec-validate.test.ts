@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { ASSERTION_TYPES } from '../../src/addons/voice/assertions.js';
 import {
   validateSpecContent,
   specFileName,
@@ -178,5 +179,38 @@ describe('validateSpecContent with known targets (atlas graph)', () => {
     const r = validateSpecContent(`agent: anything\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`);
     expect(r).toEqual({ ok: true, errors: [], warnings: [] });
     expect(validateSpecContent(`agent: greeter\nparent: test-wizard\ntest_cases:\n  - id: a\n    prompt: p\n    assert:\n      - type: contains\n        value: x\n`).errors).toEqual(['`parent` is only valid when mode is "subagent".']);
+  });
+});
+
+describe('validateSpecContent: audio', () => {
+  const HEAD = ['description: d', 'test_cases:'];
+  const spec = (...lines: string[]): string => [...lines].join(String.fromCharCode(10));
+
+  it('a spoken case needs no prompt, and an audio_agent spec needs no agent', () => {
+    const v = validateSpecContent(spec('agent: helper', ...HEAD, '  - id: a', '    audio: { say: "hi" }', '    assert: [{ type: contains, value: x }]'));
+    expect(v.errors).toEqual([]);
+    const w = validateSpecContent(spec('audio_agent: { type: http, url: "http://x/y" }', ...HEAD, '  - id: a', '    audio: { say: "hi" }', '    assert: [{ type: audio, audio_check: audible }]'));
+    expect(w.errors).toEqual([]);
+  });
+
+  it('reports the audio mistakes the runner would reject', () => {
+    const v = validateSpecContent(
+      spec('audio_agent: { type: http }', ...HEAD, '  - id: a', '    prompt: hi', '    assert: [{ type: audio, audio_check: nope }]', '  - id: b', '    audio: { say: "x", file: "y.wav" }', '    assert: [{ type: audio, audio_check: audible }]'),
+    );
+    expect(v.errors.join(' | ')).toMatch(/audio_agent\.url/);
+    expect(v.errors.join(' | ')).toMatch(/test_cases\[0\]\.audio is required/);
+    expect(v.errors.join(' | ')).toMatch(/audio_check must be one of/);
+    expect(v.errors.join(' | ')).toMatch(/exactly one of/);
+  });
+
+  it('reply checks need audio_reply or an audio_agent; the known audio checks match the Voice add-on', () => {
+    const v = validateSpecContent(spec('agent: helper', ...HEAD, '  - id: a', '    audio: { say: "hi" }', '    assert: [{ type: audio, audio_check: audible }]'));
+    expect(v.errors.join(' | ')).toMatch(/need `audio_reply`/);
+    const withReply = validateSpecContent(spec('agent: helper', ...HEAD, '  - id: a', '    audio: { say: "hi" }', '    audio_reply: { file: out/a.wav }', '    assert: [{ type: audio, audio_check: audible }]'));
+    expect(withReply.errors).toEqual([]);
+    for (const c of ASSERTION_TYPES) {
+      const ok = validateSpecContent(spec('agent: helper', ...HEAD, '  - id: a', '    audio: { say: "hi" }', '    audio_reply: { file: out/a.wav }', `    assert: [{ type: audio, audio_check: ${c} }]`));
+      expect(ok.errors.filter((e) => /audio_check must be one of/.test(e)), c).toEqual([]);
+    }
   });
 });

@@ -20,7 +20,10 @@ import { CliRunner } from '../runner/cli-runner.js';
 import type { AgentRunner } from '../runner/interface.js';
 import { resolveBackends, type EvalBackend } from '../runner/backends.js';
 import { prepareWorkspace } from '../runner/isolation.js';
-import { closeSpeechProviders, loadAudioReply, prepareAudioInput, type AudioEvalContext } from '../audio/eval-audio.js';
+import { audioAddonOffMessage, closeSpeechProviders, loadAudioReply, prepareAudioInput, setDefaultSpeechProvider, specUsesAudio, type AudioEvalContext } from '../audio/eval-audio.js';
+import { projectsFilePath, voiceAddon } from '../addons/registry.js';
+import type { AgentConfig } from '../addons/voice/agents.js';
+import { AudioAgentRunner } from '../runner/audio-agent-runner.js';
 import { runAssertions } from '../assertions/engine.js';
 import { ClientJudge, OpenCodeJudge } from '../assertions/judge.js';
 import type { ResolvedSettings } from 'llm-providers';
@@ -156,6 +159,20 @@ function agentForRun(spec: EvalSpec, cwd?: string): string | undefined {
   return undefined;
 }
 
+const audioRunners = new WeakMap<EvalSpec, AudioAgentRunner>();
+const openAudioRunners = new Set<AudioAgentRunner>();
+
+/** The runner of a spec with `audio_agent:` (one per spec, so an HTTP / module adapter is set up once). */
+function audioRunnerFor(spec: EvalSpec, baseDir: string): AudioAgentRunner {
+  let r = audioRunners.get(spec);
+  if (!r) {
+    r = new AudioAgentRunner(spec.audio_agent as unknown as AgentConfig, { baseDir, speech: spec.test_cases.find((t) => t.audio?.provider)?.audio?.provider });
+    audioRunners.set(spec, r);
+    openAudioRunners.add(r);
+  }
+  return r;
+}
+
 /**
  * Run a single test case once against the runner, in the given working
  * directory (`cwd`, an isolated workspace when isolation is enabled).
@@ -169,9 +186,10 @@ export async function runTestCase(
   judge?: Judge,
   budgets?: Budgets,
   defaultModel?: string,
-  extras?: { configTimeout?: number; signal?: AbortSignal; evalsDir?: string },
+  extras?: { configTimeout?: number; signal?: AbortSignal; evalsDir?: string; audioAddon?: boolean },
 ): Promise<TestCaseResult> {
   void runIndex;
+  const active: AgentRunner = spec.audio_agent ? audioRunnerFor(spec, extras?.evalsDir ?? cwd ?? process.cwd()) : runner;
   // UUID is the test_cases.id PK. Session logs must use the same value so
   // getSessionLogsForRun (JOIN session_logs.test_case_id = test_cases.id) and
   // dashboard download URLs can find the row. YAML `tc.id` is stored as case_id.
@@ -200,9 +218,14 @@ export async function runTestCase(
   let cleanupAudio = (): void => undefined;
 
   try {
+    // Audio belongs to the Voice add-on: when the caller says it is off, a case that uses audio is an error, never a silent skip.
+    if (extras?.audioAddon === false && (spec.audio_agent || tc.audio || tc.audio_reply || tc.assert.some((a) => a.type === 'audio'))) {
+      throw new Error(audioAddonOffMessage());
+    }
     // Optional spoken input (S27): the agent gets the transcript as text and / or the audio file as an attachment.
     if (tc.audio) {
-      const prepared = await prepareAudioInput(tc.audio, tc.prompt, {
+      // an audio agent is sent the recording itself (the transcript would defeat the point of testing speech in)
+      const prepared = await prepareAudioInput(spec.audio_agent ? { ...tc.audio, deliver: tc.audio.deliver ?? 'attach' } : tc.audio, tc.prompt, {
         caseId: tc.id,
         bases: [extras?.evalsDir, cwd],
         needTranscript: tc.assert.some((a) => a.type === 'audio' && a.audio_check === 'input_intelligible'),
@@ -211,17 +234,35 @@ export async function runTestCase(
       prompt = prepared.prompt;
       audioCtx.input = prepared.context;
       audioCtx.lang = tc.audio.lang;
+      runConfig.audioLang = tc.audio.lang;
       if (prepared.attachments.length > 0) {
-        if (runner.attaches) runConfig.attachments = prepared.attachments;
+        if (active.attaches) runConfig.attachments = prepared.attachments;
         else prompt += `
 
 (Audio file of the user's message: ${prepared.attachments.join(', ')})`; // this runner cannot attach files: name the path
       }
     }
-    const output = await runner.invoke(prompt, runConfig);
-    // Optional audio reply: a file the agent produced in its working directory.
+    const output = await active.invoke(prompt, runConfig);
+    let text = output.output;
+    if (output.audio) {
+      // an audio agent answered: its spoken reply, what it heard, what it reported and its own timings feed the `type: audio` assertions
+      const previous = cleanupAudio;
+      cleanupAudio = (): void => {
+        previous();
+        output.audio?.cleanup?.();
+      };
+      audioCtx.heard = output.audio.heard;
+      audioCtx.meta = output.audio.meta;
+      audioCtx.timings = output.audio.timings;
+    }
+    // Optional audio reply: a file the agent produced in its working directory, or the spoken answer of an audio agent.
     if (tc.audio_reply) audioCtx.reply = await loadAudioReply(tc.audio_reply, cwd);
-    const assertions = await runAssertions(output.output, output.trace, tc.assert, {
+    else if (output.audio) {
+      audioCtx.reply = await loadAudioReply({ file: output.audio.replyAudio, ...(tc.audio?.lang ? { lang: tc.audio.lang } : {}), ...(tc.audio?.provider ? { provider: tc.audio.provider } : {}) }, undefined);
+      // the text assertions (contains / regex / judge) read the words that were spoken
+      if (!text.trim() && 'transcript' in audioCtx.reply) text = audioCtx.reply.transcript.text;
+    }
+    const assertions = await runAssertions(text, output.trace, tc.assert, {
       judge,
       cwd,
       ...(tc.audio || tc.audio_reply ? { audio: audioCtx, durationMs: output.duration } : {}),
@@ -244,7 +285,7 @@ export async function runTestCase(
       status: allPassed ? 'pass' : 'fail',
       description: tc.description,
       prompt,
-      output: output.output,
+      output: text,
       duration: output.duration,
       tokens: output.tokens,
       cost: output.cost,
@@ -357,6 +398,8 @@ interface BackendRunContext {
   git: Awaited<ReturnType<typeof getGitInfo>>;
   /** Where the *.eval.yaml live: relative audio recordings of test cases are looked up here first. */
   evalsDir?: string;
+  /** Is the project's Voice add-on on? Audio in evals needs it. */
+  audioAddon?: boolean;
   onProgress?: (event: ProgressEvent) => void;
   signal?: AbortSignal;
 }
@@ -437,7 +480,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
         judge,
         budgets,
         ctx.defaultModel,
-        { configTimeout: ctx.configTimeout, signal: ctx.signal, ...(ctx.evalsDir ? { evalsDir: ctx.evalsDir } : {}) },
+        { configTimeout: ctx.configTimeout, signal: ctx.signal, ...(ctx.evalsDir ? { evalsDir: ctx.evalsDir } : {}), ...(ctx.audioAddon !== undefined ? { audioAddon: ctx.audioAddon } : {}) },
       );
       completed += 1;
       reportProgress(ctx, {
@@ -751,7 +794,18 @@ export const runCommand = new Command('run')
     });
     for (const w of llm.warnings) console.warn(`  warning (llm settings): ${w}`);
     const git = await getGitInfo(runProjectPath ?? process.cwd());
-    const db = initDatabase(resolveDbPath({ configStorage: config.storage }));
+    const dbPath = resolveDbPath({ configStorage: config.storage });
+    const db = initDatabase(dbPath);
+    // Voice add-on of this project: it switches audio in evals on and names the speech engine.
+    const voice = runProjectPath ? voiceAddon(projectsFilePath(dbPath), runProjectPath) : undefined;
+    const audioAddon = voice !== undefined;
+    if (voice?.provider) setDefaultSpeechProvider(voice.provider);
+    const audioSpecs = audioAddon ? [] : specs.filter(specUsesAudio);
+    if (audioSpecs.length > 0) {
+      console.error(`${audioAddonOffMessage(runProjectPath)}\n  specs that use audio: ${audioSpecs.map((s) => s.sourceFile ?? s.agent ?? '?').join(', ')}`);
+      process.exitCode = 1;
+      return;
+    }
     const recorder = new SessionLogRecorder(db);
     const abort = new AbortController();
     const onAbort = () => abort.abort();
@@ -797,6 +851,7 @@ export const runCommand = new Command('run')
           db,
           git,
           evalsDir,
+          audioAddon,
           signal: abort.signal,
         });
         allResults.push(...results);
@@ -817,6 +872,8 @@ export const runCommand = new Command('run')
 
     process.removeListener('SIGINT', onAbort);
     process.removeListener('SIGTERM', onAbort);
+    for (const r of openAudioRunners) r.close();
+    openAudioRunners.clear();
     closeSpeechProviders(); // the local speech engine is a Python worker; stop it when the run is over
 
     if (!anyBackendRan) {

@@ -451,9 +451,9 @@ agent-eval skill print ...                                                      
 
 Installing never writes into a project marked `readOnly` in `agent-eval.projects.json` (use `--global` or `--skills-dir`), and never overwrites a different existing file without `--force`. Re-install after moving the project, the evals or the database.
 
-## Audio in classic evals (optional)
+## Audio in classic evals (part of the Voice add-on)
 
-A classic eval can **send a voice sample to the agent** and / or **check audio the agent produces** — for example someone speaks and gets the answer as text. Nothing changes for specs that do not use these fields. It needs a speech engine (local Piper + Whisper, `mock` for dry runs, opt-in OpenAI): see [docs/voice-addon.md](../../docs/voice-addon.md) for the one-time local setup; the voice add-on itself does **not** have to be switched on. Check the engine with `agent-eval voice doctor`, make a sample with `agent-eval voice say "…" --out q.wav --lang pl`, hear one with `agent-eval voice hear q.wav`.
+A classic eval can **send a voice sample to the agent** and / or **check audio the agent produces** — for example someone speaks and gets the answer as text. Nothing changes for specs that do not use these fields. It needs a speech engine (local Piper + Whisper, `mock` for dry runs, opt-in OpenAI): see [docs/voice-addon.md](../../docs/voice-addon.md) for the one-time local setup. **Audio in evals is part of the Voice add-on**: it works only in projects where the add-on is on (`agent-eval voice enable --project <dir>`, or Settings → Add-ons in the dashboard); the add-on's `provider` is the default speech engine. With the add-on off, `agent-eval run` refuses the specs that use audio (and names them) instead of ignoring the fields; specs without audio are never affected. Check the engine with `agent-eval voice doctor`, make a sample with `agent-eval voice say "…" --out q.wav --lang pl`, hear one with `agent-eval voice hear q.wav`.
 
 ```yaml
 test_cases:
@@ -482,7 +482,34 @@ test_cases:
 * **Input.** By default the agent receives the **transcript as text** (what a voice front-end does; `prompt` of the case, if given, comes first). `deliver: attach` sends the audio file itself with `opencode run --file` (the model must accept audio; other runners get the file path in the prompt), `both` does both. The prompt that was really sent is stored as the case's prompt.
 * **Reply audio.** `audio_reply.file` is read after the agent finished, from its working directory (the isolated copy when isolation is on). A missing or unreadable file fails every reply check with the reason; text checks are unaffected.
 * **`type: audio` checks** (`audio_check`) are the voice add-on's: `transcript_contains` (`value` / `any` / `all`), `transcript_regex`, `language`, `same_language_as_input`, `input_intelligible`, `text_audio_wer` (the agent's text reply vs what the audio says), `duration_s`, `max_words`, `silence_ratio`, `longest_pause_ms`, `audible`, `no_clipping`, `no_machine_speech`, `latency_ms` (the agent's run time) and `llm_judge` (`rubric` / `preset` / `facts` — the classic judge model). A check that cannot apply is shown as `skipped: …` and passes.
-* `provider` (`local` | `mock` | `openai`) per input / reply, default `AGENT_EVAL_SPEECH` or `local`; the local engine starts a Python worker once per run. Recordings of real people are personal data: keep them out of the repository.
+* `provider` (`local` | `mock` | `openai`) per input / reply, default `AGENT_EVAL_SPEECH`, else the add-on's provider, else `local`; the local engine starts a Python worker once per run. Recordings of real people are personal data: keep them out of the repository.
+
+### An agent you speak to: `audio_agent`
+
+For a chat agent whose input and output are both **sound** — an HTTP service, a command or a module — name where the recording goes and where the answer comes from; the case then only says what to say:
+
+```yaml
+agent: shop-assistant            # just a label
+audio_agent:
+  type: http
+  url: http://127.0.0.1:8787/chat
+  requestAs: json                # POST { "audio": "<base64 wav>", "language": "pl" }   (wav = the raw recording as audio/wav)
+  replyAs: json                  # answer: { "audio": "<base64 wav>", "reply_text": "...", "heard": "...", "meta": { ... } }
+  replyAudioPath: audio
+  replyTextPath: reply_text      # optional: the words the service says it spoke
+  heardPath: heard               # optional: what the service understood (enables heard_wer)
+  metaPath: meta                 # optional: an object about its work (enables meta_includes)
+test_cases:
+  - id: pl-hours
+    audio: { say: "O której godzinie jesteście otwarci?", lang: pl }
+    assert:
+      - { type: audio, audio_check: heard_wer, max: 0.4 }
+      - { type: audio, audio_check: transcript_contains, any: ["ósmej", "8"] }
+      - { type: audio, audio_check: latency_ms, max: 20000 }
+      - { type: contains, value: "poniedziałku" }     # ordinary assertions read the spoken words
+```
+
+The adapters are the Voice add-on's (`http` | `command` with `{in}` `{out}` `{lang}` | `module` exporting `createAgent`). The recording itself is sent (never only its transcript); the agent's spoken answer is transcribed by the speech engine and is the `output` the text assertions see (or `reply_text`, when the service returns it). Every case needs `audio:`, `audio_reply` is not needed, the agent is not looked up in the atlas graph, and no OpenCode run happens. A complete example with a small service to run: [`examples/audio-chat-project`](examples/audio-chat-project/README.md).
 
 ## Session analysis
 

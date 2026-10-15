@@ -55,8 +55,9 @@ export async function assertAudio(def: AssertionDef, ctx: { audio?: AudioEvalCon
     input: audio.input ? { metrics: audio.input.metrics, transcript: audio.input.transcript } : { metrics: EMPTY },
     reply,
     replyText: ctx.replyText || undefined,
-    heard: undefined,
-    timings: ctx.durationMs !== undefined ? { totalMs: ctx.durationMs } : undefined,
+    heard: audio.heard,
+    meta: audio.meta,
+    timings: audio.timings ?? (ctx.durationMs !== undefined ? { totalMs: ctx.durationMs } : undefined),
     judge: ctx.judge,
   };
   const [r] = await evaluate([toVoiceAssertion(def)], vctx);

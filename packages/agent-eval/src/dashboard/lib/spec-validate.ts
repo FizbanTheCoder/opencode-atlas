@@ -166,8 +166,16 @@ export function validateSpecContent(content: string, known?: KnownTargets): Spec
     if (!str('skill')) errors.push('`skill` is required when mode is "skill".');
   } else if (mode === 'command') {
     if (!str('command')) errors.push('`command` is required when mode is "command".');
-  } else if (!str('agent')) {
-    errors.push('`agent` is required (or set `mode: skill` / `mode: command`).');
+  } else if (!str('agent') && !isObject(s['audio_agent'])) {
+    errors.push('`agent` is required (or set `mode: skill` / `mode: command`, or `audio_agent`).');
+  }
+  const audioAgent = s['audio_agent'];
+  if (audioAgent !== undefined) {
+    const a = isObject(audioAgent) ? audioAgent : undefined;
+    const type = a && typeof a['type'] === 'string' ? (a['type'] as string) : undefined;
+    const key = type === 'http' ? 'url' : type === 'command' ? 'command' : type === 'module' ? 'path' : undefined;
+    if (!type || !key) errors.push('`audio_agent.type` must be http, command or module.');
+    else if (typeof a?.[key] !== 'string' || !(a[key] as string).trim()) errors.push(`\`audio_agent.${key}\` is required for type ${type}.`);
   }
   if (str('parent') && mode !== 'subagent') {
     errors.push('`parent` is only valid when mode is "subagent".');
@@ -208,8 +216,26 @@ export function validateSpecContent(content: string, known?: KnownTargets): Spec
       if (typeof t['id'] !== 'string' || !(t['id'] as string).trim()) {
         errors.push(`test_cases[${i}].id is required.`);
       }
-      if (typeof t['prompt'] !== 'string' || !(t['prompt'] as string).trim()) {
-        errors.push(`test_cases[${i}].prompt is required.`);
+      const spoken = isObject(t['audio']);
+      if (!spoken && (typeof t['prompt'] !== 'string' || !(t['prompt'] as string).trim())) {
+        errors.push(`test_cases[${i}].prompt is required (or an \`audio\` input).`);
+      }
+      if (audioAgent !== undefined && !spoken) errors.push(`test_cases[${i}].audio is required when the spec has \`audio_agent\`.`);
+      if (t['audio'] !== undefined) {
+        const au = isObject(t['audio']) ? t['audio'] : {};
+        const given = ['file', 'say'].filter((k) => typeof au[k] === 'string' && (au[k] as string).trim());
+        if (given.length !== 1) errors.push(`test_cases[${i}].audio needs exactly one of \`file\` / \`say\`.`);
+        if (au['deliver'] !== undefined && !['transcript', 'attach', 'both'].includes(String(au['deliver']))) errors.push(`test_cases[${i}].audio.deliver must be transcript, attach or both.`);
+      }
+      if (Array.isArray(t['assert'])) {
+        (t['assert'] as unknown[]).forEach((a, j) => {
+          if (!isObject(a) || a['type'] !== 'audio') return;
+          const check = a['audio_check'];
+          const where = `test_cases[${i}].assert[${j}]`;
+          if (typeof check !== 'string' || !AUDIO_CHECKS.includes(check)) errors.push(`${where}.audio_check must be one of: ${AUDIO_CHECKS.join(', ')}.`);
+          else if (check !== 'input_intelligible' && audioAgent === undefined && !isObject(t['audio_reply'])) errors.push(`${where}: checks on the reply need \`audio_reply\` (or an \`audio_agent\`).`);
+          else if (check === 'input_intelligible' && !spoken) errors.push(`${where}: input_intelligible needs an \`audio\` input on the case.`);
+        });
       }
       if (!Array.isArray(t['assert']) || (t['assert'] as unknown[]).length === 0) {
         errors.push(`test_cases[${i}].assert must be a non-empty list.`);
@@ -242,6 +268,15 @@ export function validateSpecContent(content: string, known?: KnownTargets): Spec
 
   return { ok: errors.length === 0, errors, warnings };
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The checks of the Voice add-on that `type: audio` accepts as `audio_check` (kept in step with `addons/voice/assertions.ts`). */
+const AUDIO_CHECKS = [
+  'transcript_contains', 'transcript_not_contains', 'transcript_regex', 'language', 'same_language_as_input', 'heard_wer', 'input_intelligible',
+  'text_audio_wer', 'latency_ms', 'duration_s', 'max_words', 'silence_ratio', 'longest_pause_ms', 'audible', 'no_clipping', 'meta_includes',
+  'no_machine_speech', 'llm_judge',
+];
 
 function asStrings(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];

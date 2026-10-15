@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { analyzeAudio, type AudioMetrics } from '../addons/voice/metrics.js';
 import { createProvider, type SpeechProvider, type Transcript } from '../addons/voice/providers.js';
 import { parseWav } from '../addons/voice/wav.js';
-import type { AudioInputDef, AudioReplyDef } from '../types.js';
+import type { AudioInputDef, AudioReplyDef, EvalSpec } from '../types.js';
 
 /**
  * Audio in classic evals (optional). A test case may carry a spoken input (`audio`: a recording or a sentence to speak) and /
@@ -18,13 +18,35 @@ export interface AudioEvalContext {
   /** Present when the agent produced the file; `missing` explains why checks on the reply cannot run. */
   reply?: { metrics: AudioMetrics; transcript: Transcript } | { missing: string };
   lang?: string | undefined;
+  /** From an audio agent: what it says it understood, what it reported about its work, and its own timings. */
+  heard?: string | undefined;
+  meta?: Record<string, unknown> | undefined;
+  timings?: { totalMs: number; firstByteMs?: number } | undefined;
 }
 
 const providers = new Map<string, SpeechProvider>();
+let defaultProvider: string | undefined;
+
+/** The speech engine configured by the Voice add-on of the project (`addons.voice.provider`); `AGENT_EVAL_SPEECH` still wins. */
+export function setDefaultSpeechProvider(name: string | undefined): void {
+  defaultProvider = name;
+}
+
+/**
+ * Audio in evals (a spoken input, an audio reply, an `audio_agent`, `type: audio` assertions) is a part of the Voice add-on: it
+ * works only in projects that enabled it. Everything else about an eval is unchanged when it is off.
+ */
+export function specUsesAudio(spec: EvalSpec): boolean {
+  return spec.audio_agent != null || spec.test_cases.some((tc) => tc.audio != null || tc.audio_reply != null || tc.assert.some((a) => a.type === 'audio'));
+}
+
+export function audioAddonOffMessage(project?: string): string {
+  return `audio in evals (audio / audio_reply / audio_agent / type: audio) belongs to the Voice add-on, which is off${project ? ` for ${project}` : ''}. Enable it: agent-eval voice enable --project <project> (or Settings → Add-ons in the dashboard).`;
+}
 
 /** One speech engine per process and kind (the local one starts a Python worker); `closeSpeechProviders()` at the end of a run. */
 export function speechProvider(name?: string): SpeechProvider {
-  const kind = (name ?? process.env['AGENT_EVAL_SPEECH'] ?? 'local').trim() || 'local';
+  const kind = (name ?? process.env['AGENT_EVAL_SPEECH'] ?? defaultProvider ?? 'local').trim() || 'local';
   let p = providers.get(kind);
   if (!p) {
     p = createProvider(kind);
