@@ -26,6 +26,30 @@ test_cases:
         value: "expected substring"
 `;
 
+// Audio in evals belongs to the Voice add-on; this template talks to an agent by voice (see README: Audio in classic evals).
+const AUDIO_TEMPLATE = `agent: my-voice-agent          # only a label
+description: A customer speaks; the spoken answer is checked.
+
+audio_agent:                       # where the recording goes and where the answer comes from
+  type: http
+  url: http://localhost:8080/chat
+  requestAs: json                  # POST { "audio": "<base64 wav>", "language": "pl" }  (wav = raw audio/wav)
+  replyAs: json                    # answer: { "audio": "<base64 wav>", "reply_text": "...", "heard": "...", "meta": {...} }
+  replyAudioPath: audio
+  replyTextPath: reply_text        # optional
+  heardPath: heard                 # optional: what the agent understood
+  # metaPath: meta                 # optional: enables meta_includes
+
+test_cases:
+  - id: pl-example
+    audio: { say: "Dzień dobry, szukam promocji na buty sportowe.", lang: pl }
+    assert:
+      - { type: audio, audio_check: heard_wer, max: 0.4 }
+      - { type: audio, audio_check: transcript_contains, any: ["buty", "promocj"] }
+      - { type: audio, audio_check: same_language_as_input }
+      - { type: audio, audio_check: latency_ms, max: 20000 }
+`;
+
 export default function EditorPage() {
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [specs, setSpecs] = useState<string[]>([]);
@@ -39,6 +63,7 @@ export default function EditorPage() {
   const [runMsg, setRunMsg] = useState<string | null>(null);
   const [runIds, setRunIds] = useState<string[]>([]);
   const [job, setJob] = useState<EvalJob | null>(null);
+  const [voiceOn, setVoiceOn] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -80,10 +105,19 @@ export default function EditorPage() {
     }
   };
 
-  const newSpec = () => {
+  // the Voice add-on switches audio in evals on: offer the audio template only where it is on
+  useEffect(() => {
+    setVoiceOn(false);
+    if (!projectPath) return;
+    fetch(`/api/voice/status?project=${encodeURIComponent(projectPath)}`)
+      .then((r) => setVoiceOn(r.ok))
+      .catch(() => setVoiceOn(false));
+  }, [projectPath]);
+
+  const newSpec = (audio = false) => {
     setSelected('');
     setName('');
-    setContent(TEMPLATE);
+    setContent(audio ? AUDIO_TEMPLATE : TEMPLATE);
     setErrors(null);
     setStatus(null);
   };
@@ -218,11 +252,20 @@ export default function EditorPage() {
           </select>
         </label>
         <button
-          onClick={newSpec}
+          onClick={() => newSpec()}
           style={{ ...inputStyle, cursor: 'pointer', backgroundColor: '#334155' }}
         >
           + New spec
         </button>
+        {voiceOn && (
+          <button
+            onClick={() => newSpec(true)}
+            title="An eval where the agent is spoken to and answers by voice (audio_agent) — runs and is listed like any other eval"
+            style={{ ...inputStyle, cursor: 'pointer', backgroundColor: '#334155' }}
+          >
+            + New audio spec
+          </button>
+        )}
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: '1 1 260px' }}>
           <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>File name (saved as &lt;name&gt;.eval.yaml)</span>
           <input

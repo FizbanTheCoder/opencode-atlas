@@ -1,4 +1,8 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
+import { loadEvalSpec } from '../../src/eval/spec-loader.js';
 import { ASSERTION_TYPES } from '../../src/addons/voice/assertions.js';
 import {
   validateSpecContent,
@@ -211,6 +215,24 @@ describe('validateSpecContent: audio', () => {
     for (const c of ASSERTION_TYPES) {
       const ok = validateSpecContent(spec('agent: helper', ...HEAD, '  - id: a', '    audio: { say: "hi" }', '    audio_reply: { file: out/a.wav }', `    assert: [{ type: audio, audio_check: ${c} }]`));
       expect(ok.errors.filter((e) => /audio_check must be one of/.test(e)), c).toEqual([]);
+    }
+  });
+});
+
+describe('the audio template of the editor', () => {
+  it('is valid for the editor validator and for the real spec loader', () => {
+    const page = readFileSync(join(__dirname, '../../src/dashboard/app/editor/page.tsx'), 'utf8');
+    const m = /const AUDIO_TEMPLATE = `([^`]*)`/.exec(page);
+    expect(m).not.toBeNull();
+    const template = m![1]!;
+    expect(validateSpecContent(template).errors).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), 'audio-template-'));
+    try {
+      const f = join(dir, 't.eval.yaml');
+      writeFileSync(f, template);
+      expect(loadEvalSpec(f).audio_agent).toMatchObject({ type: 'http' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
