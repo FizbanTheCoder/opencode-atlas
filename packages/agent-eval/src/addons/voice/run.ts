@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { extractJson, type Judge } from '../../assertions/judge.js';
@@ -220,8 +220,14 @@ async function runAttempt(spec: VoiceSpec, c: VoiceCase, n: number, repeats: num
       }
       question = q;
     }
-    if (c.audio) inputPath = isAbsolute(c.audio) ? c.audio : resolve(specDir, c.audio);
-    else {
+    if (c.audio) {
+      const source = isAbsolute(c.audio) ? c.audio : resolve(specDir, c.audio);
+      if (!existsSync(source)) throw new Error(`the recording of case ${c.id} was not found: ${source}`);
+      // keep a copy in the run: the report plays the question from there (the run page serves only its own inputs/ and replies/),
+      // and it stays as evidence when the recording is replaced or deleted later
+      inputPath = join(o.outDir, 'inputs', `${c.id}.recording.wav`);
+      copyFileSync(source, inputPath);
+    } else {
       inputPath = join(o.outDir, 'inputs', `${c.id}.${sha(`${c.lang}|${question}`)}.wav`);
       if (!existsSync(inputPath)) await o.provider.tts({ text: question ?? '', lang: c.lang ?? 'en', out: inputPath });
     }
