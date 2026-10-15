@@ -14,7 +14,8 @@ defaults:
     - { type: no_clipping }                # not distorted
     - { type: same_language_as_input }     # answered in the language of the question (language detected from the audio)
     - { type: no_machine_speech }          # nothing like JSON or code was read aloud
-    - { type: max_words, max: 45 }         # short enough to listen to
+    - { type: duration_s, max: 20 }        # short enough to listen to - measured on the waveform, so it does not depend on the speech recogniser
+    - { type: max_words, max: 45 }         # ... and in words (counted from the recognised text: a recogniser may drop repeated phrases, hence the duration above)
     - { type: transcript_contains, any: ["249", "dwieście czterdzieści dziewięć", "dwiescie czterdziesci dziewiec", "two hundred forty nine", "two hundred and forty nine"] }   # the right price was said
 
 cases:
