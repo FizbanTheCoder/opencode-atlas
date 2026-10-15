@@ -24,6 +24,13 @@ function search(promos, query, lang) {
     .map((x) => x.p);
 }
 
+// "What promotions do you have now?" names no product: when every word of the question is a generic one, offer the best current deals.
+const GENERIC_STEMS = ['powie', 'tell', 'jak', 'mac', 'aktual', 'promoc', 'promot', 'okaz', 'ofert', 'curr', 'what', 'which', 'deal', 'teraz', 'dzis', 'today', 'now', 'any', 'you', 'are', 'there', 'have', 'show', 'poka', 'list', 'pytan', 'prosz', 'czy', 'sa', 'jest', 'dzien', 'dobry', 'hello', 'witam', 'czesc'];
+function isGenericPromoQuestion(query) {
+  const tokens = fold(query).split(' ').filter((t) => t.length >= 3);
+  return tokens.length > 0 && tokens.some((t) => t.startsWith('promoc') || t.startsWith('promot') || t.startsWith('deal') || t.startsWith('okaz') || t.startsWith('ofert')) && tokens.every((t) => GENERIC_STEMS.some((g) => t.startsWith(g)));
+}
+
 function reply(hits, lang, price = (p) => p.price) {
   if (lang === 'pl') {
     if (!hits.length) return 'Niestety nie znalazłem promocji dla tego zapytania. Spróbuj zapytać inaczej.';
@@ -47,7 +54,8 @@ export function createAgent({ provider, config }) {
       const heard = await provider.stt({ audio, ...(lang ? { lang } : {}) });
       const tStt = Date.now();
       const spoken = heard.language === 'pl' || heard.language === 'en' ? heard.language : (lang ?? 'en');
-      const hits = search(promos, heard.text, spoken);
+      let hits = search(promos, heard.text, spoken);
+      if (hits.length === 0 && isGenericPromoQuestion(heard.text)) hits = [...promos].sort((a, b) => b.discountPct - a.discountPct).slice(0, 2);
       const outLang = fault === 'wrong-language' ? (spoken === 'pl' ? 'en' : 'pl') : spoken;
       let text = reply(hits, outLang, fault === 'wrong-price' ? (p) => p.price * 10 : undefined);
       if (fault === 'read-json') text = JSON.stringify({ status: 'ok', results: hits.map((h) => ({ id: h.id, price: h.price })) });
