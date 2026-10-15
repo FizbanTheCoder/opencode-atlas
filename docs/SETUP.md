@@ -273,6 +273,13 @@ button always shows what it would send and to which provider/model, and sends no
 Off by default; per project. Switch it on in the dashboard (**Add-ons**) or `agent-eval voice enable --project …`, then follow
 [voice-addon.md](voice-addon.md) (a one-time local speech setup: Python 3.13, ~1 GB, Polish and English voices, Whisper).
 
+### E3. Let OpenCode run the evals itself (verify + skill)
+`agent-eval skill install --project-dir <project> --evals-dir <evals> --with-command` writes an OpenCode skill (and `/verify-evals`) that tells
+an agent to run an eval it has just written (`agent-eval verify --changed`) and to run the regression check after a fix
+(`agent-eval verify --suite <name>`). For a read-only client project use `--global` (nothing is written into the project). Details and
+the verdicts: [packages/agent-eval/README.md](../packages/agent-eval/README.md#letting-an-agent-run-the-evals-verify--opencode-skill).
+Set `AGENT_EVAL_DB` (§4) so the agent's runs and the baselines live in the same database as the dashboard.
+
 ### F. OpenCode / Claude / Copilot installed in a non-standard place
 ```bash
 export AGENT_EVAL_OPENCODE_BIN=/path/to/opencode     # Windows: $env:AGENT_EVAL_OPENCODE_BIN = "C:\tools\opencode.cmd"

@@ -425,6 +425,32 @@ assertion will most likely fail).
 `GET /api/map?project=<path>[&branch=<name>|all]` → `{ graph: AtlasGraph, runtime: AtlasRuntime, summary, warnings }`
 (`summary` = runs, `nodesCovered` (real own specs only), `nodesStubOnly`, `nodesIndirectOnly`, failing / uncovered nodes, unmatched names). The map page (S6) renders it.
 
+## Letting an agent run the evals (`verify` + OpenCode skill)
+
+`agent-eval verify` answers two questions in a form an agent can act on: **do the evals pass**, and **did anything that passed before stop passing** (a regression after a fix)? It runs the selected eval files with the normal `run`, then compares each run with the previous run of the same eval file in the same project.
+
+```bash
+agent-eval verify --project-dir ./proj --evals-dir ./evals --changed --json     # after writing / editing an eval: run the new or modified files
+agent-eval verify --project-dir ./proj --evals-dir ./evals --suite checkout     # after a fix: the eval file(s) that cover it
+agent-eval verify ... --suite checkout --baseline last-pass                     # compare with the last green run instead of the last run
+agent-eval verify ... --suite checkout --no-run                                 # no run: newest stored run vs the one before it
+agent-eval verify ... --all --list                                              # what would run
+```
+
+Selection: `--suite <name…>` (file stem), `--changed [ref]` (new / modified in git, plus changed since `<ref>`), `--new` (never ran for this project), `--all`; narrow with `--case <id>` / `--tag`. Other flags go to `run` (`--runner`, `--runner-model`, `--judge-*`, `--repeats`, `--isolation`, `--parallel`).
+Result: `verdict` = `pass` · `regression` (a case that passed fails now) · `fail` (no regression, a case does not pass: a new eval, or one already red) · `error` (could not run — says nothing about the agent). Per case: `change` (`regression` / `fixed` / `new` / `still-failing` / `pass`), `failedAssertions` (expected vs actual) and `outputPreview`; flags for big jumps in tokens or time; `next` tells the agent what to do. Exit code: `0` pass, `1` fail / regression, `2` could not run or bad usage. With `--json`, stdout is one JSON document and the progress of the runs goes to stderr.
+
+**Skill for OpenCode.** `agent-eval skill install` writes `.opencode/skills/agent-eval/SKILL.md` (and with `--with-command` the `/verify-evals` command) with the paths of this machine filled in, so an OpenCode agent knows to run its new eval and to run the regression check after a fix — with rules: never weaken an eval just to pass it, at most three attempts, then report.
+
+```bash
+agent-eval skill install --project-dir ./proj --evals-dir ./evals --with-command     # into the project's .opencode/
+agent-eval skill install --global --evals-dir ./evals --project-dir ./proj            # user-level (~/.config/opencode), nothing written into the project
+agent-eval skill install --skills-dir <folder> ...                                    # any skills folder
+agent-eval skill print ...                                                            # only show the text
+```
+
+Installing never writes into a project marked `readOnly` in `agent-eval.projects.json` (use `--global` or `--skills-dir`), and never overwrites a different existing file without `--force`. Re-install after moving the project, the evals or the database.
+
 ## Session analysis
 
 Recorded OpenCode sessions (the `opencode export <id>` JSON, or the markdown export from the TUI) can be imported and analysed: rule-based findings, 33 rules (raw JSON as the final reply, confused or repeating or correcting user, answer in the wrong language, tool errors and malformed tool calls, repeated calls, ping-pong, retries without change, subagent contract breaks, success claimed after a failure, files reported but never written, secrets / denied permissions / destructive commands, truncated or aborted turns, large outputs, fat baseline context, context bloat, slow turns, declared-but-unused skills/delegations ...), the stage and agent each one happened in, real token/cost/time per agent, stage and delegation, and eval drafts built from the findings (assertions for raw-JSON replies, forbidden delegations, loops, wrong reply language, leaked internal markup, secrets, missing required steps, skipped stages and files reported but never written; what no assertion can express is listed as not covered). Findings are hypotheses with evidence and a recommendation, not verdicts. Rule catalogue and design: `docs/tasks/session-analysis.md`.
