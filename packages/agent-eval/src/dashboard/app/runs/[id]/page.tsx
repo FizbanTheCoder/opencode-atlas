@@ -8,6 +8,7 @@ import { SessionLogsTable } from '../../../components/SessionLogsTable';
 import { ModelUsageTable } from '../../../components/ModelUsageTable';
 import { ChipList, KindChip } from '../../../components/ChipList';
 import { RunLifecycleButtons } from '../../../components/RunLifecycleButtons';
+import { EvalAudio } from '../../../components/EvalAudio';
 import { formatTarget, parseStringList } from '../../../lib/suite';
 
 interface Assertion {
@@ -603,6 +604,9 @@ function TestCaseRow({
                 {tc.prompt ?? '— (not recorded for this run)'}
               </pre>
             </div>
+
+            {/* Audio of the case (spoken input / spoken answer), when it has any */}
+            <EvalAudio testCaseId={tc.id} />
 
             {/* Review / override controls */}
             <div style={{ marginTop: '0.75rem', padding: '0.75rem', backgroundColor: '#131c31', borderRadius: '0.375rem', border: '1px solid #334155' }}>

@@ -35,3 +35,9 @@ Edit `audio_agent:` in the spec — where the recording goes and where the answe
 Checks: any check of the Voice add-on through `type: audio` + `audio_check:` — `transcript_contains`, `language`, `same_language_as_input`,
 `heard_wer`, `input_intelligible`, `text_audio_wer`, `latency_ms`, `duration_s`, `max_words`, `silence_ratio`, `audible`, `no_clipping`,
 `no_machine_speech`, `meta_includes`, `llm_judge`. Ordinary assertions (`contains`, `regex`, `llm-judge`…) read the spoken words.
+
+## Judge the result by ear
+
+Open the run in the dashboard (**Runs** → the run → expand a case): **Audio** shows two players — the question that was sent and the
+answer that came back — with the sentence that was said, what the speech engine heard in each, and what the service reported
+(`reply_text`, `heard`). Play both and compare with the assertions to see whether a passing case really passed.

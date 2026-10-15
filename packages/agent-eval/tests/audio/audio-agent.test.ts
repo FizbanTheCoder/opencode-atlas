@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { runTestCase } from '../../src/cli/run.js';
 import { loadEvalSpec } from '../../src/eval/spec-loader.js';
 import { checkSpecTargets } from '../../src/eval/spec-filter.js';
 import { closeSpeechProviders, specUsesAudio, speechProvider } from '../../src/audio/eval-audio.js';
+import { evalAudioFile, readEvalAudioMeta } from '../../src/audio/eval-audio-store.js';
 import type { AgentRunner } from '../../src/runner/interface.js';
 import type { EvalSpec } from '../../src/types.js';
 // the example service of examples/audio-chat-project (plain JS: a real HTTP server around the speech engine)
@@ -19,8 +20,12 @@ import { createChatService } from '../../examples/audio-chat-project/chat-servic
 let server: Server;
 let url: string;
 let root: string;
+let labBefore: string | undefined;
+const lab = mkdtempSync(join(tmpdir(), 'agent-eval-lab-')); // the stored audio of the cases goes here, not into the real voice lab
 
 beforeAll(async () => {
+  labBefore = process.env['VOICE_LAB_HOME'];
+  process.env['VOICE_LAB_HOME'] = lab;
   server = createChatService({ provider: speechProvider('mock') }) as Server;
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/chat`;
@@ -28,6 +33,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await new Promise((r) => server.close(r));
   closeSpeechProviders();
+  if (labBefore === undefined) delete process.env['VOICE_LAB_HOME'];
+  else process.env['VOICE_LAB_HOME'] = labBefore;
+  rmSync(lab, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'agent-eval-audio-agent-'));
@@ -131,5 +139,30 @@ describe('audio belongs to the Voice add-on', () => {
     expect((await runTestCase(runner, plain, plain.test_cases[0]!, 0, root, undefined, undefined, undefined, { audioAddon: false })).status).toBe('pass');
     expect(specUsesAudio(plain)).toBe(false);
     expect(specUsesAudio(spec)).toBe(true);
+  });
+});
+
+describe('the run view can play both sides', () => {
+  it('keeps the spoken question and the spoken answer of a case, with what each says', async () => {
+    const spec = load(
+      JSON_AGENT(url),
+      ['  - id: hours', '    audio: { say: "What are your opening hours", lang: en, provider: mock }', '    assert:', '      - { type: audio, audio_check: audible }'].join(String.fromCharCode(10)),
+    );
+    const r = await runTestCase(never, spec, spec.test_cases[0]!, 0, root, undefined, undefined, undefined, { evalsDir: root });
+    const meta = readEvalAudioMeta(r.id);
+    expect(meta).toMatchObject({ hasInput: true, hasReply: true, audioAgent: true });
+    expect(meta?.input).toMatchObject({ source: 'say', said: 'What are your opening hours', lang: 'en' });
+    expect(meta?.reply?.transcript).toMatch(/Monday to Friday/);
+    expect(meta?.reply?.heard).toMatch(/opening hours/);
+    expect(existsSync(evalAudioFile(r.id, 'input')!)).toBe(true);
+    expect(existsSync(evalAudioFile(r.id, 'reply')!)).toBe(true);
+    expect(evalAudioFile(r.id, '../x')).toBeUndefined();
+    expect(readEvalAudioMeta('not-a-uuid')).toBeUndefined();
+  });
+
+  it('nothing is stored with the add-on off or for a case without audio', async () => {
+    const spec = load(JSON_AGENT(url), ['  - id: a', '    audio: { say: "Hello there", lang: en, provider: mock }', '    assert:', '      - { type: audio, audio_check: audible }'].join(String.fromCharCode(10)));
+    const off = await runTestCase(never, spec, spec.test_cases[0]!, 0, root, undefined, undefined, undefined, { evalsDir: root, audioAddon: false });
+    expect(readEvalAudioMeta(off.id)).toBeUndefined();
   });
 });

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runTestCase } from '../../src/cli/run.js';
 import { loadEvalSpec } from '../../src/eval/spec-loader.js';
 import { closeSpeechProviders, speechProvider } from '../../src/audio/eval-audio.js';
+import { readEvalAudioMeta } from '../../src/audio/eval-audio-store.js';
 import type { AgentRunner } from '../../src/runner/interface.js';
 import type { EvalSpec, RunConfig, RunOutput, TestCaseDef } from '../../src/types.js';
 
@@ -13,6 +14,15 @@ import type { EvalSpec, RunConfig, RunOutput, TestCaseDef } from '../../src/type
 let root: string;
 let evals: string;
 let work: string;
+
+const lab = mkdtempSync(join(tmpdir(), 'agent-eval-lab-'));
+const labBefore = process.env['VOICE_LAB_HOME'];
+process.env['VOICE_LAB_HOME'] = lab; // stored case audio must not land in the real voice lab
+afterAll(() => {
+  if (labBefore === undefined) delete process.env['VOICE_LAB_HOME'];
+  else process.env['VOICE_LAB_HOME'] = labBefore;
+  rmSync(lab, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'agent-eval-audio-test-'));
@@ -201,5 +211,23 @@ describe('audio reply: the agent produces an audio file', () => {
     const r = await run(agent({}, 'x', { writeReply: { file: 'out/answer.wav', text: 'hello there' } }), { id: 'unk', prompt: 'p', audio_reply: reply, assert: [{ type: 'audio', audio_check: 'no_such_check' }] });
     expect(find(r, 'audio:no_such_check').passed).toBe(false);
     expect(find(r, 'audio:no_such_check').message).toContain('unknown assertion type');
+  });
+});
+
+describe('stored for the run view', () => {
+  it('keeps the spoken input and the audio the agent wrote, with what each says', async () => {
+    const tc = {
+      id: 'kept',
+      prompt: '',
+      audio: { say: 'What is seventeen plus twenty five', lang: 'en', provider: 'mock' },
+      audio_reply: { file: 'out/answer.wav', provider: 'mock' },
+      assert: [{ type: 'audio', audio_check: 'transcript_contains', value: 'forty two' }],
+    } as unknown as TestCaseDef;
+    const r = await run(agent({}, 'forty two', { writeReply: { file: 'out/answer.wav', text: 'forty two' } }), tc);
+    expect(r.status).toBe('pass');
+    const meta = readEvalAudioMeta(r.id);
+    expect(meta).toMatchObject({ hasInput: true, hasReply: true });
+    expect(meta?.input?.said).toBe('What is seventeen plus twenty five');
+    expect(meta?.reply?.transcript).toBe('forty two');
   });
 });

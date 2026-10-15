@@ -22,6 +22,7 @@ import { resolveBackends, type EvalBackend } from '../runner/backends.js';
 import { prepareWorkspace } from '../runner/isolation.js';
 import { audioAddonOffMessage, closeSpeechProviders, loadAudioReply, prepareAudioInput, setDefaultSpeechProvider, specUsesAudio, type AudioEvalContext } from '../audio/eval-audio.js';
 import { projectsFilePath, voiceAddon } from '../addons/registry.js';
+import { saveEvalAudio, type EvalAudioMeta } from '../audio/eval-audio-store.js';
 import type { AgentConfig } from '../addons/voice/agents.js';
 import { AudioAgentRunner } from '../runner/audio-agent-runner.js';
 import { runAssertions } from '../assertions/engine.js';
@@ -216,6 +217,9 @@ export async function runTestCase(
   let prompt = tc.prompt;
   const audioCtx: AudioEvalContext = {};
   let cleanupAudio = (): void => undefined;
+  let replyFile: string | undefined; // the audio the agent answered with (kept for the run view)
+  let agentText: string | undefined;
+  let agentHeard: string | undefined;
 
   try {
     // Audio belongs to the Voice add-on: when the caller says it is off, a case that uses audio is an error, never a silent skip.
@@ -252,12 +256,17 @@ export async function runTestCase(
         output.audio?.cleanup?.();
       };
       audioCtx.heard = output.audio.heard;
+      agentHeard = output.audio.heard;
+      agentText = output.audio.replyText;
+      replyFile = output.audio.replyAudio;
       audioCtx.meta = output.audio.meta;
       audioCtx.timings = output.audio.timings;
     }
     // Optional audio reply: a file the agent produced in its working directory, or the spoken answer of an audio agent.
-    if (tc.audio_reply) audioCtx.reply = await loadAudioReply(tc.audio_reply, cwd);
-    else if (output.audio) {
+    if (tc.audio_reply) {
+      audioCtx.reply = await loadAudioReply(tc.audio_reply, cwd);
+      replyFile = resolve(cwd ?? process.cwd(), tc.audio_reply.file);
+    } else if (output.audio) {
       audioCtx.reply = await loadAudioReply({ file: output.audio.replyAudio, ...(tc.audio?.lang ? { lang: tc.audio.lang } : {}), ...(tc.audio?.provider ? { provider: tc.audio.provider } : {}) }, undefined);
       // the text assertions (contains / regex / judge) read the words that were spoken
       if (!text.trim() && 'transcript' in audioCtx.reply) text = audioCtx.reply.transcript.text;
@@ -309,6 +318,39 @@ export async function runTestCase(
       trace: [],
     };
   } finally {
+    // Keep the sample and the answer for the run view (the person judges whether a passing case really passed); never fail a case for it.
+    if (extras?.audioAddon !== false && (audioCtx.input || replyFile)) {
+      try {
+        const r = audioCtx.reply;
+        const meta: EvalAudioMeta = {
+          ...(audioCtx.input
+            ? {
+                input: {
+                  source: tc.audio?.say !== undefined ? 'say' : 'file',
+                  ...(tc.audio?.say !== undefined ? { said: tc.audio.say } : {}),
+                  ...(tc.audio?.lang ? { lang: tc.audio.lang } : {}),
+                  ...(audioCtx.input.transcript ? { transcript: audioCtx.input.transcript.text } : {}),
+                  durationMs: Math.round(audioCtx.input.metrics.durationMs),
+                },
+              }
+            : {}),
+          ...(r || agentText || agentHeard
+            ? {
+                reply: {
+                  ...(r && 'transcript' in r ? { transcript: r.transcript.text, durationMs: Math.round(r.metrics.durationMs) } : {}),
+                  ...(r && 'missing' in r ? { missing: r.missing } : {}),
+                  ...(agentHeard ? { heard: agentHeard } : {}),
+                  ...(agentText ? { replyText: agentText } : {}),
+                },
+              }
+            : {}),
+          ...(spec.audio_agent ? { audioAgent: true } : {}),
+        };
+        saveEvalAudio(id, { inputFile: audioCtx.input?.file, replyFile, meta });
+      } catch {
+        // the audio store is a convenience for the dashboard
+      }
+    }
     cleanupAudio();
   }
 }
