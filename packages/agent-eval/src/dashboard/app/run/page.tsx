@@ -26,6 +26,11 @@ export default function RunPage() {
   const [caseId, setCaseId] = useState('');
   const [specs, setSpecs] = useState<string[]>([]);
   const [job, setJob] = useState<EvalJob | null>(null);
+  // Spoken evals (*.voice.yaml of the Voice add-on) can be started from here too; they are listed only while the add-on is on.
+  const [voiceSpecs, setVoiceSpecs] = useState<string[]>([]);
+  const [voiceJudge, setVoiceJudge] = useState(false);
+  const [voiceJob, setVoiceJob] = useState<{ id: string; spec: string; status: 'running' | 'done' | 'error'; log: string } | null>(null);
+  const voicePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +39,10 @@ export default function RunPage() {
   useEffect(() => {
     const cur = getCurrentProject();
     setProjectPath(isConcreteProject(cur) ? cur : null);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+      if (voicePollRef.current) clearInterval(voicePollRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -50,9 +58,68 @@ export default function RunPage() {
     })();
   }, [projectPath]);
 
+  useEffect(() => {
+    setVoiceSpecs([]);
+    if (!projectPath) return;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/voice/status?project=${encodeURIComponent(projectPath)}`);
+        const data = (await res.json()) as { specs?: string[] };
+        setVoiceSpecs(res.ok ? (data.specs ?? []) : []);
+      } catch {
+        setVoiceSpecs([]);
+      }
+    })();
+  }, [projectPath]);
+
+  const pollVoice = (project: string, jobId: string) => {
+    if (voicePollRef.current) clearInterval(voicePollRef.current);
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/voice/status?project=${encodeURIComponent(project)}`);
+        const data = (await res.json()) as { jobs?: Array<{ id: string; spec: string; status: 'running' | 'done' | 'error'; log: string }> };
+        const j = data.jobs?.find((x) => x.id === jobId);
+        if (j) setVoiceJob({ id: j.id, spec: j.spec, status: j.status, log: j.log });
+        if (j && j.status !== 'running' && voicePollRef.current) {
+          clearInterval(voicePollRef.current);
+          voicePollRef.current = null;
+        }
+      } catch {
+        /* keep polling */
+      }
+    };
+    void tick();
+    voicePollRef.current = setInterval(() => void tick(), 1500);
+  };
+
+  const startVoiceRun = async (spec: string) => {
+    if (!projectPath) return;
+    setError(null);
+    setStarting(true);
+    try {
+      const res = await fetch('/api/voice/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: projectPath, spec, judge: voiceJudge, ...(caseId.trim() ? { only: [caseId.trim()] } : {}) }),
+      });
+      const data = (await res.json()) as { job?: { id: string; spec: string; status: 'running' | 'done' | 'error'; log: string }; error?: string };
+      if (!res.ok || !data.job) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setVoiceJob({ id: data.job.id, spec: data.job.spec, status: data.job.status, log: data.job.log });
+      pollVoice(projectPath, data.job.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const startRun = async () => {
     if (!projectPath) {
       setError('Select or add a project location first.');
+      return;
+    }
+    if (specName.startsWith('voice:')) {
+      void startVoiceRun(specName.slice('voice:'.length));
       return;
     }
     setError(null);
@@ -140,7 +207,7 @@ export default function RunPage() {
     }
   };
 
-  const busy = starting || job?.status === 'running';
+  const busy = starting || job?.status === 'running' || voiceJob?.status === 'running';
 
   return (
     <div suppressHydrationWarning>
@@ -184,6 +251,13 @@ export default function RunPage() {
             {specs.map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
+            {voiceSpecs.length > 0 && (
+              <optgroup label="Voice specs (spoken evals)">
+                {voiceSpecs.map((s) => (
+                  <option key={`voice:${s}`} value={`voice:${s}`}>{s}</option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
@@ -199,6 +273,13 @@ export default function RunPage() {
           <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="tag" style={inputStyle} />
         </label>
       </div>
+
+      {specName.startsWith('voice:') && (
+        <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', margin: '0 0 1rem', color: '#94a3b8', fontSize: '0.85rem' }}>
+          <input type="checkbox" checked={voiceJudge} onChange={(e) => setVoiceJudge(e.target.checked)} />
+          Use the model judge for the content checks (spends tokens; off = exact checks only)
+        </label>
+      )}
 
       <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '1.5rem' }}>
         <button
@@ -219,6 +300,28 @@ export default function RunPage() {
           </a>
         )}
       </div>
+
+      {voiceJob && (
+        <div style={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '0.5rem', padding: '1rem', marginBottom: '1.25rem' }}>
+          <div style={{ fontWeight: 600 }}>
+            Voice spec {voiceJob.spec}: {voiceJob.status === 'running' ? 'running… (a spoken eval takes a while)' : voiceJob.status === 'done' ? 'finished' : 'failed'}
+          </div>
+          {voiceJob.log && (
+            <pre style={{ margin: '0.5rem 0 0', maxHeight: '180px', overflow: 'auto', fontSize: '0.78rem', color: '#cbd5e1', whiteSpace: 'pre-wrap' }}>{voiceJob.log.slice(-1500)}</pre>
+          )}
+          {voiceJob.status !== 'running' && (
+            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
+              <button
+                onClick={() => router.push('/runs')}
+                style={{ backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '0.375rem', padding: '0.4rem 0.9rem', cursor: 'pointer' }}
+              >
+                View in Runs →
+              </button>
+              <a href="/voice" style={{ color: '#38bdf8', alignSelf: 'center', fontSize: '0.9rem' }}>Open the Voice page</a>
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div style={{ backgroundColor: '#1e293b', border: '1px solid #ef4444', color: '#fecaca', borderRadius: '0.5rem', padding: '1rem', marginBottom: '1rem' }}>
