@@ -97,7 +97,7 @@ describe('running a spec with the mock speech provider and the stand-in agent', 
     const r = await runVoiceSpec(spec, { provider, agent, outDir: join(dir, 'neg'), specDir: dir });
     expect(r.cases[0]).toMatchObject({ passed: false, missed: ['audible'] });
     expect(r.cases[1]?.passed).toBe(false);
-    expect(r.cases[1]?.error).toMatch(/ENOENT|no such file/i);
+    expect(r.cases[1]?.error).toMatch(/ENOENT|no such file|was not found/i);
     const boom = await runVoiceSpec({ name: 't', cases: [{ id: 'x', lang: 'en', say: 'hi there friend' }] }, { provider, agent: { name: 'b', ask: async () => { throw new Error('boom'); }, close() {} }, outDir: join(dir, 'boom') });
     expect(boom.cases[0]?.error).toBe('boom');
   });

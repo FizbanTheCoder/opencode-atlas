@@ -64,11 +64,19 @@ export function createJobRecord(init: {
   };
 }
 
+/** The log as the UI sees it: never more than the last MAX_JOB_LOG_CHARS, with a marker when anything was dropped. */
+function publicLog(job: JobRecord): { log: string } {
+  const extra = Math.max(0, job.log.length - MAX_JOB_LOG_CHARS); // the stored log may hold a little more than it shows (see appendLog)
+  const dropped = (job.logTruncated ?? 0) + extra;
+  const tail = extra > 0 ? job.log.slice(extra) : job.log;
+  return { log: dropped > 0 ? `[… ${dropped} earlier characters dropped — the log keeps the last ${MAX_JOB_LOG_CHARS}]\n${tail}` : tail };
+}
+
 export function toPublicJob(job: JobRecord): JobPublic {
   return {
     id: job.id,
     status: job.status,
-    log: job.logTruncated ? `[… ${job.logTruncated} earlier characters dropped — the log keeps the last ${MAX_JOB_LOG_CHARS}]\n${job.log}` : job.log,
+    ...publicLog(job),
     exitCode: job.exitCode,
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
@@ -85,9 +93,15 @@ export const MAX_JOB_LOG_CHARS = 400_000;
 /** A line without a newline is cut here instead of buffering forever. */
 export const MAX_PENDING_CHARS = 64_000;
 
+/**
+ * The stored log may run up to this far past MAX_JOB_LOG_CHARS before it is cut back, so a chatty run copies the buffer once per
+ * ~50 KB of output instead of once per line (that was quadratic: 20 000 lines took seconds); the UI never sees more than the maximum.
+ */
+const LOG_SLACK_CHARS = 50_000;
+
 function appendLog(job: JobRecord, text: string): void {
   job.log += text;
-  if (job.log.length > MAX_JOB_LOG_CHARS) {
+  if (job.log.length > MAX_JOB_LOG_CHARS + LOG_SLACK_CHARS) {
     const dropped = job.log.length - MAX_JOB_LOG_CHARS;
     job.log = job.log.slice(dropped);
     job.logTruncated = (job.logTruncated ?? 0) + dropped;

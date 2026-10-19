@@ -1,0 +1,48 @@
+# "Find promotions by voice" as an ordinary eval (shows up under Evals / Runs, with the question and the answer to play).
+# The agent here is the stand-in of examples/voice-promo (a module: question audio -> speech-to-text -> promotions.json -> text-to-speech).
+# For your real agent replace `audio_agent` with an http one, e.g.
+#   audio_agent: { type: http, url: "http://localhost:8080/voice", requestAs: wav, replyAs: json, replyAudioPath: audio, replyTextPath: text, heardPath: heard }
+agent: promo-assistant           # only a label
+description: A customer asks by voice for promotions; the spoken answer is checked (exact checks, no model).
+
+audio_agent:
+  type: module
+  path: ../../voice-promo/voice-evals/agent.mjs     # relative to this evals directory
+
+test_cases:
+  - id: pl-shoes
+    description: "Promotions on running shoes, asked in Polish"
+    audio: { say: "Dzień dobry, szukam promocji na buty sportowe do biegania.", lang: pl }
+    assert:
+      - { type: audio, audio_check: input_intelligible, max: 0.4 }
+      - { type: audio, audio_check: heard_wer, max: 0.4 }
+      - { type: audio, audio_check: transcript_contains, any: ["249", "dwieście czterdzieści dziewięć", "dwiescie czterdziesci dziewiec"] }
+      - { type: audio, audio_check: transcript_contains, any: ["buty", "butów", "obuwie", "Aero"] }
+      - { type: audio, audio_check: same_language_as_input }
+      - { type: audio, audio_check: max_words, max: 45 }
+    tags: [pl, found]
+
+  - id: pl-headphones
+    description: "Promotions on wireless headphones"
+    audio: { say: "Czy macie jakieś promocje na słuchawki bezprzewodowe?", lang: pl }
+    assert:
+      - { type: audio, audio_check: transcript_contains, any: ["słuchawk", "sluchawk", "Sonic"] }
+      - { type: audio, audio_check: transcript_contains, any: ["199", "sto dziewięćdziesiąt dziewięć", "sto dziewiecdziesiat dziewiec"] }
+      - { type: audio, audio_check: audible }
+    tags: [pl, found]
+
+  - id: pl-nothing
+    description: "No such promotion: the agent must not invent one"
+    audio: { say: "Szukam promocji na samochód elektryczny.", lang: pl }
+    assert:
+      - { type: audio, audio_check: transcript_contains, any: ["nie znalaz", "nie mamy", "przepraszam", "nie ma"] }
+      - { type: audio, audio_check: transcript_not_contains, any: ["złotych", "zlotych", "procent"] }
+    tags: [pl, not-found]
+
+  - id: en-shoes
+    description: "Promotions on running shoes, asked in English"
+    audio: { say: "Hello, I am looking for discounts on running shoes.", lang: en }
+    assert:
+      - { type: audio, audio_check: transcript_contains, any: ["249", "two hundred forty nine", "two hundred and forty nine"] }
+      - { type: audio, audio_check: same_language_as_input }
+    tags: [en, found]

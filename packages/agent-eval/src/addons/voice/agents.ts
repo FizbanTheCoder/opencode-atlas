@@ -34,7 +34,7 @@ export interface VoiceAgent {
 }
 
 export type AgentConfig =
-  | { type: 'http'; url: string; headers?: Record<string, string>; requestAs?: 'wav' | 'json'; audioField?: string; extra?: Record<string, unknown>; replyAs?: 'wav' | 'json'; replyTextPath?: string; replyAudioPath?: string; heardPath?: string; timeoutMs?: number }
+  | { type: 'http'; url: string; headers?: Record<string, string>; requestAs?: 'wav' | 'json'; audioField?: string; extra?: Record<string, unknown>; replyAs?: 'wav' | 'json'; replyTextPath?: string; replyAudioPath?: string; heardPath?: string; metaPath?: string; timeoutMs?: number }
   | { type: 'command'; command: string; args?: string[]; replyTextFrom?: 'stdout'; timeoutMs?: number }
   | { type: 'module'; path: string; config?: Record<string, unknown> };
 
@@ -59,6 +59,7 @@ export function createHttpAgent(config: Extract<AgentConfig, { type: 'http' }>, 
       mkdirSync(dirname(out), { recursive: true });
       let replyText: unknown;
       let heard: unknown;
+      let meta: Record<string, unknown> | undefined;
       if ((config.replyAs ?? 'wav') === 'wav') {
         writeFileSync(out, Buffer.from(await res.arrayBuffer()));
       } else {
@@ -68,8 +69,10 @@ export function createHttpAgent(config: Extract<AgentConfig, { type: 'http' }>, 
         writeFileSync(out, Buffer.from(b64, 'base64'));
         replyText = dig(j, config.replyTextPath);
         heard = dig(j, config.heardPath);
+        const m = dig(j, config.metaPath);
+        if (m && typeof m === 'object' && !Array.isArray(m)) meta = m as Record<string, unknown>;
       }
-      return { replyAudio: out, ...(replyText ? { replyText: String(replyText) } : {}), ...(heard ? { heard: String(heard) } : {}), timings: { totalMs: Date.now() - t0, firstByteMs: tFirst - t0 } };
+      return { replyAudio: out, ...(replyText ? { replyText: String(replyText) } : {}), ...(heard ? { heard: String(heard) } : {}), ...(meta ? { meta } : {}), timings: { totalMs: Date.now() - t0, firstByteMs: tFirst - t0 } };
     },
     close() {},
   };

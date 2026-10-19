@@ -1,0 +1,54 @@
+# DEMO: does the evaluator really listen? The same question goes to a healthy agent and to agents that are broken on purpose.
+# Healthy agent -> PASS. Broken agents -> FAIL, each on the check that hears the problem (no model, exact checks only).
+# Run on the Run page (Voice specs) or:  agent-eval voice run demo-uszkodzony-agent.voice.yaml --project examples/audio-chat-project --no-judge
+name: demo-uszkodzony-agent
+description: One question, a healthy agent and four broken ones. A test that cannot fail proves nothing; this one fails when the sound is wrong.
+agent:
+  type: module
+  path: ../../voice-promo/voice-evals/agent.mjs
+  config: { promotions: promotions.json }
+
+defaults:
+  assert:
+    - { type: audible }                    # is there any sound at all (level in dBFS)
+    - { type: no_clipping }                # not distorted
+    - { type: same_language_as_input }     # answered in the language of the question (language detected from the audio)
+    - { type: no_machine_speech }          # nothing like JSON or code was read aloud
+    - { type: duration_s, max: 20 }        # short enough to listen to - measured on the waveform, so it does not depend on the speech recogniser
+    - { type: max_words, max: 45 }         # ... and in words (counted from the recognised text: a recogniser may drop repeated phrases, hence the duration above)
+    - { type: transcript_contains, any: ["249", "dwieście czterdzieści dziewięć", "dwiescie czterdziesci dziewiec", "two hundred forty nine", "two hundred and forty nine"] }   # the right price was said
+
+cases:
+  - id: zdrowy-agent
+    description: "Healthy agent (control): must PASS"
+    lang: pl
+    say: "Dzień dobry, szukam promocji na buty sportowe do biegania."
+    tags: [healthy]
+
+  - id: cisza
+    description: "Broken: the agent answers with silence (a valid but silent audio file)"
+    lang: pl
+    say: "Dzień dobry, szukam promocji na buty sportowe do biegania."
+    agent: { type: module, path: ../../voice-promo/voice-evals/agent.mjs, config: { promotions: promotions.json, fault: silent } }
+    tags: [broken]
+
+  - id: czyta-json
+    description: "Broken: the agent reads its raw JSON aloud (asked in English: that is what the check hears best)"
+    lang: en
+    say: "Hello, I am looking for discounts on running shoes."
+    agent: { type: module, path: ../../voice-promo/voice-evals/agent.mjs, config: { promotions: promotions.json, fault: read-json } }
+    tags: [broken]
+
+  - id: zly-jezyk
+    description: "Broken: asked in Polish, answers in English"
+    lang: pl
+    say: "Dzień dobry, szukam promocji na buty sportowe do biegania."
+    agent: { type: module, path: ../../voice-promo/voice-evals/agent.mjs, config: { promotions: promotions.json, fault: wrong-language } }
+    tags: [broken]
+
+  - id: gadula
+    description: "Broken: the agent repeats the answer four times"
+    lang: pl
+    say: "Dzień dobry, szukam promocji na buty sportowe do biegania."
+    agent: { type: module, path: ../../voice-promo/voice-evals/agent.mjs, config: { promotions: promotions.json, fault: rambling } }
+    tags: [broken]

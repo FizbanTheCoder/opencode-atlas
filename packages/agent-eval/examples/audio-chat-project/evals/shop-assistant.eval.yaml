@@ -1,0 +1,56 @@
+# A spoken shop assistant behind an HTTP API: the question goes in as AUDIO, the answer comes back as AUDIO.
+# Start the service first:   node chat-service/server.mjs        (AGENT_EVAL_SPEECH=mock for a dry run without a speech engine)
+# Run:  agent-eval run --project-dir examples/audio-chat-project --evals-dir examples/audio-chat-project/evals
+agent: shop-assistant            # only a label: this system under test is not an OpenCode agent
+description: A customer speaks to the shop assistant; its spoken answer is checked with the voice checks and with ordinary text assertions.
+
+audio_agent:                     # where the recording is sent and where the answer comes from (same keys as the Voice add-on's `agent:`)
+  type: http
+  url: http://127.0.0.1:8787/chat
+  requestAs: json                # POST { "audio": "<base64 wav>", "language": "pl" }   (wav = the raw recording as audio/wav)
+  audioField: audio
+  replyAs: json                  # answer: { "audio": "<base64 wav>", "reply_text": "...", "heard": "...", "meta": { ... } }
+  replyAudioPath: audio
+  replyTextPath: reply_text      # optional: the words the service says it spoke
+  heardPath: heard               # optional: what the service understood (enables heard_wer)
+  metaPath: meta                 # optional: an object the service reports about its work (enables meta_includes)
+  timeoutMs: 120000
+  # headers: { authorization: "Bearer ..." }
+
+runner:
+  isolation: none
+  timeout: 180
+
+test_cases:
+  - id: pl-hours
+    description: "Opening hours, asked in Polish"
+    audio: { say: "O której godzinie jesteście otwarci?", lang: pl }
+    assert:
+      - { type: audio, audio_check: input_intelligible, max: 0.4 }       # the test question itself is clear
+      - { type: audio, audio_check: heard_wer, max: 0.4 }                # the service understood it
+      - { type: audio, audio_check: transcript_contains, any: ["ósmej", "osmej", "8"] }
+      - { type: audio, audio_check: language, is: pl }
+      - { type: audio, audio_check: meta_includes, path: intent, value: opening-hours }
+      - { type: audio, audio_check: audible }
+      - { type: audio, audio_check: latency_ms, max: 20000 }
+      - { type: contains, value: "poniedziałku" }                         # ordinary text assertions read the spoken words too
+    tags: [pl, hours]
+
+  - id: en-hello
+    description: "A greeting in English"
+    audio: { say: "Hello there", lang: en }
+    assert:
+      - { type: audio, audio_check: transcript_contains, any: ["hello", "help"] }
+      - { type: audio, audio_check: same_language_as_input }
+      - { type: audio, audio_check: max_words, max: 15 }
+      - { type: audio, audio_check: no_machine_speech }
+    tags: [en, greeting]
+
+  - id: pl-total
+    description: "A price total by voice"
+    audio: { say: "Ile to jest dwanaście razy siedem?", lang: pl }
+    assert:
+      - { type: audio, audio_check: transcript_contains, any: ["84", "osiemdziesiąt cztery"] }
+      - { type: audio, audio_check: meta_includes, path: intent, value: calculation }
+      - { type: not_contains, value: "Przepraszam" }
+    tags: [pl, calculation]

@@ -13,6 +13,9 @@ import { projectsFilePath, readProjectEntries, setAddon, voiceAddon } from '../a
 import { loadConfig } from '../config.js';
 import { resolveAgentEvalLlm } from './providers.js';
 import { resolveDbPath } from './db-path.js';
+import { initDatabase } from '../storage/database.js';
+import { mirrorVoiceRun } from '../addons/voice/mirror.js';
+import { findProject } from '../addons/registry.js';
 
 /**
  * `agent-eval voice …` — the OPTIONAL voice add-on: evals for voice agents (spoken question in, spoken reply out), Polish and
@@ -26,6 +29,21 @@ interface Common {
 function setup(opts: Common): { project: string; env: VoiceEnv; dbPath: string } {
   const dbPath = resolveDbPath({ configStorage: loadConfig().storage });
   return { project: resolve(opts.project), dbPath, env: { projectsFile: projectsFilePath(dbPath), voiceDir: resolveVoiceDir({ dbPath }) } };
+}
+
+/** Also records a voice run in the eval database, so it is listed under Runs with the question and the answer to play. Never fails the run. */
+function mirror(dbPath: string, env: VoiceEnv, project: string, voiceRunId: string, run: Parameters<typeof mirrorVoiceRun>[2]): boolean {
+  try {
+    const db = initDatabase(dbPath);
+    try {
+      return mirrorVoiceRun(db, voiceRunId, run, { project, projectName: findProject(env.projectsFile, project)?.['name'] as string | undefined });
+    } finally {
+      db.close();
+    }
+  } catch (e) {
+    console.error(`(the run could not be added to Runs: ${e instanceof Error ? e.message : String(e)})`);
+    return false;
+  }
 }
 
 const common = (c: Command): Command => c.option('--project <dir>', 'Project (a directory registered in agent-eval.projects.json)', '.');
@@ -112,7 +130,7 @@ common(voiceCommand.command('run').description('Run a voice spec: speak the ques
   .option('--keep-going', 'exit 0 even when cases fail')
   .action(async (spec: string, opts: Common & { provider?: string; case?: string[]; judge: boolean; keepGoing?: boolean; judgeProvider?: string; judgeModel?: string }) => {
     try {
-      const { project, env } = setup(opts);
+      const { project, env, dbPath } = setup(opts);
       const { cfg } = requireVoice(env, project);
       let judge;
       if (opts.judge) {
@@ -127,6 +145,7 @@ common(voiceCommand.command('run').description('Run a voice spec: speak the ques
       if (opts.provider === 'openai') console.error('NOTE: --provider openai sends questions and replies to OpenAI and is billed to OPENAI_API_KEY.');
       const r = await runVoiceForProject({ env, project, spec, ...(opts.provider ? { provider: opts.provider } : {}), judge, ...(opts.case ? { only: opts.case } : {}), log: (s) => console.log(s) });
       console.log(`\n${r.result.summary.passed}/${r.result.summary.cases} passed (${r.result.summary.attempts} attempts) — report: ${r.files.md}\nin the browser: ${pathToFileURL(r.files.html).href}  (or the Voice page of the dashboard)`);
+      if (mirror(dbPath, env, project, r.runId, r.result)) console.log('also listed under Runs (runner: voice), with the question and the answer to play');
       if (r.result.summary.failed > 0 && !opts.keepGoing) process.exitCode = 1;
     } catch (e) {
       fail(e);
@@ -140,6 +159,21 @@ common(voiceCommand.command('runs').description('List stored runs of the project
     const runs = listRuns(env.voiceDir, project);
     if (!runs.length) return void console.log('no runs yet');
     for (const r of runs) console.log(`${r.id}  ${r.summary.passed}/${r.summary.cases} passed  ${r.provider}${r.judge ? '+judge' : ''}  ${r.startedAt}`);
+  } catch (e) {
+    fail(e);
+  }
+});
+
+common(voiceCommand.command('sync').description('Add the stored voice runs of the project that are not yet under Runs (they are added automatically from now on)')).action((opts: Common) => {
+  try {
+    const { project, env, dbPath } = setup(opts);
+    requireVoice(env, project);
+    let added = 0;
+    for (const h of listRuns(env.voiceDir, project)) {
+      const run = readRun(env.voiceDir, project, h.id);
+      if (run && mirror(dbPath, env, project, h.id, run)) added += 1;
+    }
+    console.log(`${added} run(s) added to Runs`);
   } catch (e) {
     fail(e);
   }

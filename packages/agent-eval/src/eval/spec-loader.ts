@@ -185,9 +185,6 @@ const TestCaseDefSchema = z.object({
   if (tc.prompt.trim() === '' && !tc.audio) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'a test case needs a prompt or an audio input', path: ['prompt'] });
   }
-  if (!tc.audio_reply && tc.assert.some((a) => a.type === 'audio' && a.audio_check !== 'input_intelligible')) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'audio assertions on the reply need audio_reply (the file the agent produces); only input_intelligible works without it', path: ['audio_reply'] });
-  }
   if (!tc.audio && tc.assert.some((a) => a.type === 'audio' && a.audio_check === 'input_intelligible')) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'audio_check input_intelligible needs an audio input on the test case', path: ['audio'] });
   }
@@ -206,6 +203,15 @@ const RunnerDefSchema = z.object({
   allowed_tools: z.array(z.string()).optional(),
   permission_mode: z.string().optional(),
 });
+
+/** `audio_agent:` — the Voice add-on's agent adapters (http | command | module) used as the system under test of an eval. */
+const AudioAgentSchema = z
+  .object({ type: z.enum(['http', 'command', 'module']) })
+  .passthrough()
+  .superRefine((a, ctx) => {
+    const need = a.type === 'http' ? 'url' : a.type === 'command' ? 'command' : 'path';
+    if (typeof a[need] !== 'string' || !String(a[need]).trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `audio_agent of type ${a.type} needs \`${need}\`` });
+  });
 
 /** Zod schema for metrics budgets. */
 const MetricsDefSchema = z.object({
@@ -228,16 +234,26 @@ const EvalSpecSchema = z
     /** Restrict which backends may run this spec; omit = all backends. */
     runners: z.array(z.enum(['opencode', 'copilot', 'claude'])).min(1).optional(),
     runner: RunnerDefSchema.optional(),
+    audio_agent: AudioAgentSchema.optional(),
     test_cases: z.array(TestCaseDefSchema).min(1),
     metrics: MetricsDefSchema.optional(),
   })
   .refine(
-    (spec) => spec.mode === 'skill' || spec.mode === 'command' || spec.agent != null,
+    (spec) => spec.mode === 'skill' || spec.mode === 'command' || spec.agent != null || spec.audio_agent != null,
     { message: 'agent is required when mode is not "skill" or "command"' },
   )
   .refine(
     (spec) => spec.mode !== 'skill' || spec.skill != null,
     { message: 'skill is required when mode is "skill"' },
+  )
+  .refine(
+    // the audio of a reply comes from `audio_reply` (a file the agent writes) or from an `audio_agent` (it answers with audio)
+    (spec) => spec.audio_agent != null || spec.test_cases.every((tc) => tc.audio_reply != null || !tc.assert.some((a) => a.type === 'audio' && a.audio_check !== 'input_intelligible')),
+    { message: 'audio assertions on the reply need audio_reply (the file the agent produces) or an audio_agent; only input_intelligible works without it' },
+  )
+  .refine(
+    (spec) => spec.audio_agent == null || spec.test_cases.every((tc) => tc.audio != null),
+    { message: 'audio_agent: every test case needs `audio:` (a file or a sentence to say)' },
   )
   .refine(
     (spec) => spec.mode !== 'command' || spec.command != null,
