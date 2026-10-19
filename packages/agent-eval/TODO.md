@@ -1,5 +1,7 @@
 # agent-eval — Next Steps
 
+> **Historical (written 2026-09).** Not the current backlog: see `docs/PLAN-next.md` (banner) and the release tags. Kept for the record.
+
 Completed in the eval-result-credibility work:
 
 - [x] `--project-dir` / `--evals-dir` on `agent-eval run`
