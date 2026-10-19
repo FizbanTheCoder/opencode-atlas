@@ -14,12 +14,14 @@ architect who designs multi-agent workflows (`.opencode/agents`, `skills`, `comm
 | Package | Role | Docs |
 |---|---|---|
 | `packages/atlas` | `atlas scan \| lint \| render (d2, mermaid, obsidian, json) \| diff \| watch \| enrich (LLM) \| overlay \| coverage` | [README](packages/atlas/README.md), [conventions](docs/conventions.md) |
-| `packages/agent-eval` | YAML evals for OpenCode / GitHub Copilot agents, SQLite results, `export-atlas` runtime+coverage export, Next.js dashboard with the atlas map | [README](packages/agent-eval/README.md), [YAML cookbook](packages/agent-eval/README2.md) |
+| `packages/agent-eval` | YAML evals for OpenCode (1.x and 2.x) / GitHub Copilot / Claude Code agents, SQLite results, `verify` (run evals and regression checks, with an OpenCode skill that does it for you), analysis of recorded sessions (findings, savings advice, eval drafts), optional **Voice** add-on and audio in evals (speak to an agent, check what it says back), `export-atlas`, Next.js dashboard with the atlas map | [README](packages/agent-eval/README.md), [YAML cookbook](packages/agent-eval/README2.md), [Voice add-on](docs/voice-addon.md) |
+| `packages/llm-providers` | one library for every LLM call (credentials, providers, usage) | [README](packages/llm-providers/README.md) |
 
 ## Quick start
 
 ```bash
-pnpm install && pnpm build && pnpm test
+pnpm install --frozen-lockfile && pnpm build && pnpm test      # no C/C++ toolchain needed
+pnpm agent-eval --version                                       # the CLI; the file is packages/agent-eval/bin/agent-eval.js
 
 # static map + lint of any project with .opencode/
 cd packages/atlas
@@ -39,7 +41,13 @@ node bin/atlas.js coverage ../../out/g.rt.json --format md
 cd ../agent-eval && node bin/agent-eval.js dashboard --port 3003
 ```
 
-Requirements: Node ≥ 22.13 (22 LTS or 24), pnpm 11. Windows, Linux and macOS. Step-by-step setup: [docs/SETUP.md](docs/SETUP.md) ([po polsku](docs/SETUP.pl.md)).
+Run the CLIs from the repository root as `pnpm agent-eval …` / `pnpm atlas …` / `pnpm dashboard …`, or with their package path
+(`node packages/agent-eval/bin/agent-eval.js …`) — **not** `node bin/agent-eval.js` in the root (`Cannot find module`).
+
+Requirements: Node ≥ 22.13 (22 LTS or 24), pnpm 11 (Corepack: `corepack enable`). Windows 11 and Linux (Ubuntu) were run from a
+fresh clone — install, build, tests, demo and dashboard — on 2026-10-19; macOS is expected to work (prebuilt binaries exist) but is
+not covered. OpenCode (optional, only to run evals or import sessions by id): 1.x and 2.x. Step-by-step setup, configurations and
+troubleshooting: [docs/SETUP.md](docs/SETUP.md) ([po polsku](docs/SETUP.pl.md)).
 
 ## Credentials & models
 

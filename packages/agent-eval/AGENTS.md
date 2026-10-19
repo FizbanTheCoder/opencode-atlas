@@ -26,26 +26,26 @@ Non-obvious notes:
 - `bin/agent-eval.js` imports from `dist/`, so you must run `npm run build` (or keep `npm run dev` running) before invoking the CLI. A fresh checkout has no `dist/`.
 - Launch the dashboard from the repo root with `node bin/agent-eval.js dashboard --port <port>` (runs `next dev --hostname 127.0.0.1` in `src/dashboard`). The SQLite path is `AGENT_EVAL_DB` if set, otherwise `config.storage`, otherwise `<cwd>/agent-eval.db`. The first `dashboard` invocation runs `npm install` inside `src/dashboard` if `node_modules` is missing.
 - **Dashboard dev performance:** `next dev --turbopack` (already configured) compiles API routes on-demand (~500ms first hit, cached after). `serverExternalPackages: ['better-sqlite3']` in `next.config.ts` prevents bundling the native module. First compile shows ~650 modules (Next.js + deps) — normal. Production (`next build`) pre-compiles everything.
-- The `run` command invokes an external agent runner. With `runner.type: opencode` (the default) it needs a running OpenCode server (default `http://localhost:4096`). Without one, `agent-eval run` still executes the full pipeline but records runs with status `error`.
+- The `run` command invokes an external agent runner. With `runner.type: opencode` (the default) it runs `opencode run` itself (OpenCode 1.x or 2.x installed and logged in); **no `opencode serve` is needed** (only with `runner.server`, or the legacy `runner.exec: server`). Without OpenCode, `agent-eval run` still executes the full pipeline but records runs with status `error` and the reason (e.g. `spawn opencode ENOENT`, `provider.auth: This API key has expired`).
 
 ### Running the real OpenCode runner
 
 - Install the OpenCode CLI (one-time; not in the update script — it is a large external runtime, expected to persist via the environment snapshot): `curl -fsSL https://opencode.ai/install | bash`. It installs to `~/.opencode/bin/opencode` and adds that dir to `~/.bashrc`.
-- Start the server (long-running; run it in its own terminal/tmux session): `opencode serve --port 4096`.
+- Optional: start a server to reuse across runs (long-running; its own terminal/tmux session): `opencode serve --port 4096`, and set `runner.server` below. Not needed for a normal run.
 - Point the config at it: `runner.type: opencode` and `runner.server: http://localhost:4096` in `agent-eval.config.yaml`.
 - Non-obvious: `OpenCodeRunner` does NOT forward `runner.model` from the eval spec to OpenCode. The model is whatever OpenCode's own default is. Set it in `~/.config/opencode/opencode.json`, e.g. `{ "model": "opencode/claude-sonnet-4-5" }`.
 - Provider auth: OpenCode reads provider keys from env when `serve` starts.
   - **OpenCode Zen** (recommended gateway, provider id `opencode`): set `OPENCODE_API_KEY` (alias `ZEN_API_KEY`). Models use the form `opencode/<model>` (e.g. `opencode/claude-sonnet-4-5`, `opencode/gpt-5.5`, `opencode/gemini-3.7-flash`); live list at `https://opencode.ai/zen/v1/models`.
   - **Direct Anthropic**: set `ANTHROPIC_API_KEY` and use `anthropic/<model>`.
   - OpenCode also ships free Zen models (e.g. `opencode/deepseek-v4-flash-free`) usable without any key for smoke-testing the integration.
-  - After adding/rotating a key, restart `opencode serve` so it re-reads the env.
+  - After adding/rotating a key, restart what holds the environment: OpenCode 2 `opencode service restart`; OpenCode 1 or a manual `opencode serve`: restart it.
 - `runner.cwd` (in the config / spec) is the directory OpenCode opens the session in; the committed config points at a Windows path, so override it locally.
 
 ### Testing multiple project locations + running from the dashboard
 
 - `agent-eval run` accepts `--project-dir <path>` (alias `--cwd`) to point at any project root containing `.opencode/`, and `--evals-dir <path>` to point at its eval specs. Both are resolved to absolute paths and validated. Storage honors the `AGENT_EVAL_DB` env var so dashboard-driven runs write to the DB the dashboard reads.
 - Dashboard "Run" page: pick/add a project location (persisted server-side in `agent-eval.projects.json`, gitignored) and run its evals. Backed by `POST /api/run` (spawns the CLI as a child process, async job + polling via `GET /api/run?jobId=`) and `GET/POST/DELETE /api/projects`. The "Map" page uses the same picker. API routes derive the repo root / CLI path / projects file from `AGENT_EVAL_DB` (or `AGENT_EVAL_ROOT`).
-- Running evals from the dashboard requires `opencode serve` to be up, exactly like the CLI. OpenCode picks the agent from `<project-dir>/.opencode/agents/<agent>.md` (injected into the prompt).
+- Running evals from the dashboard needs what the CLI needs (OpenCode installed and logged in; no `opencode serve`). OpenCode picks the agent from `<project-dir>/.opencode/agents/<agent>.md` (injected into the prompt).
 - `examples/greeter-project` and `examples/calculator-project` are ready-made OpenCode fixtures for exercising location switching and dashboard runs.
 
 ### Project-scoped data
@@ -72,7 +72,7 @@ Non-obvious notes:
 
 ### LLM-backed assertions
 
-- `llm-judge`, `guideline-check`, and `agents-md-check` call a real model through the OpenCode server (`src/assertions/judge.ts` → `OpenCodeJudge`). They are NOT stubs anymore: without an OpenCode judge (e.g. `runner.type: cli`) they fail with a clear message rather than auto-passing. `run.ts` builds the judge for the `opencode` runner and threads it (plus the project `cwd`, used to resolve relative `source` paths) through `runAssertions(..., { judge, cwd })`.
+- `llm-judge`, `guideline-check`, and `agents-md-check` call a real model through the `judge` role (`src/cli/run.ts` `createJudge`): by default a `ClientJudge` from the llm-providers library (the OpenCode harness runs `opencode run`, no server needed; or another provider you configure), and the `OpenCodeJudge` over `opencode serve` only when `runner.server` is set (and always for the Claude runner). They are NOT stubs: without a usable judge (e.g. `runner.type: cli`) they fail with a clear message rather than auto-passing.
 - Per-assertion `model` is honored; otherwise the OpenCode server's default model is used. The judge expects a JSON verdict (`{pass,score,reason}` for llm-judge; `GuidelineCheckResult` for the others); `extractJson` tolerates prose/```json fences.
 
 ### CLI runner (no external model)

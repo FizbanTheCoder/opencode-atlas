@@ -313,7 +313,7 @@ From the dashboard you can also **manage project locations**, **author eval spec
 - Open the **Run** page, add one or more project locations (each a folder containing `.opencode/`), select one, and click **Run evals**. The run status and log stream live, and new runs link straight into the Runs list.
 - The **Editor** page lets you author eval specs in the browser (see [Spec editor](#spec-editor) below).
 - The **Map** page draws the project's atlas (agents, skills, commands, scripts, files…) as an interactive graph with lint issues, runtime calls and eval coverage (see [Atlas map](#atlas-map) below).
-- Running from the dashboard shells out to `agent-eval run --project-dir <path>` and therefore needs the OpenCode server (`opencode serve`) running, just like the CLI.
+- Running from the dashboard shells out to `agent-eval run --project-dir <path>`, so it needs what the CLI needs: OpenCode installed and logged in (`opencode --version`). No `opencode serve` is required (only with `runner.server`).
 
 ### Spec editor
 

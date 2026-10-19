@@ -6,5 +6,8 @@ packages:
 
 allowBuilds:
   esbuild: true
-  better-sqlite3: true
+  # better-sqlite3 ships prebuilt binaries for Windows / macOS / Linux inside the package. Compiling it (node-gyp) is needed on no supported
+  # platform and fails on a machine without make / g++ (a fresh Ubuntu), so it is not allowed to run. If a platform ever lacks a prebuilt
+  # binary: install build tools and run `pnpm rebuild better-sqlite3`.
+  better-sqlite3: false
   sharp: true

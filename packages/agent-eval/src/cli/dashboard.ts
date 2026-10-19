@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { spawn, spawnSync } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { initDatabase } from '../storage/database.js';
 import { loadConfig } from '../config.js';
 import { resolveDbPath } from './db-path.js';
@@ -72,6 +72,35 @@ export function prodBuildProblem(dashboardDir: string, workspaceDirs: string[] =
     return 'could not compare sources with the build';
   }
   return undefined;
+}
+
+/**
+ * `next build` of the dashboard. On Windows the first build usually fails at its very last step: copying the traced files into
+ * `.next/standalone` needs symlinks, a privilege most accounts lack. By then everything `next start` needs is built (the build id
+ * and the manifests exist); the standalone folder is not used by `next start` at all. So when that is the situation, drop the
+ * half-written folder and carry on, instead of sending every new Windows user to the troubleshooting page.
+ */
+export function buildDashboardForProd(
+  dashboardDir: string,
+  deps: {
+    run?: (command: string, args: string[], cwd: string) => { status: number | null };
+    platform?: NodeJS.Platform;
+    remove?: (dir: string) => void;
+    /** Is `.next` a usable production build (defaults to `prodBuildProblem(dir) === undefined`)? */
+    usable?: (dir: string) => boolean;
+    log?: (s: string) => void;
+  } = {},
+): boolean {
+  const run = deps.run ?? xSpawnSync;
+  const log = deps.log ?? ((s: string) => console.log(s));
+  const remove = deps.remove ?? ((dir: string) => rmSync(dir, { recursive: true, force: true }));
+  const usable = deps.usable ?? ((dir: string) => prodBuildProblem(dir) === undefined);
+  const standalone = join(dashboardDir, '.next', 'standalone');
+  if (run('npx', ['next', 'build'], dashboardDir).status === 0) return true;
+  if ((deps.platform ?? process.platform) !== 'win32' || !existsSync(standalone) || !usable(dashboardDir)) return false;
+  remove(standalone);
+  log('The build finished except for copying files into .next/standalone (Windows symlink permission). That folder is not needed to run the dashboard; continuing.');
+  return true;
 }
 
 /** Argv for `npx next …` — always binds loopback so the UI is not on 0.0.0.0. */
@@ -152,8 +181,7 @@ export const dashboardCommand = new Command('dashboard')
       const problem = prodBuildProblem(dashboardDir);
       if (problem) {
         console.log(`Building the dashboard for production (${problem})...`);
-        const built = xSpawnSync('npx', ['next', 'build'], dashboardDir);
-        if (built.status !== 0) {
+        if (!buildDashboardForProd(dashboardDir)) {
           console.error('Failed to build the dashboard (next build).');
           process.exit(1);
         }

@@ -215,7 +215,7 @@ export default function RunPage() {
       <p style={{ color: '#94a3b8', marginTop: 0 }}>
         Pick a project location (its <code>.opencode</code> agents are tested), then run its eval specs.
         Live progress, percent complete, and cancel are shown here and in the Live runs bar on every page.
-        Requires the OpenCode server to be running.
+        Requires OpenCode installed and logged in (no opencode serve needed).
       </p>
 
       {job && (

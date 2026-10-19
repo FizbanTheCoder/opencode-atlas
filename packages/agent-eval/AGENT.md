@@ -20,22 +20,22 @@ Invoke the CLI as `node bin/agent-eval.js …` from the **agent-eval repo root**
 1. **Always pass `--project-dir`** (absolute path to the project that contains `.opencode/`). Never rely on committed `runner.cwd` — it may be a Windows path that does not exist here.
 2. **Always pass `--evals-dir`** when specs are not `./evals` relative to cwd.
 3. **Same SQLite file as the dashboard.** Dashboard sets `AGENT_EVAL_DB` to `<cwd>/agent-eval.db`. If you run evals into `/tmp/...` or another cwd, the UI will not show the run.
-4. **OpenCode must be serving** for real model runs: `opencode serve --port 4096`. Without it, `run` still finishes but cases are stored as `error`.
+4. **OpenCode must be installed** (1.x or 2.x: `opencode --version`) and logged in for real model runs. The default runner starts `opencode run` itself, so **no `opencode serve` is needed**; `opencode serve` plus `runner.server` is only an option to reuse one server across runs. Without OpenCode, or with an expired key, `run` still finishes but cases are stored as `error` with the reason (for example `provider.auth: This API key has expired`).
 5. **Specs whose `agent` / `skill` / `command` is missing** from `--project-dir/.opencode` are **skipped**. Stub `evals/example.eval.yaml` (`agent: example-agent`) never hits a real model.
 6. **`level` is only `e2e` or `unit`.** `integration` fails Zod and aborts `loadEvalSpecs` for the whole directory.
-7. Do not put secrets in specs, logs, or this file. OpenCode keys live in the environment (`OPENCODE_API_KEY` / `ZEN_API_KEY`) and are read when `opencode serve` starts — restart the server after rotating a key.
+7. Do not put secrets in specs, logs, or this file. OpenCode keys live in the environment (`OPENCODE_API_KEY` / `ZEN_API_KEY`) or in OpenCode's own login (`opencode auth`); OpenCode 2 keeps a background service, so after rotating a key run `opencode service restart` (OpenCode 1 with `opencode serve`: restart it).
 
 ---
 
 ## 2. First-time / environment checklist
 
 ```bash
-npm install
-npm run build
+pnpm install --frozen-lockfile                 # from the repository root (pnpm 11, Node >= 22.13)
+pnpm build
 # OpenCode CLI once: curl -fsSL https://opencode.ai/install | bash
-# Long-running (tmux/other terminal):
-opencode serve --port 4096
-curl -sS http://127.0.0.1:4096/global/health   # expect {"healthy":true,...}
+opencode --version                              # 1.x or 2.x; that is all the runner needs
+opencode auth login                             # once, or set OPENCODE_API_KEY
+# optional: `opencode serve --port 4096` + `runner.server: http://localhost:4096` reuses one server across runs
 ```
 
 Config: `agent-eval.config.yaml` (`runner.type: opencode`, `runner.server: http://localhost:4096`). Override model with spec `runner.model` or OpenCode’s own default (`~/.config/opencode/opencode.json`). The CLI **does** forward `--model` via `OpenCodeCliRunner`.
@@ -185,7 +185,7 @@ Session log `exit_code != 0` or empty stdout with `error` status: inspect stderr
 **Do**
 
 - Build before `run` / `dashboard`.
-- Start `opencode serve` first; confirm `/global/health`.
+- Check `opencode --version` and the login first (`opencode serve` is optional, only for `runner.server`).
 - Use fixtures under `examples/` to prove the harness before pointing at a large product repo.
 - Keep evals hermetic: isolation for writers; do not eval against this agent-eval checkout unless that is the project under test.
 
