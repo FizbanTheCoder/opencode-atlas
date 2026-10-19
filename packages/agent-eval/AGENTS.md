@@ -73,7 +73,7 @@ Non-obvious notes:
 ### LLM-backed assertions
 
 - `llm-judge`, `guideline-check`, and `agents-md-check` call a real model through the `judge` role (`src/cli/run.ts` `createJudge`): by default a `ClientJudge` from the llm-providers library (the OpenCode harness runs `opencode run`, no server needed; or another provider you configure), and the `OpenCodeJudge` over `opencode serve` only when `runner.server` is set (and always for the Claude runner). They are NOT stubs: without a usable judge (e.g. `runner.type: cli`) they fail with a clear message rather than auto-passing.
-- Per-assertion `model` is honored; otherwise the OpenCode server's default model is used. The judge expects a JSON verdict (`{pass,score,reason}` for llm-judge; `GuidelineCheckResult` for the others); `extractJson` tolerates prose/```json fences.
+- Per-assertion `model` is honored; otherwise the default model of the judge provider (for OpenCode: OpenCode's own default) is used. The judge expects a JSON verdict (`{pass,score,reason}` for llm-judge; `GuidelineCheckResult` for the others); `extractJson` tolerates prose/```json fences.
 
 ### CLI runner (no external model)
 

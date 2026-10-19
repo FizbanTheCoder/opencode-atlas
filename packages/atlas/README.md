@@ -141,7 +141,7 @@ await w.close();  // zamyka chokidar i czeka na trwający skan
 
 ## Co jest wykrywane deterministycznie
 
-Pełna lista z liczbami wystąpień w realnym projekcie: [`docs/conventions.md`](docs/conventions.md) §6.
+Pełna lista z liczbami wystąpień w realnym projekcie: [`docs/conventions.md`](../../docs/conventions.md) §6.
 
 | Reguła | Skąd | Krawędź |
 |---|---|---|

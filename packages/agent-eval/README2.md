@@ -36,6 +36,17 @@ command: greet
 # Only valid with mode: subagent. Runs --agent <parent> and requires task → @<agent>:
 parent: orchestrator
 
+# Voice add-on only (off by default, per project): the agent under test is spoken to over an API — audio in, audio out — instead of an
+# OpenCode / Claude / Copilot run. `agent` is then only a label, and every case needs `audio:` (§2). Keys as in the add-on's `agent:`:
+# `type: http` (url, requestAs wav|json, replyAs wav|json, replyAudioPath, replyTextPath, heardPath, metaPath, headers, timeoutMs),
+# `type: command` (command, args with {in} {out} {lang}) or `type: module` (path to a JS module exporting createAgent):
+audio_agent:
+  type: http
+  url: http://127.0.0.1:8787/chat
+  requestAs: json
+  replyAs: json
+  replyAudioPath: audio
+
 description: "One-line summary shown in reports and the dashboard"
 
 # e2e | unit  — anything else (e.g. integration) fails Zod validation
@@ -126,6 +137,26 @@ test_cases:
     repeats: 5                        # optional; overrides spec-level repeats
     pass_threshold: 0.6               # optional; overrides spec-level threshold
 ```
+
+**Spoken cases** (Voice add-on must be on for the project; otherwise `run` refuses the spec and names it). `prompt` may be empty when `audio` gives the question:
+
+```yaml
+  - id: tc010_spoken
+    audio:                            # the input: exactly one of `file` / `say`
+      say: "Ile to jest siedemnaście plus dwadzieścia pięć?"   # a sentence the speech engine speaks ...
+      lang: pl
+      # file: recordings/question.wav                           # ... or a recording (looked up in the evals dir, then the project)
+      # deliver: transcript          # transcript (default: the agent gets the recognised text) | attach (the audio file itself) | both
+      # prompt: 'The customer said: "{{transcript}}"'           # template; {{transcript}} and {{file}}
+      # provider: local              # local | mock | openai (opt-in); default AGENT_EVAL_SPEECH, else the add-on's provider
+    audio_reply:                      # optional: a file the agent must produce (relative to its working directory)
+      file: out/answer.wav
+    assert:
+      - { type: audio, audio_check: transcript_contains, any: ["42", "czterdzieści dwa"] }
+```
+
+With an `audio_agent` the case needs `audio` but no `audio_reply` (the agent's spoken answer is the reply). Details and an example service:
+README *Audio in classic evals*, `examples/audio-chat-project`.
 
 `id` is the YAML case id (`case_id` in SQLite). The harness also assigns a UUID as `test_cases.id`. Session logs and dashboard download URLs use that UUID, not this YAML `id`.
 
@@ -251,7 +282,7 @@ Point the dashboard at the same database (start it from the same cwd, or set `AG
 
 ---
 
-## 5. Assertion types (all 16)
+## 5. Assertion types (all 17)
 
 Each case needs at least one `assert` item. Unknown `type` values fail Zod before the run starts.
 Types 13–16 (`trajectory-judge`, `delegation`, `no-forbidden-writes`, `atlas-consistency`) were added in S7 and work
@@ -317,7 +348,7 @@ Trace must include every tool in `expect_tools` as an **ordered subsequence** (o
 
 ### `guideline-check`
 
-LLM checks output/trace against a guideline file. `source` is a path (resolved against project cwd). Optional `sections`, `model`. Needs the OpenCode judge.
+LLM checks output/trace against a guideline file. `source` is a path (resolved against project cwd). Optional `sections`, `model`. Needs a judge (the `judge` role: by default the OpenCode harness, no server needed).
 
 ```yaml
 - type: guideline-check
@@ -327,7 +358,7 @@ LLM checks output/trace against a guideline file. `source` is a path (resolved a
 
 ### `agents-md-check`
 
-Like guideline-check, but the source is an `AGENTS.md` (or `file:` override). Needs the OpenCode judge.
+Like guideline-check, but the source is an `AGENTS.md` (or `file:` override). Needs a judge (the `judge` role: by default the OpenCode harness, no server needed).
 
 ```yaml
 - type: agents-md-check
@@ -389,7 +420,7 @@ Load a module at `file` whose **default export** is `(output: string) => Asserti
 
 An LLM grades the **whole trajectory** — tool calls, file reads/writes, subagent delegations (with caller and callee),
 plus the final output — against `rubric` and an optional `reference` list of expected steps. Verdict
-`{score 0–1, pass, reason, violations[]}` is stored in `actual`. Needs the OpenCode judge (`runner.server`), like
+`{score 0–1, pass, reason, violations[]}` is stored in `actual`. Needs a judge (the `judge` role: by default the OpenCode harness, no server needed), like
 `llm-judge`; works for runs produced by any runner.
 
 - `criteria` picks the prompt family (modelled on openevals, no LangChain dependency): `accuracy` (default),
@@ -455,6 +486,37 @@ the atlas knows. Needs `--project-dir` (the graph is built once per test case).
 ```
 
 Runnable example of the four: `examples/orchestrator-project/evals/orchestrator-delegation.eval.yaml`.
+
+### `audio` (17th; Voice add-on)
+
+One check on the voice sample that was sent (`input_intelligible`) or on the audio the agent answered with (`audio_reply` file, or the
+answer of an `audio_agent`). `audio_check` names the check; the other keys depend on it. A check that cannot apply is shown as
+`skipped: …` and **passes**.
+
+```yaml
+- { type: audio, audio_check: transcript_contains, any: ["249", "dwieście czterdzieści dziewięć"] }   # value | any | all
+- { type: audio, audio_check: language, is: pl }
+- { type: audio, audio_check: duration_s, max: 20 }
+- { type: audio, audio_check: llm_judge, rubric: "The reply names a promotion with its price." }
+```
+
+| `audio_check` | keys | checks |
+|---|---|---|
+| `transcript_contains` / `transcript_not_contains` | `value`, `any`, `all` | words in what the speech engine **heard** in the reply |
+| `transcript_regex` | `pattern`, `flags` | the same, by regular expression |
+| `language` / `same_language_as_input` | `is` | the language of the reply (detected from the audio) |
+| `heard_wer` | `max` | what the agent says it understood vs the question (needs `heardPath`) |
+| `input_intelligible` | `max` | the generated or recorded question is clear enough to recognise (needs `audio`) |
+| `text_audio_wer` | `max` | the agent's text answer vs what its audio says |
+| `latency_ms` | `max` | time to the first sound (reported by the agent, else the run time) |
+| `duration_s`, `max_words` | `min`, `max` | length of the reply, measured on the waveform / counted in recognised words (a recogniser may drop repeated phrases: prefer `duration_s` for "too long") |
+| `silence_ratio`, `longest_pause_ms`, `audible`, `no_clipping` | `max`, `min`, `minRmsDb` | the sound itself (level, silence, distortion) |
+| `no_machine_speech` | | nothing like JSON, code or URLs was read aloud |
+| `meta_includes` | `path`, `value` | what the agent reported about its work (needs `metaPath`) |
+| `llm_judge` | `rubric` or `preset`, `facts`, `minScore` | the meaning, judged by a model |
+
+Checks on the reply need `audio_reply` or an `audio_agent`; `input_intelligible` needs `audio`. The ordinary assertions (`contains`, `regex`,
+`llm-judge`) read the words that were spoken, so both kinds can sit in one case.
 
 ---
 

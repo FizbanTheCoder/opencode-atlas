@@ -1,5 +1,12 @@
 # Plan kontynuacji — opencode-atlas (stan na 2026-10-01, 15:00)
 
+> **Uwaga (2026-10-19): ten dokument opisuje stan z 1 października (tag `v0.9.6`) i NIE jest już aktualny.** Od tego czasu doszły m.in.:
+> analiza sesji (reguły, porady o oszczędnościach, eksport ZIP, brakujące subagenty), dodatek **Voice** (`docs/voice-addon.md`),
+> `agent-eval verify` + skill dla OpenCode, **dźwięk w evalach** (`audio`, `audio_agent`, odtwarzanie w Runs), obsługa **OpenCode 2**,
+> poprawki świeżej instalacji Windows/Linux. Aktualny stan: tagi (`git tag`, ostatni `v0.23.1`), `README.md`, `docs/SETUP.pl.md`
+> (§12 — co i jak sprawdzono). Otwarte sprawy: plan GitHub / ochrona gałęzi `main`, płatności GitHub Actions (CI nie działa od 7.10),
+> nazwy klienta w dokumentach, ujednolicenie numerów wersji, eksperyment `exp/voice-eval`. Poniższe backlogi S12+ zostawiono jako historię.
+
 Ten plik jest **punktem wejścia do wznowienia pracy** (dla Ciebie, Claude Code, Codex, OpenCode, z tej lub innej maszyny).
 Kolejność czytania: ten plik → `docs/PLAN-parallel.md` §0 (decyzje) i §1 (strumienie) → `docs/REPORT-2026-09-30.md` (fakty,
 dziennik) → brief strumienia w `docs/tasks/`. Zasady pracy: `docs/tasks/README.md`.
