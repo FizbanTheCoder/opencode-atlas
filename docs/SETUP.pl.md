@@ -415,11 +415,11 @@ projekty pozostają nietknięte.
 | | Windows 11 | Ubuntu 24.04 (WSL2), maszyna **bez** Node, `make` i `g++` |
 |---|---|---|
 | Node / pnpm | 24.18 / 11.1.1 | 22.23 przez nvm / 11.1.1 przez Corepack |
-| `pnpm install --frozen-lockfile` | 27 s | 32 s |
+| `pnpm install --frozen-lockfile` | 27 s | 32 s (5 s przy ciepłej pamięci pakietów) |
 | `pnpm build` | 25 s | 11 s |
 | trzy formy CLI z §2 i pomyłka `Cannot find module` | jak opisano | jak opisano |
 | demo z §5 (import, analiza, prompt naprawczy) | działa | działa |
-| `pnpm test` | agent-eval 911, atlas 225, llm-providers 58 zaliczone | agent-eval 908, atlas 224, llm-providers 58 zaliczone, ≈ 30 s (ten przebieg na Windowsie zawiera już nowe testy budowania dashboardu; kilka testów zależy od platformy, więc liczby się różnią) |
+| `pnpm test` | agent-eval 911, atlas 225, llm-providers 58 zaliczone | agent-eval 912, atlas 224, llm-providers 58 zaliczone, ≈ 1 min (kilka testów zależy od platformy, więc liczby się różnią) |
 | `dashboard --prod`, pierwszy start | buduje, kończy notatką o standalone z §3, **Ready**; `/`, `/sessions`, `/runs`, `/run`, `/voice` odpowiadają 200 | buduje, **Ready**; `/`, `/sessions`, `/runs`, `/run`, `/map`, `/voice`, `/settings/providers` odpowiadają 200 |
 
 Ta weryfikacja znalazła i naprawiła trzy problemy świeżej maszyny: instalacja bez kompilatora C++ padała (repozytorium nie kompiluje już
