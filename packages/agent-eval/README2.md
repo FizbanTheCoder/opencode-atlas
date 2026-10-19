@@ -230,7 +230,7 @@ See `examples/greeter-project/evals/greet-command.eval.yaml`.
 4. Run against that project directory:
 
 ```bash
-opencode serve --port 4096
+# OpenCode installed and logged in is enough (opencode --version); `opencode serve --port 4096` is optional and only used with `runner.server`
 
 # Fixture spec (orchestrator is the primary):
 node bin/agent-eval.js run \
@@ -298,7 +298,7 @@ Output is JSON matching a simple `{ field: "string"|"number"|"boolean" }` map.
 
 ### `llm-judge`
 
-An LLM scores the output against `rubric`. Requires `opencode serve` (OpenCode judge). Optional `model`.
+An LLM scores the output against `rubric`. By default the judge role runs through the OpenCode harness (`opencode run`, no server needed); with `runner.server` set it uses that `opencode serve`. Optional `model`.
 
 ```yaml
 - type: llm-judge
@@ -503,7 +503,7 @@ Session logs appear only when `session_logs.test_case_id` equals `test_cases.id`
 | Session logs table empty | Log recorded with YAML `id` instead of UUID (fixed in the CLI: `testCaseId` is the UUID) |
 | `parent` rejected | Set `mode: subagent` |
 | `--parallel > 1` rejected | Set `--isolation worktree` or `copy` |
-| `llm-judge` / `guideline-check` fail with no OpenCode | Start `opencode serve`; those assertions are not stubbed |
+| `llm-judge` / `guideline-check` fail with no OpenCode | OpenCode must be installed and logged in (`opencode --version`, `providers doctor`), or point the `judge` role at another provider; those assertions are not stubbed. `opencode serve` is only needed with `runner.server` |
 | Windows path in `runner.cwd` on Linux | Override with `--project-dir` |
 
 Committed `agent-eval.config.yaml` may still point `runner.cwd` at a Windows Weles checkout — always pass `--project-dir` in this environment.

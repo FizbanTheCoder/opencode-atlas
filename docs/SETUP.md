@@ -27,9 +27,9 @@ use. Every step was exercised on a clean clone with an empty home directory (see
 | **pnpm** | **11.1.1** (pinned in `package.json`) | Easiest through Corepack, see §2. Check: `pnpm -v` |
 | **git** | any recent | for `git clone`; evals with `isolation: worktree` also use it |
 | Disk / RAM | ~1 GB disk, ≥ 2 GB free RAM | the first production build of the dashboard is the heavy step (about 2 minutes) |
-| **OpenCode CLI** | optional | only to *run* evals, to import a session by id (`opencode export`), or to use the default `judge` model without an API key |
+| **OpenCode CLI** | optional | only to *run* evals, to import a session by id (`opencode export` on OpenCode 1, `opencode session export` on OpenCode 2 — the tool detects the version), or to use the default `judge` model without an API key. OpenCode 1.x and 2.x are supported (2.0.27 was run end to end) |
 | `d2` | optional | only for `atlas render --format d2` |
-| C/C++ build tools | only if no prebuilt binary matches | `better-sqlite3` ships prebuilt binaries for Windows / macOS / Linux on current Node versions, so normally nothing is compiled. If `pnpm install` fails in `better-sqlite3`, see §10 |
+| C/C++ build tools | **not needed** | `better-sqlite3` ships prebuilt binaries for Windows / macOS / Linux (x64 and arm64) inside the package and this repository does not compile it, so a fresh machine without `make` / `g++` / Visual Studio installs fine. Only on a platform without a prebuilt binary: install build tools and run `pnpm rebuild better-sqlite3` (§10) |
 
 Operating systems: **Windows 11** (used daily by the author), **Linux** (Ubuntu in CI), **macOS** (code is cross-platform;
 not covered by CI).
@@ -67,12 +67,29 @@ pnpm build
 
 If the repository is private, clone with whatever credentials you normally use (`gh auth login`, an SSH key, a token).
 
+### Where to run the CLI from (read this once)
+
+The CLI file is **`packages/agent-eval/bin/agent-eval.js`**, not `bin/agent-eval.js` in the repository root. These three forms are
+equivalent; use any of them:
+
+```bash
+# 1. from the repository root, with the package path (works from any directory if you give the absolute path)
+node packages/agent-eval/bin/agent-eval.js --version
+# 2. from the repository root, through the root script
+pnpm agent-eval --version
+# 3. from the package folder
+cd packages/agent-eval && node bin/agent-eval.js --version
+```
+
+`node bin/agent-eval.js …` in the repository root fails with `Cannot find module '…/bin/agent-eval.js'` — that is this mistake
+(§10). The same holds for atlas: `node packages/atlas/bin/atlas.js …` or `pnpm atlas …`.
+
 ### Check the installation
 
 ```bash
 node packages/agent-eval/bin/agent-eval.js --version
 node packages/agent-eval/bin/agent-eval.js sessions --help
-pnpm test                     # optional, ~3 minutes; one timing-sensitive test may fail on a heavily loaded machine
+pnpm test                     # optional, a few minutes; on a heavily loaded machine a test that starts the CLI may time out — run it alone to confirm
 ```
 
 Tip: define a shell alias for the long form, e.g. `alias agent-eval='node /abs/path/opencode-atlas/packages/agent-eval/bin/agent-eval.js'`
@@ -88,7 +105,9 @@ node packages/agent-eval/bin/agent-eval.js dashboard --prod --port 3003
 ```
 
 * The **first** `--prod` start runs `next build` (about 2 minutes) and prints progress. Later starts take seconds; the build
-  is repeated automatically when sources changed (after `git pull`).
+  is repeated automatically when sources changed (after `git pull`). On Windows the build may end with a note that copying into
+  `.next/standalone` failed (symlink permission): the dashboard does not need that folder, so it is dropped and the start
+  continues — nothing to do.
 * Without `--prod` it runs a development server (slower, grows over time) — use it only when changing the dashboard.
 * Open <http://127.0.0.1:3003>. Stop it with `Ctrl+C`.
 * **Security:** the dashboard listens on `127.0.0.1` only and has **no authentication**. Do not publish the port. For remote
@@ -140,11 +159,11 @@ Session analysis works on **exports** of OpenCode sessions:
 
 | Source | How | Quality |
 |---|---|---|
-| `opencode export <sessionId> > session.json` (run on the machine where OpenCode ran) | JSON with tokens, cost, timings, tool inputs, child-session ids | **best** |
+| `opencode export <sessionId> > session.json` (OpenCode 1) or `opencode session export <sessionId> > session.json` (OpenCode 2), run on the machine where OpenCode ran | JSON with tokens, cost, timings, tool inputs, child-session ids; both versions' files are read | **best** |
 | TUI markdown export (`/export` in OpenCode, saved as `.md`) | readable, no token counts / timings — numbers are estimated and shown with `~` | good |
-| **Import by id** (`sessions import --id ses_…`, or the field in the dashboard) | runs the local `opencode export` for the session **and its subagent sessions** | best, needs `opencode` on `PATH` |
+| **Import by id** (`sessions import --id ses_…`, or the field in the dashboard) | runs the local export command (the right one for your OpenCode version) for the session **and its subagent sessions** | best, needs `opencode` on `PATH` |
 
-Do **not** use `opencode export --sanitize`: it blanks tool inputs and metadata, so the structure cannot be rebuilt.
+Do **not** use `--sanitize` with the export: it blanks tool inputs and metadata, so the structure cannot be rebuilt.
 
 **Add a whole set at once** (a main session and its subagents, any order, any depth): in the dashboard use **Add a set of files**
 or **Add a folder** on the Sessions page (optionally a set name); in the CLI:
@@ -161,7 +180,7 @@ by hand ("Make subagent of…" or `sessions attach <child> <parent>`).
 
 * **Missing subagent sessions.** When a session points to a child that is not stored, the row shows "N not imported" and a **fetch**
   button; above the list there is **Fetch N missing subagent session(s)**. The tool pulls the missing ones itself, level by level,
-  with the local `opencode export <id>` (read-only; at most 40 sessions per click). CLI: `sessions fetch-missing [--list]`. Needs
+  with the local OpenCode export command (read-only; at most 40 sessions per click). CLI: `sessions fetch-missing [--list]`. Needs
   `opencode` on `PATH` and the sessions present in the local OpenCode.
 * **Folding.** Every session with children has a ▼ / ▶ button, plus **Fold all** / **Unfold all**. With more than 3 main sessions
   they start folded; the state is remembered in the browser.
@@ -275,6 +294,10 @@ Off by default; per project. Switch it on in the dashboard (**Add-ons**) or `age
 
 Voice samples and audio assertions also work in ordinary evals (`audio:` / `audio_reply:` / `type: audio` in a `*.eval.yaml`) when the Voice add-on is on for the project (it is off, and audio in evals is refused, otherwise); `audio_agent:` points an eval at a chat agent behind an API that takes and returns sound: README section *Audio in classic evals*, example `packages/agent-eval/examples/audio-chat-project`.
 
+Runs of voice specs (`*.voice.yaml`) are listed under **Runs** as well (runner `voice`), and the Run page can start them; in a run's case
+view **Audio** plays the question that was sent and the answer that came back. `agent-eval voice sync` adds voice runs made earlier.
+Your own microphone recordings are never committed (`.gitignore`): they are personal data.
+
 ### E3. Let OpenCode run the evals itself (verify + skill)
 `agent-eval skill install --project-dir <project> --evals-dir <evals> --with-command` writes an OpenCode skill (and `/verify-evals`) that tells
 an agent to run an eval it has just written (`agent-eval verify --changed`) and to run the regression check after a fix
@@ -309,6 +332,13 @@ reverse proxy with authentication in front; the dashboard itself must stay on `1
 | `AGENT_EVAL_ROOT` | set by the dashboard command (directory the projects file lives in) |
 | `AGENT_EVAL_READONLY_PATHS` | paths the dashboard must never write to (`;`-separated) |
 | `AGENT_EVAL_OPENCODE_BIN`, `AGENT_EVAL_CLAUDE_BIN`, `AGENT_EVAL_COPILOT_BIN` | explicit CLI binaries |
+| `AGENT_EVAL_OPENCODE_MAJOR` | `1` or `2`: force the OpenCode command line instead of detecting it with `opencode --version` |
+| `AGENT_EVAL_CLAUDE_PERMISSION_MODE` | permission mode of the Claude Code runner (default `bypassPermissions`) |
+| `AGENT_EVAL_SPEECH` | speech engine for audio in evals: `local` (default), `mock`, `openai` (opt-in); otherwise the Voice add-on's `provider` |
+| `VOICE_LAB_HOME` | where the local speech stack lives (Python venv, voices, models, kept eval audio); default `~/src/voice-lab` |
+| `VOICE_PYTHON` | Python of the local speech stack, if not the one in `VOICE_LAB_HOME/venv` |
+| `AGENT_EVAL_VOICE` | directory of the Voice add-on's run reports (default: beside the DB, `agent-eval.voice/`) |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | only for the opt-in `openai` speech engine (sends audio and text to a third party) |
 | `AGENT_EVAL_LLM_*` | override LLM settings (same shape as the settings file; see llm-providers README) |
 | `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `OPENCODE_API_KEY` | provider credentials |
 | `XDG_CONFIG_HOME` | base of the user-level LLM settings (default `~/.config`) |
@@ -339,7 +369,8 @@ After an update, do a hard refresh in the browser (Ctrl+Shift+R) — the old pag
 | `ERR_PNPM_UNSUPPORTED_ENGINE` or "Unsupported engine" | Node older than 22.13. Install Node 22 LTS or 24 and reopen the terminal |
 | `pnpm: command not found` | run `corepack enable` (elevated shell on Windows) or `npm install -g pnpm@11.1.1` |
 | `corepack enable` → permission denied / EPERM | use `npm install -g pnpm@11.1.1` instead, or run the terminal as administrator once |
-| `better-sqlite3` fails to install / "no prebuilt binary" | your Node/OS/arch has no prebuilt binary. Install build tools — Windows: Visual Studio Build Tools "Desktop development with C++" + Python; Linux: `build-essential python3`; macOS: `xcode-select --install` — then `pnpm install` again |
+| `gyp ERR! … not found: make` while installing `better-sqlite3` | an older checkout that still compiled it. `git pull` (the repository no longer compiles it; a prebuilt binary ships in the package), then `pnpm install --frozen-lockfile` |
+| `Could not locate the bindings file` / "no prebuilt binary" when starting | your Node/OS/arch has no prebuilt binary. Install build tools — Windows: Visual Studio Build Tools "Desktop development with C++" + Python; Linux: `build-essential python3`; macOS: `xcode-select --install` — then `pnpm rebuild better-sqlite3` |
 | `Dashboard not found at: …` | old version of the command; update. (Current versions find the dashboard from any directory) |
 | "Failed to build the dashboard" with `EPERM … symlink` (Windows) | delete `packages/agent-eval/src/dashboard/.next/standalone` and start again; or enable Windows developer mode (symlinks without admin) |
 | Port already in use (`EADDRINUSE`) | pick another port `--port 3010`, or stop the other process |
@@ -353,17 +384,32 @@ After an update, do a hard refresh in the browser (Ctrl+Shift+R) — the old pag
 | "declared but never used" findings missing | they need the project graph (`.opencode/` or `atlasConfig`) and at least two main sessions |
 | Review / `judge` fails with a credential error | `providers doctor`; configure a provider (§6 E) or log in to OpenCode |
 | PowerShell: scripts disabled | you do not need scripts; use the `node …` forms, or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
-| One test fails in `pnpm test` ("job log keeps only its tail") | timing-sensitive; re-run it alone: `pnpm --filter agent-eval exec vitest run -t "job log"` |
+| `Cannot find module '…/bin/agent-eval.js'` | the command was run from the repository root with a relative `bin/…` path. The file is `packages/agent-eval/bin/agent-eval.js`: use `pnpm agent-eval …`, `node packages/agent-eval/bin/agent-eval.js …`, or `cd packages/agent-eval` first (§2) |
+| `opencode run exited 1: Unrecognized flag: --dir` | a checkout from before the OpenCode 2 support (release `v0.21.3`) used with OpenCode 2. `git pull`, `pnpm build` (OpenCode 1 and 2 are supported) |
+| *audio in evals … belongs to the Voice add-on, which is off* | the spec uses `audio` / `audio_agent` / `type: audio`; switch the add-on on for the project (§6 E2) |
+| A test fails or times out in `pnpm test` | a test that starts the CLI or builds a large log can be slow on a loaded machine; re-run that file alone, e.g. `pnpm --filter agent-eval exec vitest run tests/dashboard/graph-events.test.ts` |
+| `pnpm install` picks another pnpm than 11.1.1 | run it inside the repository (Corepack reads `packageManager` from `package.json`); outside it Corepack uses its own default |
+| `git`: "detected dubious ownership" in a worktree | the `.git` directory belongs to another user than the current one; add an exception: `git config --global --add safe.directory <path>` |
 
 ## 11. Uninstall
 Stop the dashboard, delete the cloned folder, and (optionally) `~/.config/agent-eval`, `~/.config/opencode-atlas`. The analysed
 projects are untouched.
 
 ## 12. How this guide was verified
-On 2026-10-06 a fresh `git clone` of `main` was installed with `pnpm install --frozen-lockfile` and built with `pnpm build`
-(about 35 s and 20 s with a warm package cache) using an **empty home directory** and no `AGENT_EVAL_*` variables, then:
-the CLI imported a three-level demo set (tree rebuilt automatically), analysed it and produced the fix prompt; the production
-dashboard started from the clone (first start ≈ 2 min), a project was added through `/api/projects`, and the Sessions API
-(batch import, analyse, fix prompt, review preview) and the pages `/`, `/sessions`, `/map`, `/runs`, `/settings/providers`
-answered correctly. Not exercised: macOS, Node 20 (unsupported), installing without a package cache (network), and a real
-model call.
+On **2026-10-19** the procedure of §2–§5 was run from a fresh `git clone` of `main`, with no `AGENT_EVAL_*` variables, on two systems:
+
+| | Windows 11 | Ubuntu 24.04 (WSL2), a machine **without** Node, `make` and `g++` |
+|---|---|---|
+| Node / pnpm | 24.18 / 11.1.1 | 22.23 through nvm / 11.1.1 through Corepack |
+| `pnpm install --frozen-lockfile` | 27 s | 32 s |
+| `pnpm build` | 25 s | 11 s |
+| the three CLI forms of §2 and the `Cannot find module` mistake | as described | as described |
+| demo of §5 (import, analyse, fix prompt) | works | works |
+| `pnpm test` | agent-eval 911, atlas 225, llm-providers 58 passed | agent-eval 908, atlas 224, llm-providers 58 passed, ≈ 30 s (this Windows run already includes the new dashboard-build tests; a few tests are platform-specific, so the counts differ) |
+| `dashboard --prod`, first start | builds, ends with the standalone note of §3, **Ready**; `/`, `/sessions`, `/runs`, `/run`, `/voice` answer 200 | builds, **Ready**; `/`, `/sessions`, `/runs`, `/run`, `/map`, `/voice`, `/settings/providers` answer 200 |
+
+This check found and fixed three problems of a fresh machine: installing without a C++ toolchain failed (the repository no longer
+compiles `better-sqlite3`), four tests timed out on the slower disk (the test limit is 30 s now), and the first `--prod` start on
+Windows needed a manual step (now automatic). OpenCode 2.0.27 was also run for real (an eval run in a workspace directory, a session
+import, a judge call); that is not part of this guide's smoke test, which needs no OpenCode. Not exercised: macOS, Node 20
+(unsupported), installing without a package cache (no network), and a model call through the guide itself.
