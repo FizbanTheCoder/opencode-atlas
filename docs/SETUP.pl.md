@@ -305,12 +305,21 @@ Przebiegi specyfikacji głosowych (`*.voice.yaml`) są też na liście **Runs** 
 w widoku przypadku sekcja **Audio** odtwarza pytanie, które poszło, i odpowiedź, która wróciła. `agent-eval voice sync` dodaje
 przebiegi Voice zrobione wcześniej. Nagrania z Twojego mikrofonu nigdy nie trafiają do gita (`.gitignore`): to dane osobowe.
 
-### E3. Niech OpenCode sam uruchamia evale (verify + skill)
-`agent-eval skill install --project-dir <projekt> --evals-dir <evale> --with-command` zapisuje skill dla OpenCode (i komendę `/verify-evals`),
-który mówi agentowi, żeby uruchomił świeżo napisany eval (`agent-eval verify --changed`) i po poprawce zrobił test regresji
-(`agent-eval verify --suite <nazwa>`). Dla projektu klienta tylko do odczytu użyj `--global` (nic nie jest zapisywane do projektu).
-Werdykty i szczegóły: [packages/agent-eval/README.md](../packages/agent-eval/README.md#letting-an-agent-run-the-evals-verify--opencode-skill).
-Ustaw `AGENT_EVAL_DB` (§4), żeby uruchomienia agenta i punkty odniesienia (baseline) leżały w tej samej bazie co dashboard.
+### E3. Skille, agenci i komendy dla OpenCode i Claude Code
+`agent-eval skill install` instaluje gotowy zestaw, dzięki któremu agent pisze evale tak jak w tym repozytorium, uruchamia je, sprawdza regresje
+i diagnozuje nieudany run (skille `agent-eval-spec`, `-author`, `-verify`, `-diagnose`, `-sessions`, `-voice`, `-skill-kit`; agenci `eval-writer`,
+`eval-critic`; komendy `/write-eval`, `/verify-evals`, `/diagnose-run`, `/eval-doctor`). Jedno źródło, renderowane dla obu narzędzi:
+
+```bash
+node packages/agent-eval/bin/agent-eval.js skill install --project-dir <projekt> --evals-dir <evale>    # do projektu (.opencode/ i / lub .claude/)
+node packages/agent-eval/bin/agent-eval.js skill install --global                                      # na poziomie użytkownika: każdy projekt, nic nie trafia do projektu
+node packages/agent-eval/bin/agent-eval.js skill list                                                  # co jest zainstalowane i gdzie, aktualne czy nie
+```
+
+`--target opencode|claude|all` wybiera narzędzie (domyślnie te, których folder już istnieje, a w razie braku OpenCode); `--update` odświeża po `git pull`.
+Do projektu klienta tylko do odczytu nic nie jest zapisywane (użyj `--global`). Potem uruchom nową sesję: narzędzia wczytują skille, agentów i komendy
+przy starcie. Ustaw `AGENT_EVAL_DB` (§4), żeby to, co agent uruchamia, i punkty odniesienia były w tej samej bazie co dashboard. Dodanie lub zmiana skilla:
+skill `agent-eval-skill-kit` oraz `agent-eval skill new` / `skill check`. Szczegóły: [packages/agent-eval/README.md](../packages/agent-eval/README.md#letting-an-agent-run-the-evals-verify--opencode-skill).
 
 ### F. OpenCode / Claude / Copilot zainstalowany w niestandardowym miejscu
 ```bash

@@ -1,15 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { installSkill } from '../../src/cli/skill.js';
 import { runVerify, type VerifyOptions, type VerifyOutput } from '../../src/cli/verify.js';
 import { initDatabase } from '../../src/storage/database.js';
 import { insertRun } from '../../src/storage/runs.js';
 import type { RunResult, TestCaseResult } from '../../src/types.js';
 import { EXIT_CODE, compareRuns, overallVerdict } from '../../src/verify/compare.js';
-import { commandMarkdown, skillMarkdown, type SkillContext } from '../../src/skill/skill-text.js';
 
 type Status = TestCaseResult['status'];
 
@@ -214,73 +212,5 @@ describe('runVerify (the evals are not executed: a stand-in writes the run)', ()
     writeFileSync(join(evals, 'broken.eval.yaml'), 'agent: [unclosed');
     const r = (await runVerify(opts({ suite: ['nope'] }))) as VerifyOutput;
     expect(r.problems.join(' ')).toContain('broken.eval.yaml cannot be read');
-  });
-});
-
-describe('the OpenCode skill', () => {
-  const ctx: SkillContext = { cliPath: 'C:\\tools\\agent-eval\\bin\\agent-eval.js', project: 'C:/work/proj', evalsDir: 'C:/work/evals', dbPath: 'C:/work/agent-eval.db', platform: 'win32' };
-
-  it('is a valid OpenCode skill (name + description) with every path filled in and the commands ready to copy', () => {
-    const t = skillMarkdown(ctx);
-    expect(t.startsWith('---\nname: agent-eval\ndescription: ')).toBe(true);
-    expect(t).toContain('node "C:/tools/agent-eval/bin/agent-eval.js" verify --project-dir "C:/work/proj" --evals-dir "C:/work/evals" --json --changed');
-    expect(t).toContain('AGENT_EVAL_DB');
-    expect(t).toContain('--baseline last-pass');
-    expect(t).toContain('Never weaken an eval');
-    expect(t).toContain('At most three attempts');
-    expect(t).not.toContain('{{');
-    expect(skillMarkdown({ ...ctx, platform: 'linux' })).not.toContain('PowerShell');
-  });
-
-  it('the command loads the skill and passes the task through', () => {
-    const t = commandMarkdown(ctx);
-    expect(t).toContain('$ARGUMENTS');
-    expect(t).toContain('agent-eval` skill');
-  });
-
-  describe('install', () => {
-    let dir: string;
-    beforeEach(() => {
-      dir = mkdtempSync(join(tmpdir(), 'agent-eval-skill-'));
-    });
-    afterEach(() => rmSync(dir, { recursive: true, force: true }));
-    const c = (project: string): SkillContext => ({ ...ctx, project, dbPath: join(dir, 'agent-eval.db') });
-
-    it('writes into the project, then reports "up to date"; a different existing file needs --force', () => {
-      const project = join(dir, 'proj');
-      mkdirSync(project);
-      const first = installSkill(c(project), { withCommand: true });
-      expect(first[0]).toMatch(/^written/);
-      expect(existsSync(join(project, '.opencode', 'skills', 'agent-eval', 'SKILL.md'))).toBe(true);
-      expect(existsSync(join(project, '.opencode', 'commands', 'verify-evals.md'))).toBe(true);
-      expect(installSkill(c(project), { withCommand: true })[0]).toMatch(/^up to date/);
-      writeFileSync(join(project, '.opencode', 'skills', 'agent-eval', 'SKILL.md'), 'edited by hand');
-      expect(() => installSkill(c(project), {})).toThrow(/use --force/);
-      installSkill(c(project), { force: true });
-      expect(readFileSync(join(project, '.opencode', 'skills', 'agent-eval', 'SKILL.md'), 'utf-8')).toContain('name: agent-eval');
-    });
-
-    it('never writes into a project marked read-only; --skills-dir and --global go elsewhere', () => {
-      const project = join(dir, 'client');
-      mkdirSync(project);
-      writeFileSync(join(dir, 'agent-eval.projects.json'), JSON.stringify([{ path: project, readOnly: true }]));
-      const env = process.env['AGENT_EVAL_PROJECTS'];
-      process.env['AGENT_EVAL_PROJECTS'] = join(dir, 'agent-eval.projects.json');
-      try {
-        expect(() => installSkill(c(project), {})).toThrow(/read-only/);
-        expect(existsSync(join(project, '.opencode'))).toBe(false);
-        const own = join(dir, 'my-skills');
-        installSkill(c(project), { skillsDir: own });
-        expect(existsSync(join(own, 'agent-eval', 'SKILL.md'))).toBe(true);
-        expect(() => installSkill(c(project), { skillsDir: own, withCommand: true })).toThrow(/not with --skills-dir/);
-        const xdg = join(dir, 'xdg');
-        installSkill(c(project), { global: true, withCommand: true }, { ...process.env, XDG_CONFIG_HOME: xdg });
-        expect(existsSync(join(xdg, 'opencode', 'skills', 'agent-eval', 'SKILL.md'))).toBe(true);
-        expect(existsSync(join(xdg, 'opencode', 'commands', 'verify-evals.md'))).toBe(true);
-      } finally {
-        if (env === undefined) delete process.env['AGENT_EVAL_PROJECTS'];
-        else process.env['AGENT_EVAL_PROJECTS'] = env;
-      }
-    });
   });
 });

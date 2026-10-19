@@ -2,7 +2,6 @@
 # The project under test is the agent-eval checkout itself.
 #
 # Run (read-only cases):
-#   opencode serve --port 4096
 #   node bin/agent-eval.js run \
 #     --project-dir . \
 #     --evals-dir ./evals \

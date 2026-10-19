@@ -298,12 +298,21 @@ Runs of voice specs (`*.voice.yaml`) are listed under **Runs** as well (runner `
 view **Audio** plays the question that was sent and the answer that came back. `agent-eval voice sync` adds voice runs made earlier.
 Your own microphone recordings are never committed (`.gitignore`): they are personal data.
 
-### E3. Let OpenCode run the evals itself (verify + skill)
-`agent-eval skill install --project-dir <project> --evals-dir <evals> --with-command` writes an OpenCode skill (and `/verify-evals`) that tells
-an agent to run an eval it has just written (`agent-eval verify --changed`) and to run the regression check after a fix
-(`agent-eval verify --suite <name>`). For a read-only client project use `--global` (nothing is written into the project). Details and
-the verdicts: [packages/agent-eval/README.md](../packages/agent-eval/README.md#letting-an-agent-run-the-evals-verify--opencode-skill).
-Set `AGENT_EVAL_DB` (§4) so the agent's runs and the baselines live in the same database as the dashboard.
+### E3. Skills, agents and commands for OpenCode and Claude Code
+`agent-eval skill install` installs a ready-made set that lets an agent write evals the way this repository does, run them, check for regressions
+and diagnose a failed run (skills `agent-eval-spec`, `-author`, `-verify`, `-diagnose`, `-sessions`, `-voice`, `-skill-kit`; agents `eval-writer`,
+`eval-critic`; commands `/write-eval`, `/verify-evals`, `/diagnose-run`, `/eval-doctor`). One source, rendered for both tools:
+
+```bash
+node packages/agent-eval/bin/agent-eval.js skill install --project-dir <project> --evals-dir <evals>    # into the project (.opencode/ and / or .claude/)
+node packages/agent-eval/bin/agent-eval.js skill install --global                                      # user-level: every project, nothing written into one
+node packages/agent-eval/bin/agent-eval.js skill list                                                  # what is installed where, up to date or outdated
+```
+
+`--target opencode|claude|all` chooses the tool (default: the ones whose folder already exists, else OpenCode); `--update` refreshes after `git pull`.
+A read-only client project gets nothing written into it (use `--global`). Start a new session afterwards: the tools read skills, agents and commands
+when they start. Set `AGENT_EVAL_DB` (§4) so what the agent runs and the baselines live in the same database as the dashboard. To add or change a skill:
+the `agent-eval-skill-kit` skill and `agent-eval skill new` / `skill check`. Details: [packages/agent-eval/README.md](../packages/agent-eval/README.md#letting-an-agent-run-the-evals-verify--opencode-skill).
 
 ### F. OpenCode / Claude / Copilot installed in a non-standard place
 ```bash

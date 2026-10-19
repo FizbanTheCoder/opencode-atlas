@@ -14,7 +14,7 @@ architect who designs multi-agent workflows (`.opencode/agents`, `skills`, `comm
 | Package | Role | Docs |
 |---|---|---|
 | `packages/atlas` | `atlas scan \| lint \| render (d2, mermaid, obsidian, json) \| diff \| watch \| enrich (LLM) \| overlay \| coverage` | [README](packages/atlas/README.md), [conventions](docs/conventions.md) |
-| `packages/agent-eval` | YAML evals for OpenCode (1.x and 2.x) / GitHub Copilot / Claude Code agents, SQLite results, `verify` (run evals and regression checks, with an OpenCode skill that does it for you), analysis of recorded sessions (findings, savings advice, eval drafts), optional **Voice** add-on and audio in evals (speak to an agent, check what it says back), `export-atlas`, Next.js dashboard with the atlas map | [README](packages/agent-eval/README.md), [YAML cookbook](packages/agent-eval/README2.md), [Voice add-on](docs/voice-addon.md) |
+| `packages/agent-eval` | YAML evals for OpenCode (1.x and 2.x) / GitHub Copilot / Claude Code agents, SQLite results, `verify` (run evals and regression checks, with an OpenCode skill that does it for you), analysis of recorded sessions (findings, savings advice, eval drafts), optional **Voice** add-on and audio in evals (speak to an agent, check what it says back), ready-made **skills, agents and commands for OpenCode and Claude Code** (`agent-eval skill install`: write evals our way, run them, diagnose a failed run), `export-atlas`, Next.js dashboard with the atlas map | [README](packages/agent-eval/README.md), [YAML cookbook](packages/agent-eval/README2.md), [Voice add-on](docs/voice-addon.md) |
 | `packages/llm-providers` | one library for every LLM call (credentials, providers, usage) | [README](packages/llm-providers/README.md) |
 
 ## Quick start

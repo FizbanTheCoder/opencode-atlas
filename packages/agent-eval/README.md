@@ -440,16 +440,36 @@ agent-eval verify ... --all --list                                              
 Selection: `--suite <name…>` (file stem), `--changed [ref]` (new / modified in git, plus changed since `<ref>`), `--new` (never ran for this project), `--all`; narrow with `--case <id>` / `--tag`. Other flags go to `run` (`--runner`, `--runner-model`, `--judge-*`, `--repeats`, `--isolation`, `--parallel`).
 Result: `verdict` = `pass` · `regression` (a case that passed fails now) · `fail` (no regression, a case does not pass: a new eval, or one already red) · `error` (could not run — says nothing about the agent). Per case: `change` (`regression` / `fixed` / `new` / `still-failing` / `pass`), `failedAssertions` (expected vs actual) and `outputPreview`; flags for big jumps in tokens or time; `next` tells the agent what to do. Exit code: `0` pass, `1` fail / regression, `2` could not run or bad usage. With `--json`, stdout is one JSON document and the progress of the runs goes to stderr.
 
-**Skill for OpenCode.** `agent-eval skill install` writes `.opencode/skills/agent-eval/SKILL.md` (and with `--with-command` the `/verify-evals` command) with the paths of this machine filled in, so an OpenCode agent knows to run its new eval and to run the regression check after a fix — with rules: never weaken an eval just to pass it, at most three attempts, then report.
+**Skills, agents and commands for OpenCode and Claude Code.** One source (`pack/`) holds what an agent needs to write, run and diagnose evals the way this repository does, and `agent-eval skill install` puts it where each tool reads it:
+
+| Item | Kind | What it does |
+|---|---|---|
+| `agent-eval-spec` | skill | the contract and house rules of a `*.eval.yaml` (with the full cookbook, `README2`, as a reference file) |
+| `agent-eval-author` | skill | the workflow of writing evals that mean something: recon, modes, happy path + foil, validate, run, review |
+| `agent-eval-verify` | skill | run evals and check for regressions (`verify`), reading the verdicts |
+| `agent-eval-diagnose` | skill | a failed run: eval bug, agent bug or judge/environment, with the exact fix |
+| `agent-eval-sessions` | skill | recorded sessions → findings → advice → eval drafts → fix prompts |
+| `agent-eval-voice` | skill | spoken evals (Voice add-on): `audio_agent`, recordings, the checks that hear |
+| `agent-eval-skill-kit` | skill | how to add or change an item of the pack |
+| `eval-writer` / `eval-critic` | agents | writes and runs a spec / reviews one adversarially |
+| `/write-eval`, `/verify-evals`, `/diagnose-run`, `/eval-doctor` | commands | the same, one keystroke |
 
 ```bash
-agent-eval skill install --project-dir ./proj --evals-dir ./evals --with-command     # into the project's .opencode/
-agent-eval skill install --global --evals-dir ./evals --project-dir ./proj            # user-level (~/.config/opencode), nothing written into the project
-agent-eval skill install --skills-dir <folder> ...                                    # any skills folder
-agent-eval skill print ...                                                            # only show the text
+agent-eval skill install                       # into this project, for the tools whose folder is already here (else OpenCode)
+agent-eval skill install --target all          # .opencode/ and .claude/ of the project
+agent-eval skill install --global              # user-level: ~/.config/opencode and ~/.claude, works in every project, writes nothing into one
+agent-eval skill install --target claude --only agent-eval-spec agent-eval-author   # a selection
+agent-eval skill install --dest ./try --dry-run   # look first
+agent-eval skill list                          # what is installed where: up to date / outdated / edited by hand
+agent-eval skill install --update              # after `git pull`, or after moving the project / the database
+agent-eval skill uninstall
+agent-eval skill check                         # the pack against the code: front matter, commands and flags, assertion types, files
+agent-eval skill new agent-eval-triage --description "What it does. Use when …"   # a new skill from the template
 ```
 
-Installing never writes into a project marked `readOnly` in `agent-eval.projects.json` (use `--global` or `--skills-dir`), and never overwrites a different existing file without `--force`. Re-install after moving the project, the evals or the database.
+Skills are the same format in both tools; agents and commands are rendered per tool (`mode` / `temperature` for OpenCode, `name` / `tools` for Claude Code). The text has the paths of this machine filled in (the CLI, the project, the evals directory, the database); `--portable` writes none, for files you commit into a repository (the CLI is then written `agent-eval`). A user-level install says "the current directory" instead of a project.
+
+Installing never writes into a project marked `readOnly` in `agent-eval.projects.json` (use `--global` or `--dest`), never overwrites a file that is not from the pack or was edited by hand without `--force`, and writes nothing at all when one of the files is blocked. Every installed file carries a stamp, so `skill list` and `--update` know an older pack from your own edit. This repository's own `.opencode/` (used by the evals of `eval-writer` / `eval-critic`) is generated the same way: `pnpm --filter agent-eval skills:sync`, and a test fails when it drifts.
 
 ## Audio in classic evals (part of the Voice add-on)
 
