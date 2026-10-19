@@ -401,11 +401,11 @@ On **2026-10-19** the procedure of §2–§5 was run from a fresh `git clone` of
 | | Windows 11 | Ubuntu 24.04 (WSL2), a machine **without** Node, `make` and `g++` |
 |---|---|---|
 | Node / pnpm | 24.18 / 11.1.1 | 22.23 through nvm / 11.1.1 through Corepack |
-| `pnpm install --frozen-lockfile` | 27 s | 32 s |
+| `pnpm install --frozen-lockfile` | 27 s | 32 s (5 s with a warm package store) |
 | `pnpm build` | 25 s | 11 s |
 | the three CLI forms of §2 and the `Cannot find module` mistake | as described | as described |
 | demo of §5 (import, analyse, fix prompt) | works | works |
-| `pnpm test` | agent-eval 911, atlas 225, llm-providers 58 passed | agent-eval 908, atlas 224, llm-providers 58 passed, ≈ 30 s (this Windows run already includes the new dashboard-build tests; a few tests are platform-specific, so the counts differ) |
+| `pnpm test` | agent-eval 911, atlas 225, llm-providers 58 passed | agent-eval 912, atlas 224, llm-providers 58 passed, ≈ 1 min (a few tests are platform-specific, so the counts differ) |
 | `dashboard --prod`, first start | builds, ends with the standalone note of §3, **Ready**; `/`, `/sessions`, `/runs`, `/run`, `/voice` answer 200 | builds, **Ready**; `/`, `/sessions`, `/runs`, `/run`, `/map`, `/voice`, `/settings/providers` answer 200 |
 
 This check found and fixed three problems of a fresh machine: installing without a C++ toolchain failed (the repository no longer
