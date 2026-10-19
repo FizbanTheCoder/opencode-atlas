@@ -175,11 +175,19 @@ describe('runtime file cache and job log limits (S15)', () => {
   it('a job log keeps only its tail with a visible marker; a never-ending line is cut instead of buffered', () => {
     const job = createJobRecord({ projectPath: dir, evalsDir: dir });
     for (let i = 0; i < 20_000; i++) appendJobOutput(job, `line ${i} ${'x'.repeat(60)}\n`);
-    expect(job.log.length).toBeLessThanOrEqual(MAX_JOB_LOG_CHARS);
-    expect(job.log.endsWith('line 19999 ' + 'x'.repeat(60) + '\n')).toBe(true);
-    expect(job.logTruncated).toBeGreaterThan(0);
+    const lastLine = 'line 19999 ' + 'x'.repeat(60) + '\n';
+    // every line is "line " + <index> + " " + 60 x + newline: 67 characters besides the digits of the index
+    const appended = 20_000 * 67 + [...Array(20_000).keys()].reduce((n, i) => n + String(i).length, 0);
     const pub = toPublicJob(job);
-    expect(pub.log.startsWith(`[… ${job.logTruncated} earlier characters dropped`)).toBe(true);
+    const marker = pub.log.indexOf(']\n');
+    const shown = pub.log.length - marker - 2;
+    expect(pub.log.startsWith('[… ')).toBe(true);
+    expect(shown).toBeLessThanOrEqual(MAX_JOB_LOG_CHARS); // what the UI sees is bounded
+    expect(job.log.length).toBeLessThanOrEqual(MAX_JOB_LOG_CHARS + 50_000); // the stored log is cut back in batches, not once per line
+    expect(pub.log.endsWith(lastLine)).toBe(true);
+    expect(job.logTruncated).toBeGreaterThan(0);
+    // nothing is lost silently: the dropped count in the marker + what is shown = everything that was appended
+    expect(Number(/^\[… (\d+) earlier characters dropped/.exec(pub.log)?.[1]) + shown).toBe(appended);
     // short logs are untouched
     const small = createJobRecord({ projectPath: dir, evalsDir: dir });
     appendJobOutput(small, 'hello\nworld\n');
