@@ -25,27 +25,30 @@ const DelegationRuleSchema = z
   })
   .refine((r) => r.min == null || r.max == null || r.min <= r.max, { message: 'min must be <= max', path: ['min'] });
 
+/** The assertion types a spec may use (the skills and the docs are checked against this list). */
+export const ASSERTION_TYPE_NAMES = [
+  'contains',
+  'not_contains',
+  'regex',
+  'schema',
+  'llm-judge',
+  'trajectory',
+  'guideline-check',
+  'agents-md-check',
+  'invocation',
+  'file_exists',
+  'file_contains',
+  'custom',
+  'trajectory-judge',
+  'delegation',
+  'no-forbidden-writes',
+  'atlas-consistency',
+  'audio',
+] as const;
+
 /** Zod schema for a single assertion definition. */
 const AssertionDefSchema = z.object({
-  type: z.enum([
-    'contains',
-    'not_contains',
-    'regex',
-    'schema',
-    'llm-judge',
-    'trajectory',
-    'guideline-check',
-    'agents-md-check',
-    'invocation',
-    'file_exists',
-    'file_contains',
-    'custom',
-    'trajectory-judge',
-    'delegation',
-    'no-forbidden-writes',
-    'atlas-consistency',
-    'audio',
-  ]),
+  type: z.enum(ASSERTION_TYPE_NAMES),
   value: z.string().optional(),
   pattern: z.string().optional(),
   schema: z.record(z.unknown()).optional(),

@@ -4,7 +4,6 @@
 # and require a real `task` call to @eval-critic.
 #
 # Run:
-#   opencode serve --port 4096
 #   node bin/agent-eval.js run \
 #     --project-dir . \
 #     --evals-dir ./evals \

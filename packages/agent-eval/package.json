@@ -16,7 +16,9 @@
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "start": "node bin/agent-eval.js",
-    "dashboard": "node bin/agent-eval.js dashboard"
+    "dashboard": "node bin/agent-eval.js dashboard",
+    "skills:sync": "node bin/agent-eval.js skill install --portable --target opencode --dest .opencode --force",
+    "skills:check": "node bin/agent-eval.js skill check"
   },
   "engines": {
     "node": ">=20"

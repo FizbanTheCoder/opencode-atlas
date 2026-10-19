@@ -1,0 +1,8 @@
+{
+  "name": "agent-eval-pack",
+  "version": "0.1.0",
+  "description": "Skills, agents and commands for writing, running and diagnosing agent-eval evals — one source, installed for OpenCode and Claude Code (agent-eval skill install).",
+  "include": {
+    "skills/agent-eval-spec/references/cookbook.md": "../README2.md"
+  }
+}
