@@ -6,3 +6,14 @@ coverage/
 graph.json
 !fixtures/**/graph.json
 out/
+
+# never commit personal data or local leftovers
+.env
+.env.*
+!.env.example
+Thumbs.db
+.DS_Store
+*.tsbuildinfo
+Screenshot*.png
+# voice recordings made with the microphone are personal data (a recording a spec needs is added deliberately with git add -f)
+packages/agent-eval/examples/**/voice-evals/recordings/
