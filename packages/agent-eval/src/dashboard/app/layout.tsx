@@ -4,10 +4,11 @@ import ProjectScope from './components/ProjectScope';
 import BranchScope from './components/BranchScope';
 import LiveJobsStrip from './components/LiveJobsStrip';
 import AddonNav from './components/AddonNav';
+import HallLogo from './components/HallLogo';
 
 export const metadata: Metadata = {
-  title: 'agent-eval Dashboard',
-  description: 'Evaluation results dashboard for agent-eval',
+  title: 'Hall of Trials',
+  description: 'Hall of Trials: evaluation results and agent map dashboard (agent-eval + atlas)',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -33,7 +34,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             alignItems: 'center',
           }}
         >
-          <strong style={{ fontSize: '1.2rem', color: '#38bdf8' }}>agent-eval</strong>
+          <a href="/" title="Hall of Trials" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', textDecoration: 'none' }}>
+            <HallLogo />
+            <strong style={{ fontSize: '1.2rem', color: '#38bdf8' }}>Hall of Trials</strong>
+          </a>
           <a href="/" style={{ color: '#94a3b8', textDecoration: 'none' }}>Overview</a>
           <a href="/runs" style={{ color: '#94a3b8', textDecoration: 'none' }}>Runs</a>
           <a href="/archived" style={{ color: '#94a3b8', textDecoration: 'none' }}>Archived</a>

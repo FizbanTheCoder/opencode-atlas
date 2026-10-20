@@ -1,8 +1,8 @@
 {
-  "name": "opencode-atlas-monorepo",
+  "name": "hall-of-trials",
   "private": true,
   "version": "0.3.0",
-  "description": "Monorepo: opencode-atlas (static config graph, lint, renders, LLM enrichment) + agent-eval (runtime evals, dashboard)",
+  "description": "Hall of Trials — monorepo: opencode-atlas (static config graph, lint, renders, LLM enrichment) + agent-eval (runtime evals, dashboard)",
   "type": "module",
   "license": "MIT",
   "engines": {

@@ -1,8 +1,12 @@
-# opencode-atlas
+<p align="center"><img src="docs/assets/hall-of-trials.svg" alt="Hall of Trials pixel logo" width="128" height="128"></p>
+
+# Hall of Trials
+
+> Where your agents are mapped, put to the test and proven. *(repo: `opencode-atlas`)*
 
 [![CI](https://github.com/FizbanTheCoder/opencode-atlas/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FizbanTheCoder/opencode-atlas/actions/workflows/ci.yml)
 
-Monorepo for understanding and hardening [OpenCode](https://opencode.ai) agent configurations. Built for the solution
+The Hall of Trials is a monorepo for understanding and hardening [OpenCode](https://opencode.ai) agent configurations. Built for the solution
 architect who designs multi-agent workflows (`.opencode/agents`, `skills`, `commands`) and needs to see, on one map:
 
 - **what the prompts declare** — static dependency graph with evidence per edge and a lint of structural problems

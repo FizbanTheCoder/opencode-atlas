@@ -240,7 +240,7 @@ export default function OverviewPage() {
   if (loading) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <h1 style={{ marginTop: 0 }}>agent-eval Dashboard</h1>
+        <h1 style={{ marginTop: 0 }}>Hall of Trials</h1>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
           {[1, 2, 3, 4].map((i) => (
             <div key={i} style={{ ...cardStyle, minHeight: '5rem' }}>
@@ -257,7 +257,7 @@ export default function OverviewPage() {
   if (error) {
     return (
       <div>
-        <h1 style={{ marginTop: 0 }}>agent-eval Dashboard</h1>
+        <h1 style={{ marginTop: 0 }}>Hall of Trials</h1>
         <div style={{ backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.5rem', border: '1px solid #ef4444' }}>
           <span style={{ color: '#ef4444', fontWeight: 600 }}>Error loading suites:</span>{' '}
           <span style={{ color: '#e2e8f0' }}>{error}</span>
@@ -278,7 +278,7 @@ export default function OverviewPage() {
 
   return (
     <div>
-      <h1 style={{ marginTop: 0 }}>agent-eval Dashboard</h1>
+      <h1 style={{ marginTop: 0 }}>Hall of Trials</h1>
 
       <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '2rem' }}>
         <div style={cardStyle}>
