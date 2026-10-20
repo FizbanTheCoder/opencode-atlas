@@ -13,6 +13,7 @@ function isLive(job: EvalJob): boolean {
 export default function LiveJobsStrip() {
   const [jobs, setJobs] = useState<EvalJob[]>([]);
   const [cancelling, setCancelling] = useState<string | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let alive = true;
@@ -67,13 +68,21 @@ export default function LiveJobsStrip() {
         </Link>
       </div>
       {shown.map((job) => (
-        <JobMonitor
-          key={job.id}
-          job={job}
-          onCancel={(id) => void onCancel(id)}
-          cancelling={cancelling === job.id}
-          compact
-        />
+        <div key={job.id}>
+          <JobMonitor
+            job={job}
+            onCancel={(id) => void onCancel(id)}
+            cancelling={cancelling === job.id}
+            compact={!open[job.id]}
+            showLog={!!open[job.id]}
+          />
+          <button
+            onClick={() => setOpen((o) => ({ ...o, [job.id]: !o[job.id] }))}
+            style={{ marginTop: '0.35rem', background: 'none', border: 'none', color: '#38bdf8', fontSize: '0.8rem', cursor: 'pointer', padding: 0 }}
+          >
+            {open[job.id] ? '▾ Hide details' : '▸ Show details (cases and log)'}
+          </button>
+        </div>
       ))}
     </div>
   );
