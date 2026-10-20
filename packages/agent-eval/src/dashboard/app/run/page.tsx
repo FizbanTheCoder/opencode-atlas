@@ -45,6 +45,27 @@ export default function RunPage() {
     };
   }, []);
 
+  // A reload / another tab / coming back to this page must not lose the job: adopt the running one (else the latest) and keep polling.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await fetch('/api/run');
+        if (!res.ok) return;
+        const data = (await res.json()) as { jobs?: EvalJob[] };
+        const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+        const adopted = jobs.find((j) => j.status === 'running') ?? [...jobs].sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+        if (!alive || !adopted) return;
+        setJob((cur) => cur ?? adopted);
+        if (adopted.status === 'running') poll(adopted.id);
+      } catch {
+        /* dashboard may be starting */
+      }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (!projectPath) { setSpecs([]); setSpecName(''); return; }
     void (async () => {
