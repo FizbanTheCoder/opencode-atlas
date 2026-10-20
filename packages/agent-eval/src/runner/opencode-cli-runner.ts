@@ -105,7 +105,7 @@ export function parseRunEvents(stdout: string): RunEventsResult {
 
     const part = row.part;
     if (!part) continue;
-    if (part['type'] === 'tool' && asStringish(part['tool']) === 'task') {
+    if (part['type'] === 'tool' && /^(task|subagent)$/i.test(asStringish(part['tool']) ?? '')) {
       const state = asRecord(part['state']);
       const input = state?.['input'];
       const inputStr = typeof input === 'string' ? input : input != null ? safeJson(input) : undefined;
@@ -256,6 +256,17 @@ export function prepareOpenCodePrompt(prompt: string, config: RunConfig): string
   }
 
   return prompt;
+}
+
+/**
+ * In `mode: skill` the runner puts SKILL.md into the prompt (see `prepareOpenCodePrompt`), so the model never reads the file and the
+ * invocation tracker (which counts a skill as loaded when SKILL.md is read) could not see it: `expect_skills` was unsatisfiable. The
+ * inlined skill is recorded as the file read it replaces.
+ */
+export function withInlinedSkill(trace: TraceEntry[], config: RunConfig): TraceEntry[] {
+  if (config.mode !== 'skill' || !config.skillPath || !existsSync(config.skillPath)) return trace;
+  const entry: TraceEntry = { timestamp: trace[0]?.timestamp ?? Date.now(), type: 'file_read', name: 'inlined skill', input: config.skillPath, output: '(inlined into the prompt by the runner)', duration: 0 };
+  return [entry, ...trace];
 }
 
 /**
@@ -497,7 +508,7 @@ export class OpenCodeCliRunner implements AgentRunner {
             tokens: soFar.tokens,
             cost: soFar.cost,
             duration: elapsed,
-            trace,
+            trace: withInlinedSkill(trace, config),
           };
         }
 
