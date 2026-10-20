@@ -56,7 +56,7 @@ usage: { logFile: ./usage.jsonl }
   it("built-in defaults are valid and differ per tool", () => {
     for (const spec of Object.values(TOOL_SPECS)) expect(() => validateSettings(spec.defaults)).not.toThrow();
     expect(TOOL_SPECS.atlas.roles).toEqual(["enrich", "group-suggest"]);
-    expect(TOOL_SPECS["agent-eval"].roles).toEqual(["runner", "judge", "generate"]);
+    expect(TOOL_SPECS["agent-eval"].roles).toEqual(["runner", "judge", "generate", "optimize"]);
     expect(TOOL_SPECS.atlas.defaults.roles.enrich?.provider).toBe("opencode"); // D-13: no API key needed by default
     expect(TOOL_SPECS.atlas.defaults.roles["group-suggest"]?.provider).toBe("opencode");
     expect(TOOL_SPECS["agent-eval"].defaults.roles.judge?.provider).toBe("opencode");

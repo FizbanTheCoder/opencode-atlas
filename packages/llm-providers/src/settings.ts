@@ -37,7 +37,7 @@ export interface ProviderConfig {
   pricing?: Record<string, ModelPricing>;
 }
 
-export type Role = "enrich" | "group-suggest" | "judge" | "generate" | "runner";
+export type Role = "enrich" | "group-suggest" | "judge" | "generate" | "runner" | "optimize";
 
 export interface RoleBinding {
   provider: string;
@@ -65,7 +65,7 @@ export interface LlmSettings {
   usage?: { logFile?: string };
 }
 
-export const ROLES: readonly Role[] = ["enrich", "group-suggest", "judge", "generate", "runner"];
+export const ROLES: readonly Role[] = ["enrich", "group-suggest", "judge", "generate", "runner", "optimize"];
 export const PROVIDER_TYPES: readonly ProviderType[] = ["anthropic", "openai-compatible", "openrouter", "opencode-zen", "harness"];
 export const HARNESSES: readonly Harness[] = ["opencode", "claude-code", "copilot"];
 
@@ -127,7 +127,7 @@ export const TOOL_SPECS: Record<Tool, ToolSpec> = {
   },
   "agent-eval": {
     tool: "agent-eval",
-    roles: ["runner", "judge", "generate"],
+    roles: ["runner", "judge", "generate", "optimize"],
     userConfigDir: "agent-eval",
     fileName: "agent-eval.llm.yaml",
     projectDir: ".agent-eval",
@@ -135,8 +135,9 @@ export const TOOL_SPECS: Record<Tool, ToolSpec> = {
     defaults: {
       version: 1,
       providers: [clone(opencode), clone(claudeCode), clone(anthropic), clone(openrouter), clone(opencodeZen)],
-      // runner/judge/generate default to the OpenCode harness: no key needed, same tokens `opencode run` uses today.
-      roles: { runner: { provider: "opencode" }, judge: { provider: "opencode" }, generate: { provider: "opencode" } },
+      // runner/judge/generate/optimize default to the OpenCode harness: no key needed, same tokens `opencode run` uses today.
+      // `optimize` (the skill/agent trainer) starts out like `judge`; point it at a stronger model than the one being trained.
+      roles: { runner: { provider: "opencode" }, judge: { provider: "opencode" }, generate: { provider: "opencode" }, optimize: { provider: "opencode" } },
     },
   },
 };

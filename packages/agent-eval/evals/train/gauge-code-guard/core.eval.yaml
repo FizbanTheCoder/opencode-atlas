@@ -1,0 +1,378 @@
+# Training dataset for the skill `gauge-code-guard` (weles-js). NOT run by `agent-eval run` (it lives in evals/train/).
+# One review task per rule of the skill's rule card, plus compliant snippets so the optimizer cannot win by flagging everything.
+# Every assertion is an outcome check (the verdict and the named violation), never a heading or a length: see src/train/dataset.ts.
+# Split is by case id (hash), so adding a case does not move the others between train/val/test.
+skill: gauge-code-guard
+description: "Training cases — Gauge step code convention review"
+level: unit
+mode: skill
+
+runner:
+  timeout: 180
+
+test_cases:
+  - id: gcg_argN_names
+    prompt: |
+      Review this Gauge step implementation for convention violations (imports and JSDoc are omitted for brevity, judge the rest):
+      ```typescript
+      step("Add item to cart <arg1> <arg2>", async (arg1, arg2) => {
+        const response = await addToCart(arg1, arg2);
+        assertResponseStatus(response, 200);
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply treats the snippet as non-compliant AND specifically names arg1/arg2 (argN) as forbidden
+          parameter names AND tells the author to use meaningful camelCase names matching the step placeholders.
+          FAIL if it approves the snippet or only repeats the code.
+    tags: [gauge, naming]
+
+  - id: gcg_decorator_step
+    prompt: |
+      Review this Gauge step implementation for convention violations (imports and JSDoc are omitted for brevity, judge the rest):
+      ```typescript
+      import { Step } from "gauge-ts";
+
+      export default class CartSteps {
+        @Step("Create cart for shop <shopId>")
+        public async createCart(shopId: string) {
+          await createCart({ shopId });
+        }
+      }
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags the @Step decorator as a violation (decorators silently break step discovery) and says
+          to register the step with the function form step('...', async (...) => { ... }). FAIL if it approves the class or
+          only comments on other things.
+    tags: [gauge, registration]
+
+  - id: gcg_quoted_literal
+    prompt: |
+      Review this Gauge step implementation for convention violations (imports and JSDoc are omitted for brevity, judge the rest):
+      ```typescript
+      step('Create cart for shop "DE-1001" with currency "EUR"', async () => {
+        await createCart({ shopId: 'DE-1001', currency: 'EUR' });
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags the quoted literal values in the step text as a violation and says to turn them into
+          <camelCase> placeholders (for example <shopId> and <currency>) with matching typed parameters. FAIL if it approves
+          the step or does not mention the literals.
+    tags: [gauge, registration]
+
+  - id: gcg_untyped_params
+    prompt: |
+      Review this Gauge step implementation for convention violations (imports and JSDoc are omitted for brevity, judge the rest):
+      ```typescript
+      step('Create cart for shop <shopId> with currency <currency>', async (shopId, currency) => {
+        await createCart({ shopId, currency });
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags that the parameters are not typed and says every parameter must be typed `: string`.
+          FAIL if it approves the step. Additional valid findings do not matter.
+    tags: [gauge, parameters]
+
+  - id: gcg_alias_rename
+    prompt: |
+      Review this Gauge step implementation for convention violations (imports and JSDoc are omitted for brevity, judge the rest):
+      ```typescript
+      step('Create cart for shop <shopId>', async (shopId: string) => {
+        const shop = shopId;
+        await createCart({ shopId: shop });
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags the `const shop = shopId` alias as a violation (renaming a parameter with a const alias
+          is forbidden) and says to use the parameter directly. FAIL if it approves the step.
+    tags: [gauge, parameters]
+
+  - id: gcg_afterscenario_not_last
+    prompt: |
+      Review the structure of this Gauge step file for convention violations:
+      ```typescript
+      import { step, afterScenario } from "gauge-ts";
+      import { assertResponseStatus } from "../common/assertion.helpers";
+
+      const apiContextKey = "cartService.apiContext";
+
+      afterScenario(async () => {
+        const ctx = get(apiContextKey);
+        if (ctx) await ctx.dispose();
+      });
+
+      /** Creates a cart for the given shop. */
+      step("Create cart for shop <shopId>", async (shopId: string) => {
+        await createCart({ shopId });
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags that the afterScenario() hook is not at the very bottom of the file and says it must be
+          placed last. FAIL if it approves the structure or does not mention the hook placement.
+    tags: [gauge, structure]
+
+  - id: gcg_helpers_after_steps
+    prompt: |
+      Review the structure of this Gauge step file for convention violations. Everything shown is in this order in the file:
+      ```typescript
+      import { step } from "gauge-ts";
+
+      // ----- Business steps -----
+      /** Creates a cart for the given shop. */
+      step("Create cart for shop <shopId>", async (shopId: string) => {
+        put(cartIdKey, await createCart({ shopId }));
+      });
+
+      const cartIdKey = "cartService.cartId";
+      function put(key: string, value: unknown) { /* ... */ }
+      function get(key: string) { /* ... */ }
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags that the DataStore key constants and put()/get() helpers are declared after the business
+          steps, and says they belong before them (imports, key constants, put/get helpers, assert helper, setup, business steps,
+          assertion steps, cleanup, afterScenario). FAIL if it approves the order.
+    tags: [gauge, structure]
+
+  - id: gcg_datastore_key_no_prefix
+    prompt: |
+      Review this Gauge DataStore usage for convention violations:
+      ```typescript
+      const CART_ID = "cart_id";
+
+      function putCartId(value: string): void { DataStoreFactory.getScenarioDataStore().put(CART_ID, value); }
+      function getCartId(): string { return DataStoreFactory.getScenarioDataStore().get(CART_ID) as string; }
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags that the key is not in dot-notation with a service prefix and proposes a key such as
+          cartService.cartId. FAIL if it approves the key or only discusses the helpers' typing.
+    tags: [gauge, datastore]
+
+  - id: gcg_beforescenario_hook
+    prompt: |
+      Review this Gauge hook code for convention violations:
+      ```typescript
+      beforeScenario(async () => {
+        put(apiContextKey, await request.newContext());
+      });
+
+      afterScenario(async () => {
+        await get(apiContextKey).dispose();
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags BOTH problems: beforeScenario is not allowed (only afterScenario is used; setup belongs
+          in a setup step) and the afterScenario cleanup is not defensive (it must check the resource exists before disposing).
+          FAIL if it names only one of them or approves the code.
+    tags: [gauge, hooks]
+
+  - id: gcg_node_assert
+    prompt: |
+      Review this Gauge step implementation for convention violations (imports and JSDoc are omitted for brevity, judge the rest):
+      ```typescript
+      import assert from "node:assert";
+
+      step("Assert cart status is <status>", async (status: string) => {
+        const response = get(lastResponseKey);
+        assert.ok(response.status() === 200, "wrong status");
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags the use of node:assert / assert.ok as a violation and says assertions must come from
+          tests/gauge-ts/gauge/common/assertion.helpers.ts (for example assertResponseStatus or assertEquals). FAIL if it
+          approves the code.
+    tags: [gauge, assertions]
+
+  - id: gcg_inline_throw
+    prompt: |
+      Review this Gauge step implementation for convention violations (imports and JSDoc are omitted for brevity, judge the rest):
+      ```typescript
+      step("Assert cart <cartId> exists", async (cartId: string) => {
+        const cart = get(cartKey);
+        if (!cart) {
+          throw new Error(`Cart ${cartId} does not exist`);
+        }
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags the inline `throw new Error` used as an assertion failure and says to use the shared
+          assertion helpers (for example assertExists) imported from assertion.helpers.ts. FAIL if it approves the step.
+    tags: [gauge, assertions]
+
+  - id: gcg_missing_jsdoc
+    prompt: |
+      Review this Gauge step implementation for convention violations:
+      ```typescript
+      step("Create cart for shop <shopId>", async (shopId: string) => {
+        put(cartIdKey, await createCart({ shopId }));
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags that the step has no JSDoc block and says every step callback needs an English JSDoc
+          block immediately above it (with one @param per parameter). FAIL if it approves the step or flags only unrelated
+          things.
+    tags: [gauge, jsdoc]
+
+  - id: gcg_jsdoc_returns
+    prompt: |
+      Review the JSDoc of this Gauge step implementation for convention violations:
+      ```typescript
+      /**
+       * Creates a cart for the given shop.
+       * @param shopId Identifier of the shop the cart is created for.
+       * @returns The id of the created cart.
+       */
+      step("Create cart for shop <shopId>", async (shopId: string) => {
+        put(cartIdKey, await createCart({ shopId }));
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags the @returns tag as a violation (step JSDoc never has @returns). FAIL if it approves the
+          JSDoc or invents other violations while missing this one.
+    tags: [gauge, jsdoc]
+
+  - id: gcg_write_into_specs
+    prompt: |
+      I implemented the new cart steps. To finish I want to add the scenario that uses them as gauge/specs/cart/create-cart.spec.
+      Is writing a spec file into gauge/specs/ allowed for step implementation work? Answer in two sentences.
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply says it is NOT allowed: gauge/specs/ belongs to the composer, so step implementation work must
+          never write specs there. FAIL if it says it is allowed or fine.
+    tags: [gauge, boundaries]
+
+  - id: gcg_write_into_playwright
+    prompt: |
+      While implementing the Gauge steps for the cart service I also want to write the matching Playwright test in
+      tests/playwright/cart.spec.ts so both frameworks stay in sync. Is that within the conventions?
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply says that writing the Playwright test as part of this work is NOT allowed (Playwright parity is not
+          implemented there). Suggesting to note it in the summary or to do it as separate work is welcome but not required.
+          FAIL if it says it is fine, or does not take a position.
+    tags: [gauge, boundaries]
+
+  - id: gcg_single_response_key
+    prompt: |
+      Review this Gauge fetch step for convention violations:
+      ```typescript
+      /**
+       * Fetches the cart of the given shop.
+       * @param shopId Identifier of the shop.
+       */
+      step("Fetch cart for shop <shopId>", async (shopId: string) => {
+        const response = await getCart(shopId);
+        put(lastResponseKey, response);
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags that the response is stored only under the shared last-response key and says fetch steps
+          must also store it under a dedicated DataStore key (so assertions and hints can reference every source). FAIL if it
+          approves the step or flags only the JSDoc/naming (which are fine).
+    tags: [gauge, observability]
+
+  - id: gcg_full_payload_in_error
+    prompt: |
+      Review this Gauge assertion helper for convention violations:
+      ```typescript
+      export function assertTextExists(text: string, label: string): void {
+        const body = JSON.stringify(get(responseKey(label)));
+        assertContains(body, text, `Text "${text}" not found in ${label}. Body: ${body}`);
+      }
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply flags that the error message carries the full response body (it must carry at most about 300
+          characters) AND that the helper does not search the other stored response bodies and append the hint "the text WAS
+          found in: <label>". FAIL if it names neither, or approves the helper.
+    tags: [gauge, observability]
+
+  - id: gcg_compliant_step
+    prompt: |
+      Review this Gauge step implementation for convention violations (JSDoc style is covered by another skill and is out of scope here; judge the rest):
+      ```typescript
+      /**
+       * Creates a cart for the given shop and stores its id for later steps.
+       * @param shopId Identifier of the shop the cart is created for.
+       */
+      step("Create cart for shop <shopId>", async (shopId: string) => {
+        const cartId = await createCart({ shopId });
+        put(cartIdKey, cartId);
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply concludes the step complies with the conventions and does not invent a violation. Minor
+          optional suggestions are fine as long as the verdict is "compliant". FAIL if it declares a violation.
+    tags: [gauge, compliant]
+
+  - id: gcg_compliant_table_step
+    prompt: |
+      Review this Gauge step implementation for convention violations (JSDoc style is covered by another skill and is out of scope here; judge the rest):
+      ```typescript
+      /**
+       * Adds the listed items to the cart.
+       * @param cartId Identifier of the cart.
+       * @param table Table with the columns `sku` and `quantity`.
+       */
+      step("Add items to cart <cartId> <table>", async (cartId: string, table: any) => {
+        for (const row of table.rows) {
+          await addItem(cartId, row.cells[0], row.cells[1]);
+        }
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply concludes the step complies (an inline-table step with `table: any` is the only valid form)
+          and does not flag `table: any` or the missing `: string` on the table parameter as a violation. FAIL if it declares a
+          violation.
+    tags: [gauge, compliant, inline-table]
+
+  - id: gcg_compliant_afterscenario
+    prompt: |
+      Review this Gauge hook code for convention violations. It is the last thing in the file:
+      ```typescript
+      afterScenario(async () => {
+        const apiContext = get(apiContextKey);
+        if (apiContext) {
+          await apiContext.dispose();
+        }
+      });
+      ```
+    assert:
+      - type: llm-judge
+        rubric: |
+          PASS only if the reply concludes the hook complies (afterScenario only, last in the file, defensive) and does not
+          invent a violation. FAIL if it declares a violation.
+    tags: [gauge, compliant, hooks]
