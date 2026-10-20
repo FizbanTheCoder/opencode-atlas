@@ -11,6 +11,12 @@ function entry(
 }
 
 describe('buildInvocationReport', () => {
+  it('recognises the OpenCode 2 delegation tool (subagent with an agent key) like v1 task', () => {
+    const trace: TraceEntry[] = [entry('tool_call', 'subagent', '{"agent":"test-summoner/test-summoner-composer","description":"composer-preview","prompt":"mode: preview"}')];
+    const report = buildInvocationReport(trace, 'a', [], ['test-summoner/test-summoner-composer']);
+    expect(report.subagentsMissing).toEqual([]);
+  });
+
   it('counts the OpenCode skill tool (v1 {"name"}, v2 {"id"}) as a skill load', () => {
     const trace: TraceEntry[] = [
       entry('tool_call', 'skill', '{"id":"api-testing-patterns"}'),

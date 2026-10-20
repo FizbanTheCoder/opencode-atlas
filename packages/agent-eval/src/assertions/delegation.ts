@@ -10,7 +10,7 @@ export interface DelegationCall {
 
 export const DEFAULT_ROOT_AGENT = 'agent';
 
-const TASK_TOOL_RE = /^(task|agent)$/i;
+const TASK_TOOL_RE = /^(task|agent|subagent)$/i;
 
 function cleanName(name: string): string {
   return name.trim().replace(/^@/, '');

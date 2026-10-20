@@ -77,7 +77,7 @@ export function parseOpenCodeTrace(parts: unknown): TraceEntry[] {
       const output = state.status === 'error' ? state.error : state.output;
       const input = toolInput(state);
       const agent =
-        /^task$/i.test(part.tool) && input
+        /^(task|subagent)$/i.test(part.tool) && input
           ? extractTaskSubagentNames(input)[0]
           : undefined;
       entries.push({

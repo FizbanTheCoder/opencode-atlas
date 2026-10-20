@@ -105,7 +105,7 @@ export function parseRunEvents(stdout: string): RunEventsResult {
 
     const part = row.part;
     if (!part) continue;
-    if (part['type'] === 'tool' && asStringish(part['tool']) === 'task') {
+    if (part['type'] === 'tool' && /^(task|subagent)$/i.test(asStringish(part['tool']) ?? '')) {
       const state = asRecord(part['state']);
       const input = state?.['input'];
       const inputStr = typeof input === 'string' ? input : input != null ? safeJson(input) : undefined;

@@ -93,7 +93,8 @@ export function buildInvocationReport(
     }
 
     // OpenCode often records delegation as a `task` tool call, not a subtask part.
-    if (entry.type === 'tool_call' && /^task$/i.test(entry.name) && entry.input) {
+    // v1 calls the delegation tool `task`, OpenCode 2 `subagent` ({ agent, description, prompt }).
+    if (entry.type === 'tool_call' && /^(task|subagent)$/i.test(entry.name) && entry.input) {
       for (const name of extractTaskSubagentNames(entry.input)) {
         subagentsCalledSet.add(name);
       }
