@@ -25,7 +25,7 @@ import {
   type UsageBucket,
 } from 'llm-providers';
 import { getRepoRoot } from '../../../lib/agent-eval-paths';
-import { existingAllowedProject } from '../../../lib/allowed-project';
+import { existingAllowedProject, isReadOnlyProject } from '../../../lib/allowed-project';
 
 /** Resolves `?tool=` (required, atlas | agent-eval) or throws a 400-style error. */
 export function parseTool(raw: string | null): Tool {
@@ -78,12 +78,14 @@ export interface SettingsPayload {
   roles: readonly Role[];
   settings: PublicSettingsView;
   doctor: DoctorFinding[];
+  /** The project is marked read-only: its own settings file is never written (use the user file). */
+  projectReadOnly: boolean;
 }
 
 /** What `GET /api/settings/providers` returns — keys masked by `publicView`. */
 export function settingsPayload(tool: Tool, projectRoot: string, repoRoot?: string): SettingsPayload {
   const resolved = resolveForTool(tool, projectRoot, repoRoot);
-  return { tool, roles: toolSpec(tool).roles, settings: publicView(resolved), doctor: doctor(resolved) };
+  return { tool, roles: toolSpec(tool).roles, settings: publicView(resolved), doctor: doctor(resolved), projectReadOnly: isReadOnlyProject(projectRoot) };
 }
 
 export interface SettingsUpdate {
@@ -99,6 +101,9 @@ export interface SettingsUpdate {
 export function applySettingsUpdate(tool: Tool, projectRoot: string, update: SettingsUpdate): { file?: string; changed: string[] } {
   const scope: Scope = update.scope ?? 'project';
   if (scope !== 'project' && scope !== 'user') throw new HttpError(400, 'scope must be project or user');
+  if (scope === 'project' && isReadOnlyProject(projectRoot)) {
+    throw new HttpError(403, `${projectRoot} is read-only (agent-eval.projects.json / AGENT_EVAL_READONLY_PATHS): nothing is written into it. Save to the user file instead.`);
+  }
   const target = { tool, scope, projectRoot };
   const changed: string[] = [];
   let file: string | undefined;
