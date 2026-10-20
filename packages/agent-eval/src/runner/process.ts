@@ -27,8 +27,8 @@ function winQuote(value: string): string {
  * On Windows `.cmd`/`.bat` shims go through `cmd /s /c` with one quoted
  * command line so prompt text cannot be reparsed as extra commands.
  */
-export function spawnArgv(exe: string, args: string[], cwd?: string): ChildProcess {
-  const stdio: StdioOptions = ['ignore', 'pipe', 'pipe'];
+export function spawnArgv(exe: string, args: string[], cwd?: string, piped = false): ChildProcess {
+  const stdio: StdioOptions = [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'];
   // OpenCode 2 takes its working directory from $PWD (set by Git Bash / MSYS shells) before the real cwd, so keep the two in step.
   const env = cwd ? { ...process.env, PWD: cwd } : undefined;
   if (/\.(mjs|cjs|js)$/i.test(exe)) {
@@ -80,7 +80,7 @@ export function killProcessTree(child: ChildProcess): void {
 
 /**
  * Run a process with a timeout and optional AbortSignal. Stdio is always
- * captured, including on timeout/abort, so callers can record session logs.
+ * captured, including on timeout/abort, so callers can record session logs. `stdin`, when given, is written to the process and closed.
  */
 export function runTimedProcess(
   exe: string,
@@ -88,13 +88,18 @@ export function runTimedProcess(
   timeoutMs: number,
   signal?: AbortSignal,
   cwd?: string,
+  stdin?: string,
 ): Promise<TimedSpawnResult> {
   return new Promise((resolvePromise, reject) => {
     if (signal?.aborted) {
       reject(new Error('Run cancelled'));
       return;
     }
-    const child = spawnArgv(exe, args, cwd);
+    const child = spawnArgv(exe, args, cwd, stdin !== undefined);
+    if (stdin !== undefined) {
+      child.stdin?.on('error', () => undefined); // the process may exit before it has read everything
+      child.stdin?.end(stdin);
+    }
     let stdout = '';
     let stderr = '';
     let settled = false;

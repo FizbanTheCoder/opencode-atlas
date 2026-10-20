@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { OpenCodeCliRunner, buildOpenCodeCliArgs, finishedDespiteExit, formatOpenCodeFailure } from '../../src/runner/opencode-cli-runner.js';
+import { OpenCodeCliRunner, buildOpenCodeCliArgs, finishedDespiteExit, formatOpenCodeFailure, openCodePromptOnStdin } from '../../src/runner/opencode-cli-runner.js';
 import { parseSession } from '../../src/sessions/parse.js';
 
 /** OpenCode 2 has no `run --dir` / `--attach`: the process directory and `--server` replace them. */
@@ -11,7 +11,13 @@ describe('OpenCode 2 command line', () => {
     const args = buildOpenCodeCliArgs('hi', { cwd: '/work', model: 'opencode/gpt-5-nano' }, 'localhost:4096', undefined, 2);
     expect(args).not.toContain('--dir');
     expect(args).not.toContain('--attach');
-    expect(args).toEqual(['run', '--format', 'json', '--auto', '--server', 'localhost:4096', '--model', 'opencode/gpt-5-nano', 'hi']);
+    expect(args).toEqual(['run', '--format', 'json', '--auto', '--server', 'localhost:4096', '--model', 'opencode/gpt-5-nano']);
+  });
+
+  it('sends the prompt on stdin, not in the argv (quotes survive on Windows)', () => {
+    expect(openCodePromptOnStdin(2)).toBe(true);
+    expect(openCodePromptOnStdin(1)).toBe(false);
+    expect(buildOpenCodeCliArgs('say "hi"', { cwd: '/work' }, undefined, undefined, 2)).not.toContain('say "hi"');
   });
 
   it('keeps the v1 flags by default', () => {

@@ -15,6 +15,19 @@ describe('runTimedProcess', () => {
     ).rejects.toThrow(/timed out after/i);
   }, 10_000);
 
+  it('hands stdin to the process unchanged (quotes, backslashes, unicode, newlines)', async () => {
+    const text = 'a "quoted" \\"x\\" C:\\path\\dir\nzażółć \'single\' & (parens)';
+    const r = await runTimedProcess(
+      process.execPath,
+      ['-e', "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(s))"],
+      10_000,
+      undefined,
+      undefined,
+      text,
+    );
+    expect(r.stdout).toBe(text);
+  }, 15_000);
+
   it('rejects when the abort signal fires', async () => {
     const ac = new AbortController();
     const pending = runTimedProcess(
