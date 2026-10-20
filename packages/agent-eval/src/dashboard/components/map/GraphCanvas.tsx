@@ -159,7 +159,7 @@ export default function GraphCanvas({ elements, selectedId, centerNonce, onSelec
     const cy = cytoscape({
       container: containerRef.current,
       style: stylesheet(),
-      wheelSensitivity: 0.25,
+      wheelSensitivity: 0.75, // 3x the former 0.25: the wheel zoomed too slowly
       minZoom: 0.1,
       maxZoom: 3,
       boxSelectionEnabled: false,
