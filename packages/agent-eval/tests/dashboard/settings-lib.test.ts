@@ -67,7 +67,7 @@ describe('dashboard settings lib', () => {
     expect(atlas.doctor.some((d) => d.level === 'error')).toBe(false);
 
     const ae = settingsPayload('agent-eval', project, tmp);
-    expect(ae.roles).toEqual(['runner', 'judge', 'generate']);
+    expect(ae.roles).toEqual(['runner', 'judge', 'generate', 'optimize']);
     expect(ae.settings.roles.judge).toMatchObject({ provider: 'opencode', origin: { layer: 'default' } });
   });
 

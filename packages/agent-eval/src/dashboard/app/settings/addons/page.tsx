@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 
 /** Settings → Add-ons: switch optional features on or off per project. Everything is off until you turn it on here. */
 
-interface Row { name: string; path: string; exists: boolean; voice: { enabled: boolean; provider?: string; specsDir?: string; judge?: { provider?: string; model?: string } } | null }
+interface Row { name: string; path: string; exists: boolean; train?: { enabled: boolean; datasetsDir?: string } | null; voice: { enabled: boolean; provider?: string; specsDir?: string; judge?: { provider?: string; model?: string } } | null }
 interface Prov { id: string; type: string; status: { state?: string; ok?: boolean } | string; defaultModel?: string }
 
 const card: React.CSSProperties = { backgroundColor: '#1e293b', borderRadius: '0.5rem', padding: '1.25rem', marginBottom: '1.25rem' };
@@ -51,6 +51,14 @@ export default function AddonsPage() {
     await load();
   };
 
+  const toggleTrain = async (row: Row, enabled: boolean) => {
+    setError('');
+    const res = await fetch('/api/addons', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: row.path, addon: 'train', enabled }) });
+    const j = (await res.json()) as { error?: string };
+    if (!res.ok) setError(j.error ?? `HTTP ${res.status}`);
+    await load();
+  };
+
   return (
     <div>
       <h1 style={{ marginTop: 0, fontSize: '1.4rem' }}>Add-ons</h1>
@@ -81,6 +89,23 @@ export default function AddonsPage() {
                 </td>
                 <td style={td}>
                   {r.voice?.enabled ? <><span style={{ color: '#4ade80' }}>on</span>{' '}<button style={{ ...btn, backgroundColor: 'transparent', border: '1px solid #475569' }} onClick={() => { void toggle(r, false); }}>Turn off</button>{' '}<button style={btn} onClick={() => { void toggle(r, true); }}>Save speech</button>{' '}<a href="/voice" style={{ color: '#7dd3fc' }}>open</a></> : <button style={btn} onClick={() => { void toggle(r, true); }}>Turn on</button>}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+      <div style={card}>
+        <h2 style={{ fontSize: '1rem', margin: '0 0 0.4rem' }}>Train <span style={muted}>experimental</span></h2>
+        <p style={muted}>Tunes a skill or an agent definition for one model, SkillOpt-style: the agent runs your eval cases, an optimizer model proposes small edits to the text, and an edit is kept only if it scores better on cases it was not shown. It spends tokens (a run starts only after you confirm the estimate) and never writes into the project: the result is a separate file you adopt yourself. Which models are used (target, optimizer, judge) is set on the Train page.</p>
+        {rows.length === 0 ? <p style={muted}>No projects yet — add one from the Map, Editor or Sessions page.</p> : (
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr><th style={th}>Project</th><th style={th}>Train add-on</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.path}>
+                <td style={td}>{r.name}<div style={muted}>{r.path}{r.exists ? '' : ' — folder not found'}</div></td>
+                <td style={td}>
+                  {r.train?.enabled ? <><span style={{ color: '#4ade80' }}>on</span>{' '}<button style={{ ...btn, backgroundColor: 'transparent', border: '1px solid #475569' }} onClick={() => { void toggleTrain(r, false); }}>Turn off</button>{' '}<a href="/train" style={{ color: '#7dd3fc' }}>open</a></> : <button style={btn} onClick={() => { void toggleTrain(r, true); }}>Turn on</button>}
                 </td>
               </tr>
             ))}</tbody>

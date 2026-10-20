@@ -367,7 +367,7 @@ export function createJudge(config: Config, llm?: ResolvedSettings, project?: st
   return new ClientJudge(llm, { caller: 'agent-eval run', ...(project ? { project } : {}) });
 }
 
-function createAgentRunner(
+export function createAgentRunner(
   backend: EvalBackend | 'cli',
   config: Config,
   recorder?: SessionLogRecorder,

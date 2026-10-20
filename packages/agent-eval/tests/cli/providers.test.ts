@@ -47,7 +47,7 @@ describe('agent-eval providers', () => {
 
   it('defaults: every role on the opencode harness, no config needed', () => {
     const r = resolveAgentEvalLlm({ projectRoot: tmp, config: baseConfig });
-    expect(Object.values(r.roles).map((x) => x.provider)).toEqual(['opencode', 'opencode', 'opencode']);
+    expect(Object.values(r.roles).map((x) => x.provider)).toEqual(['opencode', 'opencode', 'opencode', 'opencode']);
     expect(r.roles.runner.model).toBe(''); // harness default — `opencode run` without --model, as before
   });
 });

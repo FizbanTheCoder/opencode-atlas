@@ -12,6 +12,7 @@ import { sessionsCommand } from './sessions.js';
 import { voiceCommand } from './voice.js';
 import { verifyCommand } from './verify.js';
 import { skillCommand } from './skill.js';
+import { trainCommand } from './train.js';
 
 /** The whole `agent-eval` command tree (also read by `skill check`, which validates the commands named in the skills). */
 export function buildProgram(): Command {
@@ -33,5 +34,6 @@ export function buildProgram(): Command {
   program.addCommand(voiceCommand);
   program.addCommand(verifyCommand);
   program.addCommand(skillCommand);
+  program.addCommand(trainCommand);
   return program;
 }

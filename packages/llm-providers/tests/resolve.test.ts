@@ -112,7 +112,7 @@ roles:
     expect(imported.status.available).toBe(true);
     expect(r.roles.judge).toMatchObject({ provider: "team-router", model: "m1" });
     expect(r.files.extended).toHaveLength(1);
-    expect(r.warnings).toEqual(["role enrich is not used by agent-eval (roles: runner, judge, generate)"]);
+    expect(r.warnings).toEqual(["role enrich is not used by agent-eval (roles: runner, judge, generate, optimize)"]);
 
     write(path.join(project, ".agent-eval", "agent-eval.llm.yaml"), "roles:\n  runner: { provider: ghost }\n");
     const r2 = resolveSettings({ tool: "agent-eval", projectRoot: project, env: env(), home, which: noBin });

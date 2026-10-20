@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
  * dashboard pages and the API of an add-on all check that flag first.
  */
 
-export const ADDON_NAMES = ['voice'] as const;
+export const ADDON_NAMES = ['voice', 'train'] as const;
 export type AddonName = (typeof ADDON_NAMES)[number];
 
 export interface VoiceAddonConfig {
@@ -23,8 +23,15 @@ export interface VoiceAddonConfig {
   judge?: { provider?: string; model?: string };
 }
 
+export interface TrainAddonConfig {
+  enabled: boolean;
+  /** Where the project's training datasets (`*.eval.yaml` files or folders of them) live; absolute, or relative to the project. Default `<project>/evals/train`. */
+  datasetsDir?: string;
+}
+
 export interface AddonsMap {
   voice?: VoiceAddonConfig;
+  train?: TrainAddonConfig;
 }
 
 export type ProjectEntry = Record<string, unknown> & { path?: string; addons?: AddonsMap };
@@ -57,15 +64,31 @@ export function voiceAddon(file: string, projectPath: string): VoiceAddonConfig 
   return v && v.enabled === true ? v : undefined;
 }
 
+/** The train add-on config of a project when it is switched on, else `undefined`. */
+export function trainAddon(file: string, projectPath: string): TrainAddonConfig | undefined {
+  const t = findProject(file, projectPath)?.addons?.train;
+  return t && t.enabled === true ? t : undefined;
+}
+
+export function sanitizeTrainConfig(c: Partial<TrainAddonConfig>): TrainAddonConfig {
+  const datasetsDir = typeof c.datasetsDir === 'string' && c.datasetsDir.trim() ? c.datasetsDir.trim().slice(0, 300) : undefined;
+  return { enabled: c.enabled === true, ...(datasetsDir ? { datasetsDir } : {}) };
+}
+
+export function trainDatasetsDir(projectPath: string, cfg: TrainAddonConfig): string {
+  return resolve(projectPath, cfg.datasetsDir ?? join('evals', 'train'));
+}
+
 /** Switches an add-on on (with config) or off (`null`). The project must already be in the projects file. */
-export function setAddon(file: string, projectPath: string, name: AddonName, config: VoiceAddonConfig | null): void {
+export function setAddon(file: string, projectPath: string, name: AddonName, config: VoiceAddonConfig | TrainAddonConfig | null): void {
   if (!ADDON_NAMES.includes(name)) throw new Error(`unknown add-on "${name}" (${ADDON_NAMES.join(' | ')})`);
   const entries = readProjectEntries(file);
   const entry = entries.find((p) => typeof p.path === 'string' && same(p.path, projectPath));
   if (!entry) throw new Error(`project ${projectPath} is not in ${file} — add it first (dashboard: project picker)`);
   const addons: AddonsMap = { ...(entry.addons ?? {}) };
   if (config === null) delete addons[name];
-  else addons[name] = sanitizeVoiceConfig(config);
+  else if (name === 'train') addons.train = sanitizeTrainConfig(config);
+  else addons.voice = sanitizeVoiceConfig(config);
   if (Object.keys(addons).length === 0) delete entry.addons;
   else entry.addons = addons;
   writeFileSync(file, JSON.stringify(entries, null, 2), 'utf-8');
