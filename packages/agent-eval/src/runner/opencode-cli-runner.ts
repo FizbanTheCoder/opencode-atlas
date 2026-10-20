@@ -259,6 +259,14 @@ export function prepareOpenCodePrompt(prompt: string, config: RunConfig): string
 }
 
 /**
+ * OpenCode 2 on Windows mangles a prompt given as an argument (it arrives wrapped in quotes, every `"` turned into `\"`), so with
+ * `major >= 2` the prompt travels on stdin and is not part of the argv.
+ */
+export function openCodePromptOnStdin(major: number): boolean {
+  return major >= 2;
+}
+
+/**
  * Build `opencode run` argv (excluding the executable). `--agent` is omitted
  * for skill and subagent modes: skills are inlined, and subagents cannot be
  * selected as the primary `--agent`. Pass `sessionId` to continue an existing
@@ -289,7 +297,7 @@ export function buildOpenCodeCliArgs(
     args.push('--agent', config.agent);
   }
   for (const file of config.attachments ?? []) args.push('--file', file); // `opencode run --file <path>`
-  args.push(prepareOpenCodePrompt(prompt, config));
+  if (!openCodePromptOnStdin(major)) args.push(prepareOpenCodePrompt(prompt, config));
   return args;
 }
 
@@ -432,7 +440,14 @@ export class OpenCodeCliRunner implements AgentRunner {
         const elapsedMs = Number(process.hrtime.bigint() - startTime) / 1e6;
         const remaining = Math.max(1_000, timeoutMs - elapsedMs);
         const currentArgs = buildOpenCodeCliArgs(nextPrompt, config, this.opts.server, sessionId, major);
-        const result = await runTimedProcess(exe, currentArgs, remaining, config.signal, major >= 2 ? config.cwd : undefined);
+        const result = await runTimedProcess(
+          exe,
+          currentArgs,
+          remaining,
+          config.signal,
+          major >= 2 ? config.cwd : undefined,
+          openCodePromptOnStdin(major) ? prepareOpenCodePrompt(nextPrompt, config) : undefined,
+        );
 
         allStderr += result.stderr;
         lastExitCode = result.code;
