@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { recordUsage } from 'llm-providers';
@@ -34,6 +34,16 @@ describe('dashboard settings lib', () => {
     expect(parseProject(null)).toBe(tmp);
     expect(parseProject(project)).toBe(project);
     expect(() => parseProject(join(tmp, 'elsewhere'))).toThrow(/Invalid project/);
+  });
+
+  it('never writes a settings file into a read-only project; the user file still works', () => {
+    writeFileSync(process.env['AGENT_EVAL_PROJECTS']!, JSON.stringify([{ id: '1', name: 'p', path: project, readOnly: true }]));
+    expect(settingsPayload('agent-eval', project, tmp).projectReadOnly).toBe(true);
+    expect(() => applySettingsUpdate('agent-eval', project, { scope: 'project', roles: { runner: { model: 'github-copilot/gpt-6-luna' } } })).toThrow(/read-only/);
+    expect(existsSync(join(project, '.agent-eval'))).toBe(false);
+    const res = applySettingsUpdate('agent-eval', project, { scope: 'user', roles: { runner: { provider: 'opencode', model: 'github-copilot/gpt-6-luna' } } });
+    expect(res.changed).toEqual(['role runner']);
+    expect(settingsPayload('agent-eval', project, tmp).settings.roles.runner).toMatchObject({ model: 'github-copilot/gpt-6-luna', origin: { layer: 'user' } });
   });
 
   it('settingsPayload masks keys, lists the tool roles and doctor findings', () => {

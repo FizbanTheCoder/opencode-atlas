@@ -32,6 +32,7 @@ interface Payload {
     roles: Record<string, RoleView>;
   };
   doctor: { level: 'ok' | 'warn' | 'error'; provider?: string; role?: string; message: string }[];
+  projectReadOnly?: boolean;
 }
 interface TestResult { provider: string; model: string; ok: boolean; latencyMs: number; text?: string; usage?: { input: number; output: number; cost?: number }; error?: string }
 
@@ -86,6 +87,7 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
       setData(json);
       setEdits({});
       setError(null);
+      if (json.projectReadOnly) setScope('user'); // a read-only project never gets a settings file written into it
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -180,7 +182,7 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
         <span style={{ marginLeft: 'auto', ...muted }}>
           write to{' '}
           <select style={select} value={scope} onChange={(e) => setScope(e.target.value as 'project' | 'user')} title={scope === 'project' ? s.files.project.path : s.files.user.path}>
-            <option value="project">project file</option>
+            <option value="project" disabled={data.projectReadOnly}>project file{data.projectReadOnly ? ' (project is read-only)' : ''}</option>
             <option value="user">user file</option>
           </select>
         </span>
