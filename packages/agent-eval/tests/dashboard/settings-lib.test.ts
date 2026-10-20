@@ -46,6 +46,14 @@ describe('dashboard settings lib', () => {
     expect(settingsPayload('agent-eval', project, tmp).settings.roles.runner).toMatchObject({ model: 'github-copilot/gpt-6-luna', origin: { layer: 'user' } });
   });
 
+  it('sets and clears the default model of a harness provider (the model its Test uses)', () => {
+    const def = { id: 'opencode', type: 'harness', credential: { kind: 'harness', harness: 'opencode' } };
+    applySettingsUpdate('agent-eval', project, { scope: 'user', providers: [{ ...def, defaultModel: 'github-copilot/gpt-6-luna' } as never] });
+    expect(settingsPayload('agent-eval', project, tmp).settings.providers.find((x) => x.id === 'opencode')).toMatchObject({ defaultModel: 'github-copilot/gpt-6-luna' });
+    applySettingsUpdate('agent-eval', project, { scope: 'user', providers: [{ ...def, defaultModel: '' } as never] });
+    expect(settingsPayload('agent-eval', project, tmp).settings.providers.find((x) => x.id === 'opencode')?.defaultModel).toBeUndefined();
+  });
+
   it('settingsPayload masks keys, lists the tool roles and doctor findings', () => {
     expect(settingsPayload('atlas', project, tmp).settings.roles.enrich).toMatchObject({ provider: 'opencode', origin: { layer: 'default' } }); // D-13
     // Bind the roles to Anthropic for the key/doctor assertions: whether the default OpenCode harness is usable depends on the machine's login

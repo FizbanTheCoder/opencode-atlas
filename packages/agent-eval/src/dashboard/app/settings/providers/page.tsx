@@ -73,6 +73,7 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
   const [edits, setEdits] = useState<Record<string, { provider: string; model: string }>>({});
   const [models, setModels] = useState<Record<string, { models: string[]; source: string; error?: string }>>({});
   const [tests, setTests] = useState<Record<string, TestResult | 'running' | { error: string }>>({});
+  const [provModels, setProvModels] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [newProvider, setNewProvider] = useState<{ id: string; type: string; credential: string; name: string; baseUrl: string; defaultModel: string } | null>(null);
@@ -130,6 +131,7 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
       if (!res.ok || json.error) throw new Error(json.error ?? `HTTP ${res.status}`);
       setData(json);
       setEdits({});
+      setProvModels({});
       setNotice(`${what} saved to ${json.file ?? 'settings file'}`);
     } catch (err) {
       setNotice(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -142,6 +144,14 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
     const e = edits[role];
     if (!e) return;
     void save({ roles: { [role]: { provider: e.provider, model: e.model } } }, `role ${role}`);
+  };
+
+  /** A provider's own default model (what its Test button and every role without a model use). Keys are never re-sent: only env / file / harness credentials can be edited here. */
+  const saveProviderModel = (p: ProviderView) => {
+    const c = p.credential;
+    const cred = c.kind === 'env' ? { kind: 'env', name: c.name } : c.kind === 'file' ? { kind: 'file', path: c.path } : c.kind === 'harness' ? { kind: 'harness', harness: c.harness } : null;
+    if (!cred) return;
+    void save({ providers: [{ id: p.id, type: p.type, credential: cred, ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}), defaultModel: provModels[p.id] ?? '' }] }, `provider ${p.id} default model`);
   };
 
   const saveNewProvider = () => {
@@ -219,9 +229,21 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
                 </td>
                 <td style={td}><StatusChip ok={p.status.available} label={p.status.available ? 'available' : 'missing'} /></td>
                 <td style={td}><OriginChip origin={p.origin} /></td>
-                <td style={{ ...td, ...mono }}>{p.defaultModel ?? <span style={muted}>harness default</span>}</td>
+                <td style={{ ...td, ...mono }}>
+                  {['env', 'file', 'harness'].includes(p.credential.kind) ? (
+                    <>
+                      <input style={{ ...input, minWidth: '11rem' }} list={`pmodels-${tool}-${p.id}`} placeholder="harness default" value={provModels[p.id] ?? p.defaultModel ?? ''} onChange={(ev) => setProvModels({ ...provModels, [p.id]: ev.target.value })} />
+                      <datalist id={`pmodels-${tool}-${p.id}`}>{(models[p.id]?.models ?? []).map((m) => <option key={m} value={m} />)}</datalist>
+                      <div style={{ marginTop: '0.3rem' }}>
+                        <button style={button} onClick={() => void loadModels(p.id)} title="Fetch the provider's model list into the dropdown">{models[p.id]?.source === 'loading' ? '…' : 'models'}</button>{' '}
+                        <button style={(provModels[p.id] ?? p.defaultModel ?? '') !== (p.defaultModel ?? '') ? primary : button} disabled={saving || (provModels[p.id] ?? p.defaultModel ?? '') === (p.defaultModel ?? '')} onClick={() => saveProviderModel(p)}>Save</button>
+                      </div>
+                      {models[p.id]?.error && <div style={{ ...muted, color: '#f87171' }}>{models[p.id]!.error}</div>}
+                    </>
+                  ) : (p.defaultModel ?? <span style={muted}>harness default</span>)}
+                </td>
                 <td style={td}>
-                  <button style={button} disabled={t === 'running'} onClick={() => void runTest(p.id)}>{t === 'running' ? '…' : 'Test'}</button>
+                  <button style={button} disabled={t === 'running'} onClick={() => void runTest(p.id, provModels[p.id] || undefined)}>{t === 'running' ? '…' : 'Test'}</button>
                   {t && t !== 'running' && 'ok' in t && (
                     <div style={{ ...muted, marginTop: '0.25rem', color: t.ok ? '#22c55e' : '#f87171' }}>
                       {t.ok ? `ok ${t.latencyMs}ms · ${t.model} · in ${t.usage?.input ?? 0}/out ${t.usage?.output ?? 0}${t.usage?.cost !== undefined ? ` · $${t.usage.cost.toFixed(5)}` : ''}` : `FAIL ${t.error ?? ''}`}
