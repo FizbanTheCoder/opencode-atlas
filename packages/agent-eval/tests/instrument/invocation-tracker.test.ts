@@ -11,6 +11,17 @@ function entry(
 }
 
 describe('buildInvocationReport', () => {
+  it('counts the OpenCode skill tool (v1 {"name"}, v2 {"id"}) as a skill load', () => {
+    const trace: TraceEntry[] = [
+      entry('tool_call', 'skill', '{"id":"api-testing-patterns"}'),
+      entry('tool_call', 'skill', '{"name":"graphify"}'),
+      entry('tool_call', 'skill', 'not json'),
+    ];
+    const report = buildInvocationReport(trace, 'a', ['api-testing-patterns', 'graphify', 'other'], []);
+    expect(report.skillsLoaded.sort()).toEqual(['api-testing-patterns', 'graphify']);
+    expect(report.skillsMissing).toEqual(['other']);
+  });
+
   it('detects skill loads from file_read of SKILL.md paths', () => {
     const trace: TraceEntry[] = [
       entry('file_read', 'read', '.opencode/skills/typescript/SKILL.md'),

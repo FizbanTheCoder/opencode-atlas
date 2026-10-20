@@ -259,6 +259,17 @@ export function prepareOpenCodePrompt(prompt: string, config: RunConfig): string
 }
 
 /**
+ * In `mode: skill` the runner puts SKILL.md into the prompt (see `prepareOpenCodePrompt`), so the model never reads the file and the
+ * invocation tracker (which counts a skill as loaded when SKILL.md is read) could not see it: `expect_skills` was unsatisfiable. The
+ * inlined skill is recorded as the file read it replaces.
+ */
+export function withInlinedSkill(trace: TraceEntry[], config: RunConfig): TraceEntry[] {
+  if (config.mode !== 'skill' || !config.skillPath || !existsSync(config.skillPath)) return trace;
+  const entry: TraceEntry = { timestamp: trace[0]?.timestamp ?? Date.now(), type: 'file_read', name: 'inlined skill', input: config.skillPath, output: '(inlined into the prompt by the runner)', duration: 0 };
+  return [entry, ...trace];
+}
+
+/**
  * OpenCode 2 on Windows mangles a prompt given as an argument (it arrives wrapped in quotes, every `"` turned into `\"`), so with
  * `major >= 2` the prompt travels on stdin and is not part of the argv.
  */
@@ -497,7 +508,7 @@ export class OpenCodeCliRunner implements AgentRunner {
             tokens: soFar.tokens,
             cost: soFar.cost,
             duration: elapsed,
-            trace,
+            trace: withInlinedSkill(trace, config),
           };
         }
 

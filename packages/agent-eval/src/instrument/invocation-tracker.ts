@@ -43,6 +43,16 @@ export function extractTaskSubagentNames(input: string): string[] {
  * @param expectedCommands - OpenCode commands expected to be loaded.
  * @returns A report of what was actually invoked vs. what was expected.
  */
+function skillToolName(input: string): string | undefined {
+  try {
+    const parsed = JSON.parse(input) as { name?: unknown; id?: unknown };
+    const v = typeof parsed.name === 'string' ? parsed.name : typeof parsed.id === 'string' ? parsed.id : undefined;
+    return v?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildInvocationReport(
   trace: TraceEntry[],
   agentName: string,
@@ -69,6 +79,12 @@ export function buildInvocationReport(
       if (commandMatch?.[1]) {
         commandsLoadedSet.add(commandMatch[1]);
       }
+    }
+
+    // OpenCode's `skill` tool: v1 passes {"name": …}, v2 {"id": …}
+    if (entry.type === 'tool_call' && /^skill$/i.test(entry.name) && entry.input) {
+      const loaded = skillToolName(entry.input);
+      if (loaded) skillsLoadedSet.add(loaded);
     }
 
     // Detect subagent calls (native subtask parts)

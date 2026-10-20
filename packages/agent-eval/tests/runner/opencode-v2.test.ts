@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { OpenCodeCliRunner, buildOpenCodeCliArgs, finishedDespiteExit, formatOpenCodeFailure, openCodePromptOnStdin } from '../../src/runner/opencode-cli-runner.js';
+import { OpenCodeCliRunner, buildOpenCodeCliArgs, finishedDespiteExit, formatOpenCodeFailure, openCodePromptOnStdin, withInlinedSkill } from '../../src/runner/opencode-cli-runner.js';
+import { buildInvocationReport } from '../../src/instrument/invocation-tracker.js';
 import { parseSession } from '../../src/sessions/parse.js';
 
 /** OpenCode 2 has no `run --dir` / `--attach`: the process directory and `--server` replace them. */
@@ -12,6 +13,20 @@ describe('OpenCode 2 command line', () => {
     expect(args).not.toContain('--dir');
     expect(args).not.toContain('--attach');
     expect(args).toEqual(['run', '--format', 'json', '--auto', '--server', 'localhost:4096', '--model', 'opencode/gpt-5-nano']);
+  });
+
+  it('records a skill inlined by the runner as loaded (mode: skill)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inl-skill-'));
+    const skillPath = join(dir, '.opencode', 'skills', 'my-skill', 'SKILL.md');
+    mkdirSync(join(dir, '.opencode', 'skills', 'my-skill'), { recursive: true });
+    writeFileSync(skillPath, '# skill');
+    try {
+      const trace = withInlinedSkill([], { cwd: dir, mode: 'skill', skillPath });
+      expect(buildInvocationReport(trace, 'a', ['my-skill'], []).skillsMissing).toEqual([]);
+      expect(withInlinedSkill([], { cwd: dir, mode: 'standalone' })).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('sends the prompt on stdin, not in the argv (quotes survive on Windows)', () => {
