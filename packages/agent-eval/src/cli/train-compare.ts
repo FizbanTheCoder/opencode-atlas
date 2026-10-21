@@ -9,6 +9,9 @@ import type { EvalBackend } from '../runner/backends.js';
 import { compareScores, renderComparison, type Comparison } from '../train/compare.js';
 import type { TrainTask } from '../train/dataset.js';
 import { runnerEvaluator } from '../train/evaluate.js';
+import { sqliteCache } from '../train/cache.js';
+import { createMemoryGuard, limitRuns, MemoryPressureError, resolveResources, RunBudgetReached } from '../train/memory.js';
+import { initDatabase } from '../storage/database.js';
 import { loadRawCases } from '../train/spec-dataset.js';
 import { parseTarget, resolveTrainTarget } from '../train/target.js';
 import { describeScope, resolveProfile, type WorkspaceProfile, type WorkspaceScope } from '../train/workspace.js';
@@ -41,6 +44,18 @@ export interface CompareOptions {
   workspace?: WorkspaceProfile;
   include?: string[];
   parallel?: number;
+  /** Stop after this many NEW runs (results already saved do not count); run the same command again to continue. */
+  maxRuns?: number;
+  /** Low-memory mode: one run at a time, waits while memory is short, rests between runs. Slower, much lighter. */
+  lowMemory?: boolean;
+  /** MB that must be free before a run starts (0 = no guard). */
+  minFreeMem?: number;
+  /** Minutes to wait for memory before stopping (results already computed are kept). */
+  maxWait?: number;
+  /** Seconds of rest after every run. */
+  pause?: number;
+  /** false (--no-cache): do not read or save results, so everything runs again. */
+  cache?: boolean;
   timeout?: number;
   yes?: boolean;
   dryRun?: boolean;
@@ -60,6 +75,9 @@ export interface CompareOutcome {
   estimatedRuns: number;
   comparison?: Comparison;
   reportPath?: string;
+  /** Stopped at `maxRuns` before the comparison was complete: no verdict yet, run the same command again. */
+  partial?: boolean;
+  newRuns?: number;
 }
 
 export async function runCompare(o: CompareOptions, deps: CompareDeps = {}): Promise<CompareOutcome> {
@@ -97,7 +115,9 @@ export async function runCompare(o: CompareOptions, deps: CompareDeps = {}): Pro
   log(`trained:  ${trainedPath}`);
   log(`model: ${model || '(runner default)'}   judge: ${judgeBinding.provider}/${judgeBinding.model || '(harness default)'} (${formatOrigin(judgeBinding.origin)})`);
   log(`check set: ${tasks.length} tasks × ${repeats} repeats × 2 documents = ${estimatedRuns} agent runs`);
+  const res = resolveResources({ lowMemory: o.lowMemory, minFreeMem: o.minFreeMem, maxWait: o.maxWait, pause: o.pause, cache: o.cache, parallel: o.parallel });
   log(`workspace: ${describeScope(scope, target.relPath)}`);
+  log(`resources: ${res.summary}`);
   if (skipped.length) log(`warning: skipped ${skipped.length} case(s) without prompt/assertions: ${skipped.join(', ')}`);
   if (!o.trainedOn?.length) log('warning: --trained-on was not given, so it cannot be checked that these tasks are new to the document');
   if (model && judgeBinding.model === model) log('warning: the judge is the same model as the one being tested: its ratings are likely too kind (use --judge-model)');
@@ -107,16 +127,44 @@ export async function runCompare(o: CompareOptions, deps: CompareDeps = {}): Pro
   }
 
   const made = deps.runner ? { runner: deps.runner, judge: deps.judge } : createAgentRunner(o.backend ?? 'opencode', config, undefined, llm, projectDir);
-  let executed = 0;
-  const evaluate = runnerEvaluator({ runner: made.runner, projectDir, target, scope, ...(model ? { model } : {}), ...(o.timeout ? { timeout: o.timeout } : {}), ...(o.parallel ? { parallel: o.parallel } : {}), repeats, ...(made.judge ? { judge: made.judge } : {}), onRun: () => { if (++executed % 10 === 0) log(`  … ${executed}/${estimatedRuns} runs`); } });
-
-  log('scoring the original…');
-  const a = await evaluate(original, tasks);
-  log('scoring the trained document…');
-  const b = await evaluate(trained, tasks);
-  const comparison = compareScores(a, b);
-
   const dbPath = deps.dbPath ?? resolveDbPath({ configStorage: config.storage });
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const db = initDatabase(dbPath);
+  let comparison: Comparison;
+  let cacheLine = '';
+  try {
+    // saved results: if this run is stopped (closed terminal, a machine short of memory), running the same command again continues
+    const cache = res.useCache ? sqliteCache(db) : undefined;
+    const guard = res.minFreeMb > 0 || res.pauseMs > 0
+      ? createMemoryGuard({ minFreeMb: res.minFreeMb, maxWaitMs: res.maxWaitMs, pauseMs: res.pauseMs, settleMs: (res.parallel ?? 1) > 1 ? 2000 : 0, onWait: (w) => { if (w.state === 'waiting') log(`  waiting for memory: ${w.freeMb} MB free, ${w.minFreeMb} MB needed (waited ${Math.round(w.waitedMs / 60000)} min)`); } })
+      : undefined;
+    const limited = o.maxRuns && o.maxRuns > 0 ? limitRuns(guard, o.maxRuns) : guard;
+    let executed = 0;
+    const evaluate = runnerEvaluator({
+      runner: made.runner, projectDir, target, scope,
+      ...(model ? { model } : {}), ...(o.timeout ? { timeout: o.timeout } : {}), ...(res.parallel ? { parallel: res.parallel } : {}),
+      repeats, ...(made.judge ? { judge: made.judge } : {}), ...(cache ? { cache } : {}), ...(limited ? { guard: limited } : {}),
+      cacheContext: { backend: o.backend ?? 'opencode', judge: `${judgeBinding.provider}/${judgeBinding.model}` },
+      onRun: () => { if (++executed % 10 === 0) log(`  … ${executed}/${estimatedRuns} runs`); },
+    });
+
+    log('scoring the original…');
+    const a = await evaluate(original, tasks);
+    log('scoring the trained document…');
+    const b = await evaluate(trained, tasks);
+    comparison = compareScores(a, b);
+    if (cache) cacheLine = `saved results: ${cache.stats.hits} reused, ${cache.stats.writes} new${guard && guard.stats.waits ? `; waited for memory ${guard.stats.waits} time(s), ${Math.round(guard.stats.waitedMs / 60000)} min in total` : ''}`;
+  } catch (err) {
+    if (err instanceof RunBudgetReached) {
+      log(err.message);
+      return { started: true, tasks: tasks.length, estimatedRuns, partial: true, newRuns: err.done };
+    }
+    if (err instanceof MemoryPressureError) log(`stopped: ${err.message}`);
+    throw err;
+  } finally {
+    db.close();
+  }
+
   const dir = join(dirname(dbPath), 'trained', 'compare');
   mkdirSync(dir, { recursive: true });
   const reportPath = join(dir, `${target.kind}-${target.name}-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
@@ -126,6 +174,7 @@ export async function runCompare(o: CompareOptions, deps: CompareDeps = {}): Pro
   log(`original ${pct(comparison.aMean)}  →  trained ${pct(comparison.bMean)}   (${comparison.n} tasks; fixed ${comparison.fixed}, broken ${comparison.broken})`);
   log(comparison.reading);
   if (comparison.excluded.length) log(`not compared (a run could not complete): ${comparison.excluded.join(', ')}`);
+  if (cacheLine) log(cacheLine);
   log(`report: ${reportPath}`);
   return { started: true, tasks: tasks.length, estimatedRuns, comparison, reportPath };
 }
@@ -152,6 +201,12 @@ export const compareCommand = new Command('compare')
   .option('--workspace <profile>', 'auto/minimal (only what the harness reads, no .env/keys) | full', 'auto')
   .option('--include <path...>', 'Extra project paths to copy in a minimal workspace')
   .option('--parallel <n>', 'Concurrent agent runs', num)
+  .option('--max-runs <n>', 'Stop after this many NEW runs (saved results do not count); run the same command again to continue', num)
+  .option('--low-memory', 'Save memory: one run at a time, wait while free memory is low, rest between runs (slower, much lighter)')
+  .option('--min-free-mem <MB>', 'Start a run only when this much memory is free (default 1536; 3072 with --low-memory; 0 = off)', num)
+  .option('--max-wait <minutes>', 'How long to wait for free memory before stopping (default 60; 180 with --low-memory)', num)
+  .option('--pause <seconds>', 'Rest after every run (default 0; 3 with --low-memory)', num)
+  .option('--no-cache', 'Do not reuse or save results: every run is executed again')
   .option('--timeout <s>', 'Per-run timeout in seconds', num)
   .option('--yes', 'Start (without it only the estimate is printed)')
   .option('--dry-run', 'Print the estimate and stop')

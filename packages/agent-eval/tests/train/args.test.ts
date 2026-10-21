@@ -50,3 +50,18 @@ describe('dashboard start request', () => {
     bad({ backend: 'rm' }, /backend must be/);
   });
 });
+
+describe('memory options from the dashboard', () => {
+  it('turns them into flags and bounds them', () => {
+    const a = buildTrainArgs({ target: 'skill:x', dataset: 'gauge', lowMemory: true, minFreeMem: 4096, noCache: true }, ctx());
+    expect(a).toContain('--low-memory');
+    expect(a).toContain('--no-cache');
+    expect(a.join(' ')).toContain('--min-free-mem 4096');
+    const plain = buildTrainArgs({ target: 'skill:x', dataset: 'gauge' }, ctx());
+    expect(plain).not.toContain('--low-memory');
+    expect(plain).not.toContain('--no-cache');
+    expect(plain.join(' ')).not.toContain('--min-free-mem');
+    expect(() => buildTrainArgs({ target: 'skill:x', dataset: 'gauge', minFreeMem: -1 }, ctx())).toThrow(/minFreeMem must be/);
+    expect(() => buildTrainArgs({ target: 'skill:x', dataset: 'gauge', minFreeMem: 'lots' }, ctx())).toThrow(/minFreeMem must be/);
+  });
+});

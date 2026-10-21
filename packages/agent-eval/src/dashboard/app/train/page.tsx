@@ -5,6 +5,7 @@ import { getCurrentProject } from '../../lib/current-project';
 import ModelsPanel from './ModelsPanel';
 import RunsPanel from './RunsPanel';
 import StartPanel from './StartPanel';
+import WizardPanel from './WizardPanel';
 import { Status, btn, btnGhost, card, muted } from './ui';
 
 /**
@@ -13,8 +14,8 @@ import { Status, btn, btnGhost, card, muted } from './ui';
  * The result is a separate file (and a report); this page is where you review it and decide what goes into the project.
  */
 
-type Tab = 'runs' | 'start' | 'models';
-const TABS: Array<[Tab, string]> = [['runs', 'Runs'], ['start', 'Start'], ['models', 'Models']];
+type Tab = 'runs' | 'start' | 'wizard' | 'models';
+const TABS: Array<[Tab, string]> = [['runs', 'Runs'], ['start', 'Start'], ['wizard', 'Tasks from sessions'], ['models', 'Models']];
 
 export default function TrainPage() {
   const [project, setProject] = useState('');
@@ -68,6 +69,7 @@ export default function TrainPage() {
           </div>
           {tab === 'runs' && <RunsPanel project={project} readOnly={status.projectReadOnly} refreshKey={refreshKey} />}
           {tab === 'start' && <StartPanel project={project} status={status} onFinished={finished} />}
+          {tab === 'wizard' && <WizardPanel project={project} datasetsDir={status.datasetsDir} />}
           {tab === 'models' && <ModelsPanel project={project} status={status} reload={() => load(project)} />}
         </>
       )}

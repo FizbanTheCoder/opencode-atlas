@@ -1,4 +1,5 @@
-import { cpSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve, isAbsolute } from 'node:path';
 import type { Workspace } from '../runner/isolation.js';
@@ -83,4 +84,48 @@ export function prepareScopedWorkspace(projectDir: string, paths: readonly strin
 /** Human-readable summary for the run header. */
 export function describeScope(scope: WorkspaceScope, targetRelPath: string): string {
   return scope.profile === 'full' ? 'whole project (minus .git, node_modules)' : `${scopePaths(scope, targetRelPath).join(', ')} (no .env/keys)`;
+}
+
+const MAX_FINGERPRINT_FILES = 50_000;
+
+/**
+ * What the agent can read in its workspace, as one short hash — so a saved result is reused only when the files around the document
+ * under test are the same. A minimal workspace is small and is hashed by CONTENT; a full one (the whole project) by path, size and
+ * modification time, which can only err towards "changed". The document under test is left out: it is part of the key on its own.
+ */
+export function workspaceFingerprint(projectDir: string, scope: WorkspaceScope | undefined, targetRelPath: string): string {
+  const root = resolve(projectDir);
+  const minimal = scope?.profile === 'minimal';
+  const target = join(root, targetRelPath);
+  const h = createHash('sha256');
+  let files = 0;
+  const visit = (abs: string): void => {
+    if (files > MAX_FINGERPRINT_FILES) return;
+    const name = basename(abs);
+    if (ALWAYS_SKIPPED.has(name)) return;
+    let st;
+    try {
+      st = statSync(abs);
+    } catch {
+      return;
+    }
+    if (st.isDirectory()) {
+      for (const e of readdirSync(abs).sort()) visit(join(abs, e));
+      return;
+    }
+    if (isSecretName(name) || abs === target) return;
+    files++;
+    const rel = relative(root, abs).split('\\').join('/');
+    h.update(minimal ? `${rel}\0${createHash('sha1').update(readFileSync(abs)).digest('hex')}\n` : `${rel}\0${st.size}\0${Math.floor(st.mtimeMs)}\n`);
+  };
+  if (minimal && scope) {
+    for (const rel of scopePaths(scope, targetRelPath).sort()) {
+      const abs = join(root, rel);
+      if (existsSync(abs)) visit(abs);
+    }
+  } else if (existsSync(root)) {
+    visit(root);
+  }
+  if (files > MAX_FINGERPRINT_FILES) h.update(`truncated:${files}`);
+  return h.digest('hex').slice(0, 24);
 }

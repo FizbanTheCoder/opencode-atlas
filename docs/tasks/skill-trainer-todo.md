@@ -44,26 +44,28 @@ Legenda: `[x]` zrobione, `[ ]` do zrobienia. Każdy punkt ma wymaganie, które z
 - [x] `train compare`: oryginał vs wytrenowany na zadaniach, których optymalizator nie widział; parowo, z powtórzeniami; test McNemara, przedział ufności, wynik „lepszy / gorszy / nie do odróżnienia od szumu”; odmawia, gdy zadania kontrolne są też w zbiorze treningowym (`--trained-on`)
 - [x] Zbiory kontrolne `evals/holdout/` (gauge-code-guard 17, questmaster 15), niezależne od treningowych
 - [x] Postęp na żywo: etap, liczba wykonanych uruchomień z limitu, czas, „stalled” gdy brak sygnału 20 min; karta „Running now” w UI, odświeżanie co 4 s, kropka przy „Train” w nawigacji; działa też dla przebiegów z CLI
+- [x] Oszczędzanie pamięci (2026-10-21): (1) powtórzenia jednego zadania szły równolegle mimo `--parallel` — teraz jedna pula wykonań, `--parallel` = realna liczba procesów agenta; (2) zapis wyniku każdego wykonania i odpowiedzi optymalizatora w bazie (`train_cache`), więc zatrzymany przebieg po ponownym uruchomieniu tej samej komendy kontynuuje, nie zaczyna od zera (klucz zawiera dokument, zadanie, powtórzenie, model, sędziego, workspace; nie zapisuje przebiegów, które nie mogły się wykonać); (3) strażnik pamięci: wykonanie startuje dopiero gdy wolne ≥ `--min-free-mem` MB (domyślnie 1536), czeka do `--max-wait` min, potem zatrzymuje z komunikatem; (4) `--low-memory`: 1 wykonanie naraz, próg 3072 MB, 3 s przerwy, do 180 min czekania; `--no-cache` wymusza przeliczenie; `AGENT_EVAL_MIN_FREE_MEM` ustawia domyślny próg dla całej maszyny; w UI pole „save memory”, a „waiting for memory” widać jako etap przebiegu
+- [x] Import plików `.jsonl` na stronie Sessions i w `sessions import` (katalog); analiza reguł strony Sessions NIE była sprawdzana dla źródeł innych niż OpenCode (kreator tak)
 - [ ] Wynik `compare` w UI (dziś tylko CLI + raport .md)
 - [ ] Postęp przebiegów `compare` w UI
 
 ## 2. Adaptery sesji (F8, N4) — po go
 Każdy: parser → `Session`, redakcja, fixtures z prawdziwych (zanonimizowanych) plików, nieznany format = ostrzeżenie, nie cichy błąd.
-- [ ] 2.1 Rejestr źródeł + wykrywanie formatu + wersjonowanie adapterów
-- [ ] 2.2 OpenCode (istnieje: `parseSession`) — odczyt prosto z listy sesji, nie tylko z eksportu
-- [ ] 2.3 Claude Code (`~/.claude/projects/*/*.jsonl`)
-- [ ] 2.4 Pi (`~/.pi/agent/sessions`, drzewo wpisów, aktywna gałąź)
-- [ ] 2.5 Copilot CLI (format do obejrzenia — A3)
-- [ ] 2.6 omp (format nieznany — A3; bez prawdziwych plików adapter nie wchodzi)
+- [x] 2.1 Wykrywanie formatu w `parseSession`: OpenCode JSON/markdown, Claude Code `.jsonl`, Pi `.jsonl` (plik JSONL wykrywany po tym, że pierwsza linia sama jest obiektem JSON); nieznany format = czytelny błąd; nieznane typy wpisów = ostrzeżenia, nie wyjątki
+- [x] 2.2 OpenCode (istniejący parser eksportu; kreator czyta sesje zapisane na stronie Sessions)
+- [~] 2.3 Claude Code (`~/.claude/projects/*/*.jsonl`): adapter `parse-claude.ts`; sprawdzony na 2 prawdziwych plikach (wiadomości tekstowe, usage, wpisy techniczne pomijane, nowe typy `api-request*`/`cost-state`); bloki `tool_use`/`tool_result` (Read/Skill/Task, błędy) sprawdzone TYLKO na pliku syntetycznym — brak prawdziwej próbki z narzędziami. Subagenci (`isSidechain`) pomijani z ostrzeżeniem, nie jako dzieci
+- [x] 2.4 Pi (`~/.pi/agent/sessions`): adapter `parse-pi.ts`; aktywna gałąź drzewa wpisów, wywołania narzędzi i wyniki po id (błędy zachowane), usage i koszt; sprawdzony na prawdziwym pliku (5 tur, 3× bash, 2 błędy)
+- [ ] 2.5 Copilot CLI — brak próbki pliku i zgody na odczyt; format nieznany (A3)
+- [ ] 2.6 omp — format nieznany; potrzebne prawdziwe pliki (A3)
 - [ ] 2.7 Zapis commita/brancha przy imporcie (odtwarzalność zadania — A2)
 
 ## 3. Kreator testów (F9, F10, F11)
-- [ ] 3.1 Sesja → kandydaci zadań (pierwszy prompt + kontekst + commit), grupowanie po sesji
-- [ ] 3.2 LLM proponuje rubrykę i asercje (`llm-judge`, `invocation`, `trajectory`, …); deterministyczne asercje tylko jako uzupełnienie
-- [ ] 3.3 Ostrzeżenie „tylko kształt" (nagłówki/długość) (F11)
-- [ ] 3.4 Akceptacja człowieka: przyjmij / edytuj / odrzuć; nic nie trafia do treningu bez zatwierdzenia
-- [ ] 3.5 Podział train/val/test per sesja, test zamrożony; warianty syntetyczne tylko w train
-- [ ] 3.6 Zapis datasetu (YAML w `evals/train-datasets/`), format kompatybilny z `*.eval.yaml`
+- [x] 3.1 Sesja → kandydaci zadań (pierwsza prośba, wymiana z agentem, sygnały: korekta użytkownika PL/EN, błąd narzędzia, brak odpowiedzi, subagenci, skille), ranking „najwięcej do nauczenia pierwsze”, ostrzeżenia o powtarzalności (odwołania do wcześniejszego kontekstu, pliki/linie z tamtego dnia, stack trace, zbyt krótka prośba); sesje subagentów pomijane. Źródło: sesje OpenCode zapisane na stronie Sessions
+- [x] 3.2 Model proponuje rubrykę (rola `generate`): wynik/zachowanie, nie dosłowne brzmienie, korekta użytkownika traktowana jako sygnał, że odpowiedź agenta mogła być zła; to, czego użył agent (skill/subagent), proponowane jako opcjonalne sprawdzenia, domyślnie wyłączone. Treść sesji wychodzi do modelu dopiero po potwierdzeniu, UI pokazuje dokładny tekst i providera
+- [x] 3.3 Ostrzeżenie „tylko kształt” (F11): zadanie sprawdzane wyłącznie wzorcami tekstu (contains/regex/schema) jest zgłaszane w kontroli zbioru i nie da się go zaakceptować bez świadomej zgody
+- [x] 3.4 Akceptacja człowieka: edycja prośby i asercji, przyjmij/odrzuć, notatka; przyjęcie wymaga rubryki ≥ 30 znaków i asercji o wyniku; nic nie trafia do zbioru bez przyjęcia
+- [x] 3.5 Podział per sesja: każde zadanie niesie tag `session-<id>`, loader trzyma sesję w jednym zbiorze (train/val/test). Warianty syntetyczne tylko w train — bez generatora wariantów jeszcze
+- [x] 3.6 Publikacja zaakceptowanych szkiców jako zwykły `from-sessions.eval.yaml` w folderze zbioru (czytany przez loader, `agent-eval run` i trening); ponowna publikacja nic nie zmienia. UI: zakładka „Tasks from sessions”. Sprawdzone na żywo na sztucznej sesji z prawdziwym wywołaniem modelu
 
 ## 4. Zakładka i addon (F15, F16, Q1)
 - [x] 4.1 Addon `train` w `src/addons/registry.ts` (flaga per projekt w `agent-eval.projects.json`), Settings → Add-ons

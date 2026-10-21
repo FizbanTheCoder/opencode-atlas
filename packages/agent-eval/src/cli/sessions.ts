@@ -46,7 +46,7 @@ common(sessionsCommand.command('import').description('Import session exports: fi
     const { dir, key, project } = setup(opts);
     let n = 0;
     // a folder stands for the session files in it
-    const expanded = files.flatMap((f) => (existsSync(f) && statSync(f).isDirectory() ? readdirSync(f).filter((x) => /\.(json|md|markdown)$/i.test(x)).map((x) => join(f, x)) : [f]));
+    const expanded = files.flatMap((f) => (existsSync(f) && statSync(f).isDirectory() ? readdirSync(f).filter((x) => /\.(jsonl?|md|markdown)$/i.test(x)).map((x) => join(f, x)) : [f]));
     if (opts.set !== undefined || expanded.length > 1 || expanded.length !== files.length) {
       const readable = expanded.filter((f) => existsSync(f));
       for (const f of expanded.filter((x) => !existsSync(x))) console.error(`${f}: file not found`);

@@ -2,7 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HARNESS_PATHS, isSecretName, prepareScopedWorkspace, resolveProfile, scopePaths } from '../../src/train/workspace.js';
+import { HARNESS_PATHS, isSecretName, prepareScopedWorkspace, resolveProfile, scopePaths, workspaceFingerprint } from '../../src/train/workspace.js';
+import { memoryCache } from '../../src/train/cache.js';
+import { runnerEvaluator } from '../../src/train/evaluate.js';
+import type { AgentRunner } from '../../src/runner/interface.js';
 
 let root: string;
 const put = (rel: string, text = 'x'): void => {
@@ -109,5 +112,68 @@ describe('workspace profiles', () => {
     expect(resolveProfile(undefined)).toBe('minimal');
     expect(resolveProfile('auto')).toBe('minimal');
     expect(resolveProfile('full')).toBe('full');
+  });
+});
+
+describe('workspace fingerprint (what a saved result depends on besides the document)', () => {
+  const TARGET = '.opencode/agents/a.md';
+  const minimal = { profile: 'minimal' as const, backend: 'opencode' as const };
+  beforeEach(() => {
+    put('.opencode/rules/r.md', 'rule one');
+  });
+
+  it('changes when a file the agent can read changes, and ignores the document under test, secrets and files outside the scope', () => {
+    const base = workspaceFingerprint(root, minimal, TARGET);
+    expect(workspaceFingerprint(root, minimal, TARGET)).toBe(base);
+    put('.opencode/agents/a.md', 'the document under test changed');
+    expect(workspaceFingerprint(root, minimal, TARGET)).toBe(base); // keyed on its own
+    put('src/app.ts', 'outside the minimal workspace');
+    put('.env', 'TOKEN=changed');
+    put('.opencode/.env', 'SECRET=changed');
+    put('.opencode/node_modules/pkg/index.js', 'dependency');
+    expect(workspaceFingerprint(root, minimal, TARGET)).toBe(base);
+    put('.opencode/rules/r.md', 'rule two');
+    expect(workspaceFingerprint(root, minimal, TARGET)).not.toBe(base);
+  });
+
+  it('a new or removed file in the workspace is a change; AGENTS.md counts', () => {
+    const base = workspaceFingerprint(root, minimal, TARGET);
+    put('.opencode/rules/new.md', 'x');
+    const added = workspaceFingerprint(root, minimal, TARGET);
+    expect(added).not.toBe(base);
+    rmSync(join(root, '.opencode/rules/new.md'));
+    expect(workspaceFingerprint(root, minimal, TARGET)).toBe(base);
+    put('AGENTS.md', 'project instructions changed');
+    expect(workspaceFingerprint(root, minimal, TARGET)).not.toBe(base);
+  });
+
+  it('a full workspace also notices files outside .opencode, by size and time', () => {
+    const base = workspaceFingerprint(root, { profile: 'full', backend: 'opencode' }, TARGET);
+    put('.opencode/agents/a.md', 'target changed');
+    expect(workspaceFingerprint(root, { profile: 'full', backend: 'opencode' }, TARGET)).toBe(base);
+    put('src/app.ts', 'a much longer replacement of the application file');
+    expect(workspaceFingerprint(root, { profile: 'full', backend: 'opencode' }, TARGET)).not.toBe(base);
+  });
+
+  it('a missing project gives a stable value, not an error', () => {
+    expect(workspaceFingerprint(join(root, 'nope'), minimal, TARGET)).toBe(workspaceFingerprint(join(root, 'nope'), minimal, TARGET));
+  });
+
+  it('a saved result is reused only while the files around the document are the same', async () => {
+    let calls = 0;
+    const runner: AgentRunner = { invoke: async () => { calls++; return { output: 'OK', tokens: { input: 1, output: 1 }, cost: 0, duration: 1, trace: [] }; } };
+    const cache = memoryCache();
+    const target = { kind: 'agent' as const, name: 'a', relPath: TARGET };
+    const task = { id: 't', prompt: 'p', assert: [{ type: 'contains' as const, value: 'OK' }], split: 'train' as const };
+    const ev = () => runnerEvaluator({ runner, projectDir: root, target, scope: minimal, cache });
+    await ev()('doc', [task]);
+    await ev()('doc', [task]);
+    expect(calls).toBe(1); // nothing changed: reused
+    put('.opencode/rules/r.md', 'the rule the agent reads was rewritten');
+    await ev()('doc', [task]);
+    expect(calls).toBe(2); // the environment changed: it is a different test
+    put('src/app.ts', 'unrelated source file');
+    await ev()('doc', [task]);
+    expect(calls).toBe(2); // not something the agent can read: still reused
   });
 });

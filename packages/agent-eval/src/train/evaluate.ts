@@ -8,7 +8,9 @@ import type { AgentRunner } from '../runner/interface.js';
 import type { AssertionResult, RunConfig } from '../types.js';
 import type { TrainTask } from './dataset.js';
 import type { Evaluate, TaskScore } from './loop.js';
-import { prepareScopedWorkspace, scopePaths, type WorkspaceScope } from './workspace.js';
+import { prepareScopedWorkspace, scopePaths, workspaceFingerprint, type WorkspaceScope } from './workspace.js';
+import { hashKey, type ResultCache } from './cache.js';
+import type { MemoryGuard } from './memory.js';
 
 /**
  * Real rollouts (F3, F4): each task runs in its own isolated copy of the project with the candidate document installed, through an
@@ -46,8 +48,14 @@ export interface RunnerEvaluatorOptions {
   /** Wait before a retry, ms; grows with each attempt (default 3000; 0 in tests). */
   retryDelayMs?: number;
   judge?: Judge;
-  /** Called after every finished execution (also a failed or retried one), so a long scoring pass can show its progress. */
+  /** Called after every finished execution (also a failed, retried or reused one), so a long scoring pass can show its progress. */
   onRun?: () => void;
+  /** Saved results: an execution already done for the same document, task, repeat and settings is reused, not run again. */
+  cache?: ResultCache;
+  /** Everything else the result depends on and this module cannot see (judge model, runner, wiring …). */
+  cacheContext?: Record<string, unknown>;
+  /** Waits for free memory before an execution that has to run, and rests after it. */
+  guard?: MemoryGuard;
   signal?: AbortSignal;
 }
 
@@ -117,10 +125,32 @@ export function runnerEvaluator(o: RunnerEvaluatorOptions): Evaluate {
         if (delay > 0) await new Promise((r) => setTimeout(r, delay * n));
         last = await attempt(task);
       }
-      o.onRun?.();
       return last;
     };
-    const one = async (task: TrainTask): Promise<TaskScore> => aggregateRepeats(task.id, await Promise.all(Array.from({ length: repeats }, () => once(task))));
-    return mapWithConcurrency(tasks, o.parallel ?? 1, (t) => one(t), o.signal);
+    // every execution of every task (repeats included) goes through ONE pool, so `parallel` is the real number of agent processes at a
+    // time; running the repeats of a task side by side multiplied it and was the memory hog
+    const docKey = hashKey(doc);
+    // the files around the document are part of what a result depends on (a rule file that changed is a different test)
+    const around = o.cache ? workspaceFingerprint(o.projectDir, o.scope, o.target.relPath) : '';
+    const executions = tasks.flatMap((task) => Array.from({ length: repeats }, (_, rep) => ({ task, rep })));
+    const runExecution = async ({ task, rep }: { task: TrainTask; rep: number }): Promise<TaskScore> => {
+      const key = o.cache ? hashKey('exec', docKey, task.id, hashKey(task.prompt, task.assert), rep, { model: o.model, target: o.target, scope: o.scope, timeout: o.timeout, ctx: o.cacheContext, around }) : undefined;
+      if (o.cache && key) {
+        const hit = o.cache.get<TaskScore>('exec', key);
+        if (hit) {
+          o.onRun?.();
+          return hit;
+        }
+      }
+      await o.guard?.ready();
+      const result = await once(task);
+      // only a real outcome is remembered: a run that could not complete (connection, tool start) is tried again next time
+      if (o.cache && key && !result.errored && !result.failures.some((f) => f.startsWith('the run failed'))) o.cache.set('exec', key, result);
+      o.onRun?.();
+      await o.guard?.after();
+      return result;
+    };
+    const results = await mapWithConcurrency(executions, o.parallel ?? 1, (e) => runExecution(e), o.signal);
+    return tasks.map((task, i) => aggregateRepeats(task.id, results.slice(i * repeats, (i + 1) * repeats)));
   };
 }

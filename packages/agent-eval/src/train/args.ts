@@ -24,6 +24,12 @@ export interface StartRequest {
   parallel?: unknown;
   stratify?: unknown;
   strict?: unknown;
+  /** Save memory: one run at a time, waits while memory is short, rests between runs (slower). */
+  lowMemory?: unknown;
+  /** MB that must be free before a run starts (0 = no guard). */
+  minFreeMem?: unknown;
+  /** Do not reuse or save results. */
+  noCache?: unknown;
 }
 
 const MODEL = /^[A-Za-z0-9][\w.\/:@+-]{0,119}$/;
@@ -73,6 +79,10 @@ export function buildTrainArgs(req: StartRequest, ctx: { project: string; datase
     ['--parallel', 'parallel', int('parallel', req.parallel, 1, 6, 3)],
   ];
   for (const [flag, , value] of numbers) if (value !== undefined) args.push(flag, String(value));
+  const minFree = int('minFreeMem', req.minFreeMem, 0, 262144);
+  if (req.lowMemory === true) args.push('--low-memory');
+  if (minFree !== undefined) args.push('--min-free-mem', String(minFree));
+  if (req.noCache === true) args.push('--no-cache');
   if (req.stratify === true) args.push('--stratify');
   if (req.strict === true) args.push('--strict');
   args.push(ctx.confirm ? '--yes' : '--dry-run');

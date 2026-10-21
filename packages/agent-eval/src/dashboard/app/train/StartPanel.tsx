@@ -24,12 +24,13 @@ export default function StartPanel({ project, status, onFinished }: { project: s
   const [workspace, setWorkspace] = useState('auto');
   const [stratify, setStratify] = useState(true);
   const [strict, setStrict] = useState(false);
+  const [lowMemory, setLowMemory] = useState(true);
   const [estimate, setEstimate] = useState('');
   const [error, setError] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const body = (confirm: boolean) => JSON.stringify({ project, confirm, target: target.trim(), dataset, steps, batch, repeats, maxRuns, parallel, backend, workspace, stratify, strict });
+  const body = (confirm: boolean) => JSON.stringify({ project, confirm, target: target.trim(), dataset, steps, batch, repeats, maxRuns, parallel, backend, workspace, stratify, strict, lowMemory });
 
   const loadJobs = useCallback(async () => {
     const res = await fetch(`/api/train/start?project=${q}`);
@@ -102,7 +103,9 @@ export default function StartPanel({ project, status, onFinished }: { project: s
           </label>
           <label style={muted}><input type="checkbox" checked={stratify} onChange={(e) => setStratify(e.target.checked)} /> split by baseline (recommended: keeps tasks that can still improve in the gate set)</label>
           <label style={muted}><input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} /> refuse an edit that breaks a task that passed</label>
+          <label style={muted}><input type="checkbox" checked={lowMemory} onChange={(e) => setLowMemory(e.target.checked)} /> save memory (one run at a time, waits while memory is low; slower)</label>
         </div>
+        <p style={muted}>Progress is saved after every run: if a run is stopped (a closed window, a machine short of memory), start it again with the same settings and it continues, it does not start over. Before each run the trainer waits until enough memory is free, so with “save memory” a long run is possible on a small machine, just slower.</p>
         <p style={muted}>Models used (change them on the Models tab): target <strong>{roleText(status, 'runner')}</strong> · optimizer <strong>{roleText(status, 'optimize')}</strong> · judge <strong>{roleText(status, 'judge')}</strong>.</p>
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
           <button style={btnGhost} disabled={busy || running || !dataset} onClick={() => { void post(false); }}>Show the cost first</button>

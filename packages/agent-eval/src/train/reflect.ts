@@ -1,6 +1,7 @@
 import { extractJson, type LlmClient } from 'llm-providers';
 import type { Edit, EditOp } from './document.js';
 import type { Reflect, ReflectInput } from './loop.js';
+import { hashKey, type ResultCache } from './cache.js';
 
 /**
  * The optimizer's side (F5, F7): turns failed runs into a short list of edits to the document. Adapted from SkillOpt's analyst
@@ -63,5 +64,21 @@ export function llmReflector(client: LlmClient): Reflect {
       if (raw !== undefined && raw !== null) return parseEdits(raw);
     }
     return [];
+  };
+}
+
+/**
+ * The optimizer's reply is saved under everything it was asked (document, failures, budget, which optimizer). A run that is resumed
+ * therefore meets the same candidate at the same step, and the executions saved for it are reused. An empty answer (no edit, or a
+ * reply that could not be read) is not saved: it is asked again.
+ */
+export function cachedReflector(inner: Reflect, cache: ResultCache, context: string): Reflect {
+  return async (input) => {
+    const key = hashKey('reflect', context, input.doc, input.budget, input.failures.map((f) => [f.task.id, f.score.output, f.score.failures]), input.successes.map((s) => s.task.id));
+    const hit = cache.get<Edit[]>('reflect', key);
+    if (hit) return hit;
+    const edits = await inner(input);
+    if (edits.length > 0) cache.set('reflect', key, edits);
+    return edits;
   };
 }

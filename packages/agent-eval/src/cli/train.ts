@@ -14,7 +14,9 @@ import { compareCommand } from './train-compare.js';
 import { describeScope, resolveProfile, type WorkspaceProfile, type WorkspaceScope } from '../train/workspace.js';
 import { trainDocument, type TaskScore, type TrainResult } from '../train/loop.js';
 import { outputPaths, renderReport, writeOutput } from '../train/output.js';
-import { llmReflector } from '../train/reflect.js';
+import { cachedReflector, llmReflector } from '../train/reflect.js';
+import { sqliteCache } from '../train/cache.js';
+import { createMemoryGuard, MemoryPressureError, resolveResources } from '../train/memory.js';
 import { loadRawCases, splitCases } from '../train/spec-dataset.js';
 import { sha } from '../train/review.js';
 import { failTrainRun, finishTrainRun, getTrainSteps, listTrainRuns, recordStep, startTrainRun, updateProgress } from '../train/store.js';
@@ -50,6 +52,16 @@ export interface TrainRunOptions {
   maxRuns?: number;
   maxChars?: number;
   parallel?: number;
+  /** Low-memory mode: one run at a time, waits while memory is short, rests between runs. Slower, much lighter. */
+  lowMemory?: boolean;
+  /** MB that must be free before a run starts (0 = no guard). */
+  minFreeMem?: number;
+  /** Minutes to wait for memory before stopping (results already computed are kept). */
+  maxWait?: number;
+  /** Seconds of rest after every run. */
+  pause?: number;
+  /** false (--no-cache): do not read or save results, so everything runs again. */
+  cache?: boolean;
   repeats?: number;
   judgeProvider?: string;
   judgeModel?: string;
@@ -111,7 +123,9 @@ export async function runTrain(o: TrainRunOptions, deps: TrainDeps = {}): Promis
   log(`target: ${target.kind} ${target.name}  (${absPath}, read-only)`);
   log(`model: ${model || '(runner default)'}${o.model ? '' : model ? ' (runner role)' : ''}${repeats > 1 ? `   repeats: ${repeats}` : ''}   tasks: train ${counts.train} / val ${counts.val} / test ${counts.test}`);
   log(`estimate: ${estimate.min}–${estimate.max} agent runs (baseline ${estimate.baseline}, up to ${estimate.perStep} per step × ${steps}), ≤ ${estimate.optimizerCalls} optimizer calls${o.maxRuns ? `, capped at ${o.maxRuns}` : ''}`);
+  const res = resolveResources({ lowMemory: o.lowMemory, minFreeMem: o.minFreeMem, maxWait: o.maxWait, pause: o.pause, cache: o.cache, parallel: o.parallel });
   log(`workspace: ${describeScope(scope, target.relPath)}`);
+  log(`resources: ${res.summary}`);
   if (o.stratify) log('split: stratified by baseline — the original document is scored on every task first, then val/test are cut so each keeps tasks that can still improve');
   for (const w of warnings) log(`warning: ${w}`);
   if (o.dryRun || !o.yes) {
@@ -140,10 +154,22 @@ export async function runTrain(o: TrainRunOptions, deps: TrainDeps = {}): Promis
     executed++;
     updateProgress(db, runId, { runsDone: executed, runsCap: cap });
   };
-  updateProgress(db, runId, { phase: o.stratify ? 'baseline: scoring the original on every task' : 'starting', runsCap: cap });
+  let currentPhase = o.stratify ? 'baseline: scoring the original on every task' : 'starting';
+  updateProgress(db, runId, { phase: currentPhase, runsCap: cap });
+  // saved results: a run that is stopped continues from where it was; the guard waits while memory is short
+  const cache = res.useCache ? sqliteCache(db) : undefined;
+  const guard = res.minFreeMb > 0 || res.pauseMs > 0
+    ? createMemoryGuard({
+        minFreeMb: res.minFreeMb,
+        maxWaitMs: res.maxWaitMs,
+        pauseMs: res.pauseMs,
+        settleMs: (res.parallel ?? 1) > 1 ? 2000 : 0,
+        onWait: (w) => updateProgress(db, runId, { phase: w.state === 'waiting' ? `waiting for memory: ${w.freeMb} MB free, ${w.minFreeMb} MB needed (waited ${Math.round(w.waitedMs / 60000)} min), then: ${currentPhase}` : currentPhase }),
+      })
+    : undefined;
   try {
     const original = originalText;
-    const evaluate = runnerEvaluator({ runner: made.runner, projectDir, target, scope, onRun: beat, ...(model ? { model: model } : {}), ...(o.timeout ? { timeout: o.timeout } : {}), ...(o.parallel ? { parallel: o.parallel } : {}), repeats, ...(made.judge ? { judge: made.judge } : {}) });
+    const evaluate = runnerEvaluator({ runner: made.runner, projectDir, target, scope, onRun: beat, ...(model ? { model: model } : {}), ...(o.timeout ? { timeout: o.timeout } : {}), ...(res.parallel ? { parallel: res.parallel } : {}), repeats, ...(made.judge ? { judge: made.judge } : {}), ...(cache ? { cache } : {}), ...(guard ? { guard } : {}), cacheContext: { backend: o.backend ?? 'opencode', judge: `${judgeBinding.provider}/${judgeBinding.model}`, wiring: target.wiring } });
     let baseline: Map<string, TaskScore> | undefined;
     let alreadyUsed = 0;
     if (o.stratify) {
@@ -168,8 +194,11 @@ export async function runTrain(o: TrainRunOptions, deps: TrainDeps = {}): Promis
       tasks,
       evaluate,
       ...(baseline ? { baseline, runsAlreadyUsed: alreadyUsed } : {}),
-      onProgress: (p) => updateProgress(db, runId, { phase: p.phase }),
-      reflect: llmReflector(optimizer),
+      onProgress: (p) => {
+        currentPhase = p.phase;
+        updateProgress(db, runId, { phase: p.phase });
+      },
+      reflect: cache ? cachedReflector(llmReflector(optimizer), cache, optimizerLabel) : llmReflector(optimizer),
       steps,
       batchSize: batch,
       repeats,
@@ -187,9 +216,11 @@ export async function runTrain(o: TrainRunOptions, deps: TrainDeps = {}): Promis
     finishTrainRun(db, runId, result, paths.doc);
     log(`val ${(result.val.baseline * 100).toFixed(1)}% → ${(result.val.best * 100).toFixed(1)}%${result.test ? `   test ${(result.test.baseline * 100).toFixed(1)}% → ${(result.test.final * 100).toFixed(1)}%` : ''}   (${result.runsUsed} runs)`);
     log(`result: ${paths.doc}\nreport: ${paths.report}`);
+    if (cache) log(`saved results: ${cache.stats.hits} reused, ${cache.stats.writes} new${guard && guard.stats.waits ? `; waited for memory ${guard.stats.waits} time(s), ${Math.round(guard.stats.waitedMs / 60000)} min in total` : ''}`);
     return { started: true, estimate, tasks: counts, warnings: [...warnings, ...result.warnings], result, outputPath: paths.doc, runId };
   } catch (err) {
     failTrainRun(db, runId, err instanceof Error ? err.message : String(err));
+    if (err instanceof MemoryPressureError) log(`stopped: ${err.message}`);
     throw err;
   } finally {
     db.close();
@@ -219,6 +250,11 @@ const run = new Command('run')
   .option('--workspace <profile>', 'Copied into each run: auto/minimal (only what the harness reads, no .env/keys) | full (whole project)', 'auto')
   .option('--include <path...>', 'Extra project paths to copy in a minimal workspace')
   .option('--parallel <n>', 'Concurrent agent runs (each in its own copy)', num)
+  .option('--low-memory', 'Save memory: one run at a time, wait while free memory is low, rest between runs (slower, much lighter)')
+  .option('--min-free-mem <MB>', 'Start a run only when this much memory is free (default 1536; 3072 with --low-memory; 0 = off)', num)
+  .option('--max-wait <minutes>', 'How long to wait for free memory before stopping (default 60; 180 with --low-memory)', num)
+  .option('--pause <seconds>', 'Rest after every run (default 0; 3 with --low-memory)', num)
+  .option('--no-cache', 'Do not reuse or save results: every run is executed again')
   .option('--repeats <n>', 'Run every task n times per scoring (a task passes only if all pass): smooths run-to-run noise, costs n times more', num)
   .option('--judge-provider <id>', 'Provider of the judge role for this run')
   .option('--judge-model <id>', 'Model of the judge role for this run (use another model than the one being trained)')
