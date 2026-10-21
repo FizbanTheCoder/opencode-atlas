@@ -160,8 +160,8 @@ export default function SessionsPage() {
   /** A set of files (a main session and its subagent sessions, any order): imported together, the tree is rebuilt on its own. */
   const onFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const wanted = [...files].filter((f) => /\.(json|md|markdown|txt)$/i.test(f.name));
-    if (wanted.length === 0) return void setMessage({ kind: 'err', text: 'No .json / .md files in the selection.' });
+    const wanted = [...files].filter((f) => /\.(jsonl?|md|markdown|txt)$/i.test(f.name));
+    if (wanted.length === 0) return void setMessage({ kind: 'err', text: 'No .json / .jsonl / .md files in the selection.' });
     if (wanted.length === 1 && !newParent && !setName.trim()) return void (await importTexts([{ name: wanted[0]!.name, text: await wanted[0]!.text() }]));
     await run('import', async () => {
       const payload = await Promise.all(wanted.map(async (f) => ({ name: f.webkitRelativePath || f.name, text: await f.text() })));
@@ -364,8 +364,8 @@ export default function SessionsPage() {
             </div>
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <label style={btnGhost}>
-                Add a set of files (.json / .md)
-                <input type="file" multiple accept=".json,.md,.markdown,.txt" style={{ display: 'none' }} onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
+                Add a set of files (.json / .jsonl / .md — OpenCode, Claude Code, Pi)
+                <input type="file" multiple accept=".json,.jsonl,.md,.markdown,.txt" style={{ display: 'none' }} onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
               </label>
               <label style={btnGhost}>
                 Add a folder

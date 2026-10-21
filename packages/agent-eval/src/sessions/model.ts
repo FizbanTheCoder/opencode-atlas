@@ -6,7 +6,7 @@
  * as text. Secrets are masked at parse time (see redact.ts); free text is length-capped so one session stays small.
  */
 
-export type SessionSource = 'opencode-json' | 'opencode-markdown';
+export type SessionSource = 'opencode-json' | 'opencode-markdown' | 'claude-jsonl' | 'pi-jsonl';
 
 export interface TokenCounts {
   input: number;

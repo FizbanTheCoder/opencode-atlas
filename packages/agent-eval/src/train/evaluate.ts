@@ -8,7 +8,7 @@ import type { AgentRunner } from '../runner/interface.js';
 import type { AssertionResult, RunConfig } from '../types.js';
 import type { TrainTask } from './dataset.js';
 import type { Evaluate, TaskScore } from './loop.js';
-import { prepareScopedWorkspace, scopePaths, type WorkspaceScope } from './workspace.js';
+import { prepareScopedWorkspace, scopePaths, workspaceFingerprint, type WorkspaceScope } from './workspace.js';
 import { hashKey, type ResultCache } from './cache.js';
 import type { MemoryGuard } from './memory.js';
 
@@ -130,9 +130,11 @@ export function runnerEvaluator(o: RunnerEvaluatorOptions): Evaluate {
     // every execution of every task (repeats included) goes through ONE pool, so `parallel` is the real number of agent processes at a
     // time; running the repeats of a task side by side multiplied it and was the memory hog
     const docKey = hashKey(doc);
+    // the files around the document are part of what a result depends on (a rule file that changed is a different test)
+    const around = o.cache ? workspaceFingerprint(o.projectDir, o.scope, o.target.relPath) : '';
     const executions = tasks.flatMap((task) => Array.from({ length: repeats }, (_, rep) => ({ task, rep })));
     const runExecution = async ({ task, rep }: { task: TrainTask; rep: number }): Promise<TaskScore> => {
-      const key = o.cache ? hashKey('exec', docKey, task.id, hashKey(task.prompt, task.assert), rep, { model: o.model, target: o.target, scope: o.scope, timeout: o.timeout, ctx: o.cacheContext }) : undefined;
+      const key = o.cache ? hashKey('exec', docKey, task.id, hashKey(task.prompt, task.assert), rep, { model: o.model, target: o.target, scope: o.scope, timeout: o.timeout, ctx: o.cacheContext, around }) : undefined;
       if (o.cache && key) {
         const hit = o.cache.get<TaskScore>('exec', key);
         if (hit) {

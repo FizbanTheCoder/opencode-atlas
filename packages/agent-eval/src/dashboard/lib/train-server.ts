@@ -1,11 +1,13 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { NextResponse } from 'next/server';
 import { getCliPath, getDbPath, getProjectsFile, getRepoRoot } from './agent-eval-paths';
 import { existingAllowedProject } from './allowed-project';
 import { trainAddon, trainDatasetsDir, type TrainAddonConfig } from '../../../dist/addons/registry.js';
 import { ensureTrainSchema } from '../../../dist/train/store.js';
+import { getSession, listSessions, projectKey, resolveSessionsDir } from '../../../dist/sessions/store.js';
+import type { Session } from '../../../dist/sessions/model.js';
 
 export interface TrainScope {
   project: string;
@@ -99,4 +101,14 @@ export function trainEstimate(args: string[]): Promise<string> {
       else resolve(stdout.toString());
     });
   });
+}
+
+/** The root sessions stored for a project (imported on the Sessions page; already normalised, secrets masked). */
+export function storedRootSessions(project: string): Session[] {
+  const dir = resolveSessionsDir({ dbPath: getDbPath() });
+  const key = projectKey(resolve(project));
+  return listSessions(dir, key)
+    .filter((h) => h.root && !h.unreadable)
+    .map((h) => getSession(dir, key, h.id))
+    .filter((x): x is Session => x !== undefined);
 }
