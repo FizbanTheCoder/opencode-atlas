@@ -42,6 +42,13 @@ export function ensureTrainSchema(db: Database.Database): void {
       PRIMARY KEY (run_id, step)
     );
     CREATE INDEX IF NOT EXISTS idx_train_runs_project ON train_runs(project_path);
+    CREATE TABLE IF NOT EXISTS train_cache (
+      kind       TEXT NOT NULL,
+      key        TEXT NOT NULL,
+      value      TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (kind, key)
+    );
   `);
   // live progress (added later): older databases get the columns on first use
   const cols = new Set((db.prepare(`PRAGMA table_info(train_runs)`).all() as Array<{ name: string }>).map((c) => c.name));

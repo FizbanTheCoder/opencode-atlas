@@ -94,3 +94,36 @@ describe('comparison report', () => {
     expect(md).toContain('95% interval');
   });
 });
+
+describe('train compare --max-runs', () => {
+  it('stops after the limit with no verdict, and the same command carries on without repeating anything', async () => {
+    let calls = 0;
+    const counting: AgentRunner = { invoke: async (p, c) => { calls++; return runner.invoke(p, c); } };
+    const lines: string[] = [];
+    const dbPath = join(data, 'e.db');
+    const first = await runCompare({ ...base(), yes: true, maxRuns: 5 }, { runner: counting, dbPath, log: (l) => lines.push(l) });
+    expect(first.partial).toBe(true);
+    expect(first.newRuns).toBe(5);
+    expect(first.comparison).toBeUndefined();
+    expect(first.reportPath).toBeUndefined();
+    expect(calls).toBe(5);
+    expect(lines.join('\n')).toMatch(/stopped after 5 new run\(s\).*run the same command again/);
+
+    const second = await runCompare({ ...base(), yes: true }, { runner: counting, dbPath, log: () => {} });
+    expect(second.partial).toBeUndefined();
+    expect(calls).toBe(48); // 5 + the 43 missing, never 5 + 48
+    expect(second.comparison!.verdict).toBe('better');
+    expect(existsSync(second.reportPath!)).toBe(true);
+  });
+
+  it('results that are already saved do not count against the limit', async () => {
+    let calls = 0;
+    const counting: AgentRunner = { invoke: async (p, c) => { calls++; return runner.invoke(p, c); } };
+    const dbPath = join(data, 'e.db');
+    await runCompare({ ...base(), yes: true, maxRuns: 20 }, { runner: counting, dbPath, log: () => {} });
+    expect(calls).toBe(20);
+    const again = await runCompare({ ...base(), yes: true, maxRuns: 30 }, { runner: counting, dbPath, log: () => {} });
+    expect(calls).toBe(48); // 20 reused, 28 new (below the limit of 30), so it finished
+    expect(again.partial).toBeUndefined();
+  });
+});
