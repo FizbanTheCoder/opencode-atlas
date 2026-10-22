@@ -552,6 +552,7 @@ export async function buildGraph(rootInput: string, config: AtlasConfig, options
     skillDirs: new Map([...skills.values()].map((s) => [s.dirName, s.name])),
     commands: new Set(commands.keys()),
     stopwords: new Set(config.skillNameStopwords),
+    agentMentionIgnore: config.agentMentionIgnorePatterns.map((src) => new RegExp(src, "i")),
   };
 
   // ---------- nodes: agents ----------

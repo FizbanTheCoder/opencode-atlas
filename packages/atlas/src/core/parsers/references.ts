@@ -34,6 +34,13 @@ export interface Registry {
   skillDirs: Map<string, string>;
   commands: Set<string>;
   stopwords: Set<string>;
+  /**
+   * Patterns whose `@mention` match is not an agent reference — e.g. the Gherkin tag families a
+   * BDD repo documents in prose (`@tc-001`), which are shaped exactly like an unknown agent name.
+   * Configured through `agentMentionIgnorePatterns`; empty by default so the D2 rule is unchanged
+   * until a project opts in. Optional so a caller that does not know about it keeps working.
+   */
+  agentMentionIgnore?: RegExp[];
 }
 
 export interface ExtractOptions {
@@ -80,6 +87,16 @@ function agentEdgeFor(source: SourceKind): EdgeKind {
   return source === "agent" || source === "command" ? "delegates-to" : "mentions";
 }
 
+/**
+ * True when the project opted this mention out of the D2 agent rule via
+ * `agentMentionIgnorePatterns` (see `AtlasConfig`). Case-insensitive, and a pattern without flags
+ * is retried with `i` so `@UI-COVER` is covered by `/^ui-/`.
+ */
+function isIgnoredAgentMention(name: string, patterns: RegExp[] | undefined): boolean {
+  if (!patterns?.length) return false;
+  return patterns.some((re) => re.test(name) || (re.flags.includes("i") ? false : new RegExp(re.source, "i").test(name)));
+}
+
 function skillEdgeFor(source: SourceKind): EdgeKind {
   return source === "agent" || source === "command" ? "uses-skill" : "mentions";
 }
@@ -108,7 +125,7 @@ export function extractReferences(text: string, opts: ExtractOptions): RawRef[] 
       const canonical = registry.agents.has(raw) ? raw : registry.agentAliases.get(raw);
       if (canonical) {
         add({ ...base, rule: "D2", target: "agent", name: canonical, edge: agentEdgeFor(source), ...(canonical !== raw ? { via: raw } : {}) });
-      } else if (!raw.includes("/") && raw.includes("-")) {
+      } else if (!raw.includes("/") && raw.includes("-") && !isIgnoredAgentMention(raw, registry.agentMentionIgnore)) {
         add({ ...base, rule: "D2", target: "agent", name: raw, edge: agentEdgeFor(source) });
       }
     }

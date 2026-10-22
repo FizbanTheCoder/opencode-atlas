@@ -30,6 +30,16 @@ export interface AtlasConfig {
   globs: AtlasGlobs;
   /** Skill names that are also ordinary words; a backticked mention only counts when the line also contains "skill". */
   skillNameStopwords: string[];
+  /**
+   * Regex sources (RegExp-compatible strings). An `@mention` matching any of them is not treated as
+   * an agent reference — for example the Gherkin tag families a BDD repo documents in prose
+   * (`@tc-001`, `@issue-470`), which are shaped exactly like an unknown agent name and would
+   * otherwise be reported as dangling agents. Matches are case-insensitive.
+   *
+   * Leaving this empty keeps the `unresolved-reference` rule fully active; populate it only with
+   * naming conventions the project actually documents, never to hide real problems.
+   */
+  agentMentionIgnorePatterns: string[];
   /** Regexes (source strings) that classify a referenced path as a state file. */
   statePathPatterns: string[];
   /** Explicit group assignment: group name -> node names (agents, skills, commands). Overrides the prefix heuristic. */
@@ -59,6 +69,7 @@ export const DEFAULT_CONFIG: AtlasConfig = {
     ignore: ["**/node_modules/**", "**/package-lock.json", "**/bun.lock", "**/.git/**"],
   },
   skillNameStopwords: ["migration", "caveman", "brainstorming", "debugging", "planning", "review", "test", "build"],
+  agentMentionIgnorePatterns: [],
   statePathPatterns: [
     "\\.state$",
     "-state\\.json$",
@@ -86,6 +97,7 @@ export function mergeConfig(base: AtlasConfig, override: AtlasConfigInput | unde
   return {
     globs: { ...base.globs, ...(override.globs ?? {}) } as AtlasGlobs,
     skillNameStopwords: override.skillNameStopwords ?? base.skillNameStopwords,
+    agentMentionIgnorePatterns: override.agentMentionIgnorePatterns ?? base.agentMentionIgnorePatterns,
     statePathPatterns: override.statePathPatterns ?? base.statePathPatterns,
     groups: {
       ...base.groups,
