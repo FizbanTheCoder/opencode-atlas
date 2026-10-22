@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 /**
@@ -27,7 +28,23 @@ export function getProjectsFile(): string {
     : join(getRepoRoot(), 'agent-eval.projects.json');
 }
 
-/** Path to the compiled agent-eval CLI entrypoint. */
+/**
+ * Path to the compiled agent-eval CLI entrypoint.
+ *
+ * Two layouts are in play. A published package puts the entrypoint at `<root>/bin/agent-eval.js`;
+ * this monorepo keeps it at `<root>/packages/agent-eval/bin/agent-eval.js` and has no `bin/` at the
+ * root. `AGENT_EVAL_ROOT` is `process.cwd()` at launch, so a dashboard started from the repo root
+ * used to resolve a path that does not exist and every spawn died with MODULE_NOT_FOUND — which the
+ * UI only showed as "error Waiting for plan… exit 1".
+ *
+ * The workspace path is checked first because a checkout also contains the source tree; either
+ * entrypoint loads the same `dist/cli/index.js`.
+ */
 export function getCliPath(): string {
-  return join(getRepoRoot(), 'bin', 'agent-eval.js');
+  const root = getRepoRoot();
+  const candidates = [
+    join(root, 'packages', 'agent-eval', 'bin', 'agent-eval.js'),
+    join(root, 'bin', 'agent-eval.js'),
+  ];
+  return candidates.find((p) => existsSync(p)) ?? candidates[0]!;
 }
