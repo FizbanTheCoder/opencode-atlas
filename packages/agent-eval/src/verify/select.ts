@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { loadEvalSpec } from '../eval/spec-loader.js';
 import { stripEvalSuffix, suiteNameFromSpec } from '../eval/suite.js';
@@ -44,6 +44,20 @@ function git(cwd: string, args: string[]): Promise<string | undefined> {
 }
 
 /**
+ * A path as a comparable key: symlinks resolved (so `/var` and `/private/var` on macOS are one path) and case-folded
+ * (the filesystems git may report on are usually case-insensitive). Falls back to the resolved path when the file is
+ * gone (deleted in the working tree), so it never throws.
+ */
+function pathKey(p: string): string {
+  const abs = resolve(p);
+  try {
+    return realpathSync(abs).toLowerCase();
+  } catch {
+    return abs.toLowerCase();
+  }
+}
+
+/**
  * Eval files that are new or modified in the working tree, plus (with `since`) the ones changed in commits after that ref.
  * Returns undefined when the evals directory is not inside a git repository (the caller says so instead of guessing).
  */
@@ -70,9 +84,8 @@ export async function changedSuiteFiles(evalsDir: string, since?: string): Promi
 export async function selectChanged(evalsDir: string, listing: SuiteListing, since?: string): Promise<{ suites: SuiteFile[]; note?: string }> {
   const changed = await changedSuiteFiles(evalsDir, since);
   if (!changed) return { suites: [], note: `the evals directory is not inside a git repository, so "changed" cannot be told: ${evalsDir}` };
-  const norm = (p: string): string => resolve(p).toLowerCase();
-  const set = new Set([...changed].map(norm));
-  return { suites: listing.suites.filter((s) => set.has(norm(s.file))) };
+  const set = new Set([...changed].map(pathKey));
+  return { suites: listing.suites.filter((s) => set.has(pathKey(s.file))) };
 }
 
 /** Suites by name (file stem, with or without `.eval.yaml`). */
