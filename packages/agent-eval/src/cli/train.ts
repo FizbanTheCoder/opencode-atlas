@@ -51,6 +51,8 @@ export interface TrainRunOptions {
   editBudget?: number;
   maxRuns?: number;
   maxChars?: number;
+  /** Where the trained document and report go (default: next to the DB). Must be outside the project. */
+  outDir?: string;
   parallel?: number;
   /** Low-memory mode: one run at a time, waits while memory is short, rests between runs. Slower, much lighter. */
   lowMemory?: boolean;
@@ -211,7 +213,10 @@ export async function runTrain(o: TrainRunOptions, deps: TrainDeps = {}): Promis
         log(`step ${s.step + 1}/${steps}: ${s.status}${s.gate ? ` (${s.gate.reason})` : ''}  [${s.runsUsed} runs]`);
       },
     });
-    const paths = outputPaths(dirname(dbPath), model, `${target.kind}-${target.name}`, projectDir);
+    // `--out-dir` (or AGENT_EVAL_DATA_DIR) moves the trained document out of the project; without it the result lands next
+    // to the DB, which is inside the project whenever the run was started from there — and the guard then refuses at the
+    // very end, after the tokens are already spent.
+    const paths = outputPaths(o.outDir ?? process.env['AGENT_EVAL_DATA_DIR'] ?? dirname(dbPath), model, `${target.kind}-${target.name}`, projectDir);
     writeOutput(paths, result, renderReport(result, { name: target.name, kind: target.kind, ...(model ? { model: model } : {}), optimizer: optimizerLabel, sourcePath: absPath }));
     finishTrainRun(db, runId, result, paths.doc);
     log(`val ${(result.val.baseline * 100).toFixed(1)}% → ${(result.val.best * 100).toFixed(1)}%${result.test ? `   test ${(result.test.baseline * 100).toFixed(1)}% → ${(result.test.final * 100).toFixed(1)}%` : ''}   (${result.runsUsed} runs)`);
@@ -248,6 +253,7 @@ const run = new Command('run')
   .option('--max-runs <n>', 'Hard cap on agent runs', num)
   .option('--max-chars <n>', 'Longest document a candidate may have', num)
   .option('--workspace <profile>', 'Copied into each run: auto/minimal (only what the harness reads, no .env/keys) | full (whole project)', 'auto')
+  .option('--out-dir <path>', 'Directory for the trained document and report (default: next to the DB; must be outside the project, or AGENT_EVAL_DATA_DIR)')
   .option('--include <path...>', 'Extra project paths to copy in a minimal workspace')
   .option('--parallel <n>', 'Concurrent agent runs (each in its own copy)', num)
   .option('--low-memory', 'Save memory: one run at a time, wait while free memory is low, rest between runs (slower, much lighter)')

@@ -110,6 +110,21 @@ describe('runTrain', () => {
     writeFileSync(join(root, 'tiny.eval.yaml'), specYaml(1));
     await expect(runTrain({ ...base(), datasets: [join(root, 'tiny.eval.yaml')], yes: true }, { runner, optimizer, dbPath: join(data, 'e.db'), log: () => {} })).rejects.toThrow(/no val tasks|dataset is not usable/);
   });
+
+  // A run started from the project directory puts the DB inside the project, so the default data dir is inside it too
+  // and the guard fires — after the tokens are already spent. `--out-dir` (or AGENT_EVAL_DATA_DIR) is the way out, so the
+  // flag has to actually reach outputPaths and not just show up in --help.
+  it('--out-dir writes the result outside the project, which the default location cannot', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'agent-eval-out-'));
+    try {
+      await runTrain({ ...base(), yes: true, steps: 0, outDir: outside }, { runner, optimizer, dbPath: join(data, 'e.db'), log: () => {} });
+      const written = readdirSync(outside, { recursive: true }).filter((f) => typeof f === 'string' && f.endsWith('.md'));
+      expect(written.length, `nothing was written under ${outside}`).toBeGreaterThan(0);
+      expect(readFileSync(join(outside, written[0] as string), 'utf8').length).toBeGreaterThan(0);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('output location', () => {
