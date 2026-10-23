@@ -17,3 +17,13 @@ Thumbs.db
 Screenshot*.png
 # voice recordings made with the microphone are personal data (a recording a spec needs is added deliberately with git add -f)
 packages/agent-eval/examples/**/voice-evals/recordings/
+
+# local agent-eval run state and artifacts (never shared)
+agent-eval.projects.json
+trained/
+# SQLite state plus its WAL/SHM sidecars — local run data, never committed
+*.db
+*.db-shm
+*.db-wal
+# Hermes runtime: cache, plans and per-profile state
+.hermes/
