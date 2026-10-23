@@ -23,6 +23,9 @@ export default function RunPage() {
   const [agent, setAgent] = useState('');
   const [tag, setTag] = useState('');
   const [specName, setSpecName] = useState('');
+  // The text typed in the spec picker. specName is only set when that text is a known spec, so free
+  // text can never leak into --spec as a bogus spec name.
+  const [specFilter, setSpecFilter] = useState('');
   const [caseId, setCaseId] = useState('');
   const [specs, setSpecs] = useState<string[]>([]);
   const [job, setJob] = useState<EvalJob | null>(null);
@@ -67,7 +70,9 @@ export default function RunPage() {
   }, []);
 
   useEffect(() => {
-    if (!projectPath) { setSpecs([]); setSpecName(''); return; }
+    // Switching project invalidates the chosen spec: reset the text too, or the box would keep
+    // showing a name that no longer exists in the new project's datalist.
+    if (!projectPath) { setSpecs([]); setSpecName(''); setSpecFilter(''); return; }
     void (async () => {
       try {
         const res = await fetch(`/api/specs?project=${encodeURIComponent(projectPath)}`);
@@ -228,6 +233,27 @@ export default function RunPage() {
     }
   };
 
+  // Voice specs keep their `voice:` prefix in the value so startRun() still routes them to the
+  // Voice runner; the bare name is only the label shown in the suggestion dropdown.
+  const allSpecOptions = [
+    ...specs.map((s) => ({ value: s, label: s })),
+    ...voiceSpecs.map((s) => ({ value: `voice:${s}`, label: `${s} (voice)` })),
+  ];
+  const needle = specFilter.trim().toLowerCase();
+  const specOptions = needle
+    ? allSpecOptions.filter((o) => o.label.toLowerCase().includes(needle))
+    : allSpecOptions;
+
+  // Only an exact hit (typed by hand or picked from the datalist) becomes the spec; anything else is
+  // "All specs". An empty field also clears it.
+  const onSpecFilterChange = (raw: string) => {
+    setSpecFilter(raw);
+    const typed = raw.trim();
+    if (typed === '') { setSpecName(''); return; }
+    const hit = allSpecOptions.find((o) => o.value === typed || o.label === typed);
+    setSpecName(hit ? hit.value : '');
+  };
+
   const busy = starting || job?.status === 'running' || voiceJob?.status === 'running';
 
   return (
@@ -267,19 +293,24 @@ export default function RunPage() {
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Single spec (optional)</span>
-          <select value={specName} onChange={(e) => setSpecName(e.target.value)} disabled={!projectPath} style={{ ...inputStyle, minWidth: '200px' }}>
-            <option value="">All specs</option>
-            {specs.map((s) => (
-              <option key={s} value={s}>{s}</option>
+          <input
+            list="spec-options"
+            value={specFilter}
+            onChange={(e) => onSpecFilterChange(e.target.value)}
+            disabled={!projectPath}
+            placeholder={specFilter.trim() ? 'No spec matches — runs All specs' : 'All specs — type to filter'}
+            style={{ ...inputStyle, minWidth: '200px' }}
+          />
+          <datalist id="spec-options">
+            {specOptions.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
             ))}
-            {voiceSpecs.length > 0 && (
-              <optgroup label="Voice specs (spoken evals)">
-                {voiceSpecs.map((s) => (
-                  <option key={`voice:${s}`} value={`voice:${s}`}>{s}</option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+          </datalist>
+          {allSpecOptions.length > 8 && (
+            <span style={{ color: '#64748b', fontSize: '0.75rem' }}>
+              {specFilter.trim() ? `${specOptions.length} of ${allSpecOptions.length}` : `${allSpecOptions.length}`} matching spec{specOptions.length === 1 ? '' : 's'}
+            </span>
+          )}
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Single case id (optional)</span>
