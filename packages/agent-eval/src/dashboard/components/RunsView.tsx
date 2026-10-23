@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../lib/format';
-import { scopeQuery } from '../lib/current-project';
+import { getCurrentProject, scopeQuery } from '../lib/current-project';
 import { ChipList, KindChip } from './ChipList';
 import { RunLifecycleButtons } from './RunLifecycleButtons';
 import VoiceRunsSection from './VoiceRunsSection';
@@ -71,7 +71,38 @@ const EMPTY_FACETS: RunsFacets = {
 
 const PAGE_SIZES = [25, 50, 100, 200];
 
-type FilterKey = 'suite' | 'status' | 'runner' | 'agent' | 'skill' | 'command' | 'model' | 'q' | 'page' | 'limit';
+type FilterKey =
+  | 'suite'
+  | 'status'
+  | 'runner'
+  | 'agent'
+  | 'skill'
+  | 'command'
+  | 'model'
+  | 'q'
+  | 'branch'
+  | 'sort'
+  | 'dir'
+  | 'page'
+  | 'limit';
+
+/**
+ * Columns whose header sorts the table. `key` is the value sent as `sort` and
+ * must match a key of the server's SORT_COLUMNS allow-list. `defaultDir` is
+ * the direction a freshly picked column starts in: newest/highest/largest
+ * first for most, but alphabetical for status so failures read first.
+ */
+const SORT_COLUMNS: Record<string, { label: string; defaultDir: 'asc' | 'desc' }> = {
+  timestamp: { label: 'Date', defaultDir: 'desc' },
+  duration: { label: 'Duration', defaultDir: 'desc' },
+  cost: { label: 'Cost', defaultDir: 'desc' },
+  status: { label: 'Status', defaultDir: 'asc' },
+  tokens: { label: 'Tokens (in/out)', defaultDir: 'desc' },
+};
+
+const SORT_LABEL = Object.fromEntries(
+  Object.entries(SORT_COLUMNS).map(([k, v]) => [k, v.label]),
+) as Record<string, string>;
 
 const statusColor: Record<string, string> = {
   pass: '#22c55e',
@@ -98,6 +129,18 @@ const thStyle: React.CSSProperties = {
   textTransform: 'uppercase',
   letterSpacing: '0.05em',
   borderBottom: '1px solid #334155',
+};
+
+const sortThBtnStyle: React.CSSProperties = {
+  all: 'unset',
+  cursor: 'pointer',
+  font: 'inherit',
+  color: 'inherit',
+  textTransform: 'inherit',
+  letterSpacing: 'inherit',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.15rem',
 };
 
 const tdStyle: React.CSSProperties = {
@@ -135,9 +178,53 @@ function readFilters(sp: URLSearchParams): Record<FilterKey, string> {
     command: sp.get('command') ?? '',
     model: sp.get('model') ?? '',
     q: sp.get('q') ?? '',
+    branch: sp.get('branch') ?? '',
+    sort: sp.get('sort') ?? '',
+    dir: sp.get('dir') ?? '',
     page: sp.get('page') ?? '',
     limit: sp.get('limit') ?? '',
   };
+}
+
+/**
+ * Query string for /api/runs.
+ *
+ * `scopeQuery` already appends the global branch scope from localStorage, and
+ * it goes out *before* our extras. URLSearchParams.get() returns the first
+ * occurrence, so a page-level `branch` would be silently dropped whenever the
+ * nav scope is set. When this page has its own branch filter we therefore build
+ * the string ourselves and emit `branch` once, ahead of the extras, so the
+ * narrower selection wins instead of being ignored.
+ */
+function runsApiQuery(
+  filters: Record<FilterKey, string>,
+  archived: boolean,
+): string {
+  const extra: Record<string, string> = {
+    limit: filters.limit || String(DEFAULT_RUNS_LIMIT),
+    page: filters.page || '1',
+    suite: filters.suite,
+    status: filters.status,
+    runner: filters.runner,
+    agent: filters.agent,
+    skill: filters.skill,
+    command: filters.command,
+    model: filters.model,
+    q: filters.q,
+    sort: filters.sort,
+    dir: filters.dir,
+    archived: archived ? '1' : '',
+  };
+  if (!filters.branch) return scopeQuery(extra);
+
+  const parts: string[] = [];
+  const project = getCurrentProject();
+  if (project) parts.push(`project=${encodeURIComponent(project)}`);
+  parts.push(`branch=${encodeURIComponent(filters.branch)}`);
+  for (const [k, v] of Object.entries(extra)) {
+    if (v) parts.push(`${k}=${encodeURIComponent(v)}`);
+  }
+  return `?${parts.join('&')}`;
 }
 
 function runsHref(filters: Record<string, string>, archived: boolean): string {
@@ -176,7 +263,43 @@ function hasActiveFilters(filters: Record<FilterKey, string>): boolean {
       filters.skill ||
       filters.command ||
       filters.model ||
-      filters.q,
+      filters.q ||
+      filters.branch,
+  );
+}
+
+/** Table header that sorts the runs list when clicked. */
+function SortableTh({
+  label,
+  sortKey,
+  activeSort,
+  dir,
+  title,
+  onSort,
+}: {
+  label: string;
+  sortKey: string;
+  activeSort: string;
+  dir: string;
+  title?: string;
+  onSort: (key: string) => void;
+}) {
+  const active = activeSort === sortKey;
+  const arrow = active ? (dir === 'asc' ? ' ▲' : ' ▼') : '';
+  return (
+    <th style={thStyle} title={title ?? `Sort by ${label.toLowerCase()}`} aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        style={{
+          ...sortThBtnStyle,
+          color: active ? '#e2e8f0' : '#94a3b8',
+        }}
+      >
+        {label}
+        {arrow}
+      </button>
+    </th>
   );
 }
 
@@ -257,6 +380,20 @@ export function RunsView({ archived }: { archived: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [qDraft, setQDraft] = useState(urlQ);
   const [refresh, setRefresh] = useState(0);
+  // Branches that have runs, plus the project's live current branch (#53).
+  const [branches, setBranches] = useState<string[]>([]);
+
+  useEffect(() => {
+    const project = getCurrentProject();
+    fetch(`/api/branches${project ? `?project=${encodeURIComponent(project)}` : ''}`)
+      .then((r) => (r.ok ? r.json() : { branches: [], current: null }))
+      .then((data: { branches?: string[]; current?: string | null }) => {
+        const listed = Array.isArray(data.branches) ? data.branches : [];
+        // Offer the live branch even before it has any runs on it.
+        setBranches(data.current && !listed.includes(data.current) ? [data.current, ...listed] : listed);
+      })
+      .catch(() => {});
+  }, [refresh]);
 
   useEffect(() => {
     setQDraft(urlQ);
@@ -275,19 +412,7 @@ export function RunsView({ archived }: { archived: boolean }) {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    const qs = scopeQuery({
-      limit: filters.limit || String(DEFAULT_RUNS_LIMIT),
-      page: filters.page || '1',
-      suite: filters.suite,
-      status: filters.status,
-      runner: filters.runner,
-      agent: filters.agent,
-      skill: filters.skill,
-      command: filters.command,
-      model: filters.model,
-      q: filters.q,
-      archived: archived ? '1' : '',
-    });
+    const qs = runsApiQuery(filters, archived);
     fetch(`/api/runs${qs}`, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -319,6 +444,9 @@ export function RunsView({ archived }: { archived: boolean }) {
     filters.command,
     filters.model,
     filters.q,
+    filters.branch,
+    filters.sort,
+    filters.dir,
     filters.page,
     filters.limit,
     archived,
@@ -331,6 +459,19 @@ export function RunsView({ archived }: { archived: boolean }) {
     const href = runsHref(next, archived);
     if (mode === 'replace') router.replace(href);
     else router.push(href);
+  };
+
+  /**
+   * Clicking the active column flips its direction; clicking a new column
+   * selects it with that column's natural direction.
+   */
+  const toggleSort = (key: string, defaultDir: 'asc' | 'desc') => {
+    const next = { ...readFilters(searchParams) };
+    const flipping = next.sort === key;
+    next.sort = key;
+    next.dir = flipping ? (next.dir === 'asc' ? 'desc' : 'asc') : defaultDir;
+    next.page = '';
+    router.push(runsHref(next, archived));
   };
 
   const rangeStart = total === 0 ? 0 : offset + 1;
@@ -442,6 +583,13 @@ export function RunsView({ archived }: { archived: boolean }) {
             style={{ ...controlStyle, width: '100%', boxSizing: 'border-box' }}
           />
         </label>
+        <FilterSelect
+          label="Branch"
+          value={filters.branch}
+          allLabel="All branches"
+          options={optionList(branches, filters.branch)}
+          onChange={(v) => setFilter('branch', v)}
+        />
         <FilterSelect
           label="Suite"
           value={filters.suite}
@@ -563,15 +711,45 @@ export function RunsView({ archived }: { archived: boolean }) {
                   <th style={thStyle}>Commands</th>
                   <th style={thStyle}>Model</th>
                   <th style={thStyle}>Runner</th>
-                  <th style={thStyle}>Status</th>
+                  <SortableTh
+                    label={SORT_LABEL.status}
+                    sortKey="status"
+                    activeSort={filters.sort}
+                    dir={filters.dir}
+                    onSort={(key) => toggleSort(key, SORT_COLUMNS[key].defaultDir)}
+                  />
                   <th style={thStyle} title="Cases meeting pass_threshold / total cases">
                     Pass rate ≥ threshold
                   </th>
-                  <th style={thStyle}>Tokens (in/out)</th>
-                  <th style={thStyle}>Cost</th>
-                  <th style={thStyle}>Duration</th>
+                  <SortableTh
+                    label={SORT_LABEL.tokens}
+                    sortKey="tokens"
+                    activeSort={filters.sort}
+                    dir={filters.dir}
+                    onSort={(key) => toggleSort(key, SORT_COLUMNS[key].defaultDir)}
+                  />
+                  <SortableTh
+                    label={SORT_LABEL.cost}
+                    sortKey="cost"
+                    activeSort={filters.sort}
+                    dir={filters.dir}
+                    onSort={(key) => toggleSort(key, SORT_COLUMNS[key].defaultDir)}
+                  />
+                  <SortableTh
+                    label={SORT_LABEL.duration}
+                    sortKey="duration"
+                    activeSort={filters.sort}
+                    dir={filters.dir}
+                    onSort={(key) => toggleSort(key, SORT_COLUMNS[key].defaultDir)}
+                  />
                   <th style={thStyle}>Branch</th>
-                  <th style={thStyle}>Date</th>
+                  <SortableTh
+                    label={SORT_LABEL.timestamp}
+                    sortKey="timestamp"
+                    activeSort={filters.sort}
+                    dir={filters.dir}
+                    onSort={(key) => toggleSort(key, SORT_COLUMNS[key].defaultDir)}
+                  />
                   <th style={thStyle}>Commit</th>
                   <th style={thStyle}>Actions</th>
                 </tr>
