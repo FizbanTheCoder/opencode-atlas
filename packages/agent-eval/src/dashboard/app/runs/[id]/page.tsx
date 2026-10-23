@@ -297,7 +297,15 @@ export default function RunDetailPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', marginBottom: '2rem' }}>
         <div style={cardStyle}>
           <div style={labelStyle}>Suite</div>
-          <div style={valStyle}>{run.suite || run.eval_spec || '—'}</div>
+          {/* #55: the spec name links to its history across recent runs, so a
+              suspicious failure is one click from "was it ever green?". */}
+          <Link
+            href={`/runs/history/${encodeURIComponent(run.suite || run.eval_spec || '')}`}
+            style={{ ...valStyle, fontFamily: 'monospace', color: '#38bdf8', textDecoration: 'none' }}
+            title="View this spec's history across runs"
+          >
+            {run.suite || run.eval_spec || '—'}
+          </Link>
         </div>
         <div style={cardStyle}>
           <div style={labelStyle}>Target</div>

@@ -575,9 +575,21 @@ function BatchRow({
           )}
         </td>
         <td style={tdStyle}>
-          <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
-            {run.suite || run.eval_spec || '—'}
-          </span>
+          {/* #55: a non-batch row is one spec, so the name links to its history.
+              A batch row has no single spec and is left as plain text. */}
+          {isBatch ? (
+            <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
+              {run.suite || run.eval_spec || '—'}
+            </span>
+          ) : (
+            <Link
+              href={`/runs/history/${encodeURIComponent(run.suite || run.eval_spec || '')}`}
+              title="View this spec's history across runs"
+              style={{ color: '#38bdf8', textDecoration: 'none', fontWeight: 600 }}
+            >
+              {run.suite || run.eval_spec || '—'}
+            </Link>
+          )}
           {run.description?.trim() ? (
             <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '0.15rem' }}>
               {run.description}
@@ -657,9 +669,16 @@ function BatchRow({
                 </Link>
               </td>
               <td style={tdStyle}>
-                <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
+                {/* #55: only the expanded per-spec rows link to history — the
+                    collapsed batch row stands for many specs at once, so one
+                    link there would name a spec the batch never ran. */}
+                <Link
+                  href={`/runs/history/${encodeURIComponent(member.suite || member.eval_spec || '')}`}
+                  title="View this spec's history across runs"
+                  style={{ color: '#38bdf8', textDecoration: 'none', fontWeight: 600 }}
+                >
                   {member.suite || member.eval_spec || '—'}
-                </span>
+                </Link>
                 {member.description?.trim() ? (
                   <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '0.15rem' }}>
                     {member.description}
