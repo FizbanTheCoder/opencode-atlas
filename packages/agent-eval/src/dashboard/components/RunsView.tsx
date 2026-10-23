@@ -158,6 +158,16 @@ const controlStyle: React.CSSProperties = {
   fontSize: '0.85rem',
 };
 
+/** Emphasised button for the primary action (archive). */
+const primaryBtnStyle: React.CSSProperties = {
+  ...controlStyle,
+  cursor: 'pointer',
+  backgroundColor: '#38bdf8',
+  color: '#0f172a',
+  borderColor: '#38bdf8',
+  fontWeight: 600,
+};
+
 const pageBtnStyle = (active: boolean, disabled: boolean): React.CSSProperties => ({
   ...controlStyle,
   padding: '0.3rem 0.65rem',
@@ -382,6 +392,15 @@ export function RunsView({ archived }: { archived: boolean }) {
   const [refresh, setRefresh] = useState(0);
   // Branches that have runs, plus the project's live current branch (#53).
   const [branches, setBranches] = useState<string[]>([]);
+  /**
+   * Ids selected for a bulk action (#46). Deliberately local, not in the URL:
+   * a selection is transient and belongs to the rows of the page it was made
+   * on, so putting it in the query string would only fight the sort/branch
+   * filters already encoded there.
+   */
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   useEffect(() => {
     const project = getCurrentProject();
@@ -398,6 +417,13 @@ export function RunsView({ archived }: { archived: boolean }) {
   useEffect(() => {
     setQDraft(urlQ);
   }, [urlQ]);
+
+  // Selected ids belong to the old page's rows; after a page change they point
+  // at nothing, so drop them rather than acting on a phantom selection.
+  useEffect(() => {
+    setSelected(new Set());
+    setBulkError(null);
+  }, [filters.page]);
 
   useEffect(() => {
     if (qDraft === urlQ) return;
@@ -472,6 +498,72 @@ export function RunsView({ archived }: { archived: boolean }) {
     next.dir = flipping ? (next.dir === 'asc' ? 'desc' : 'asc') : defaultDir;
     next.page = '';
     router.push(runsHref(next, archived));
+  };
+
+  const pageIds = runs.map((r) => r.id);
+  const selectedOnPage = pageIds.filter((id) => selected.has(id));
+  const allOnPageSelected = pageIds.length > 0 && selectedOnPage.length === pageIds.length;
+  const someOnPageSelected = selectedOnPage.length > 0 && !allOnPageSelected;
+
+  const toggleOne = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  /** Header checkbox: select every row on this page, or clear the selection. */
+  const toggleAllOnPage = () => {
+    setSelected(allOnPageSelected ? new Set() : new Set(pageIds));
+  };
+
+  /**
+   * POST /api/runs/bulk, then drop the selection and reload the list. The
+   * response's `missing` ids are runs that were already gone — not an error,
+   * so only report the count when nothing at all was changed.
+   */
+  const runBulkAction = async (action: 'archive' | 'delete') => {
+    const runIds = selectedOnPage;
+    if (runIds.length === 0 || bulkBusy) return;
+    if (
+      action === 'delete' &&
+      !window.confirm(
+        `Permanently delete ${runIds.length} run${runIds.length === 1 ? '' : 's'}? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    setBulkError(null);
+    try {
+      const res = await fetch('/api/runs/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runIds, action }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        affected?: string[];
+        missing?: string[];
+        count?: number;
+      };
+      const affected = data.affected?.length ?? 0;
+      const missing = data.missing?.length ?? 0;
+      const label = action === 'archive' ? 'Archived' : 'Deleted';
+      setSelected(new Set());
+      setRefresh((n) => n + 1);
+      if (affected === 0) {
+        setBulkError(`${label} nothing — ${missing} selected run${missing === 1 ? ' was' : 's were'} already gone.`);
+      } else if (missing > 0) {
+        setBulkError(`${label} ${affected} run${affected === 1 ? '' : 's'}; ${missing} already gone.`);
+      }
+    } catch (e) {
+      setBulkError(e instanceof Error ? e.message : 'Bulk action failed');
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   const rangeStart = total === 0 ? 0 : offset + 1;
@@ -699,10 +791,84 @@ export function RunsView({ archived }: { archived: boolean }) {
         </div>
       ) : (
         <div style={{ opacity: loading ? 0.65 : 1 }}>
+          {selectedOnPage.length > 0 ? (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '0.75rem',
+                marginBottom: '0.75rem',
+                padding: '0.6rem 0.9rem',
+                backgroundColor: '#1e293b',
+                border: '1px solid #38bdf8',
+                borderRadius: '0.5rem',
+              }}
+            >
+              <span style={{ color: '#e2e8f0', fontSize: '0.85rem' }}>
+                {selectedOnPage.length} selected on this page
+              </span>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => runBulkAction('archive')}
+                style={{
+                  ...primaryBtnStyle,
+                  cursor: bulkBusy ? 'default' : 'pointer',
+                  opacity: bulkBusy ? 0.6 : 1,
+                }}
+              >
+                Archive
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => runBulkAction('delete')}
+                style={{
+                  ...controlStyle,
+                  cursor: bulkBusy ? 'default' : 'pointer',
+                  opacity: bulkBusy ? 0.6 : 1,
+                  color: '#ef4444',
+                  borderColor: '#7f1d1d',
+                }}
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => {
+                  setSelected(new Set());
+                  setBulkError(null);
+                }}
+                style={{ ...controlStyle, cursor: bulkBusy ? 'default' : 'pointer', opacity: bulkBusy ? 0.6 : 1 }}
+              >
+                Clear
+              </button>
+              {bulkError ? (
+                <span style={{ color: '#f59e0b', fontSize: '0.8rem' }}>{bulkError}</span>
+              ) : null}
+            </div>
+          ) : null}
+
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', backgroundColor: '#1e293b', borderRadius: '0.5rem' }}>
               <thead>
                 <tr>
+                  <th style={{ ...thStyle, width: '2rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={allOnPageSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someOnPageSelected;
+                      }}
+                      onChange={toggleAllOnPage}
+                      disabled={pageIds.length === 0}
+                      aria-label="Select all runs on this page"
+                      title="Select all runs on this page"
+                      style={{ cursor: pageIds.length === 0 ? 'default' : 'pointer' }}
+                    />
+                  </th>
                   <th style={thStyle}>Run ID</th>
                   <th style={thStyle}>Suite</th>
                   <th style={thStyle}>Target</th>
@@ -757,6 +923,15 @@ export function RunsView({ archived }: { archived: boolean }) {
               <tbody>
                 {runs.map((run) => (
                   <tr key={run.id} style={{ transition: 'background 0.15s' }}>
+                    <td style={tdStyle}>
+                      <input
+                        type="checkbox"
+                        checked={selected.has(run.id)}
+                        onChange={() => toggleOne(run.id)}
+                        aria-label={`Select run ${run.id}`}
+                        style={{ cursor: 'pointer' }}
+                      />
+                    </td>
                     <td style={tdStyle}>
                       <Link
                         href={`/runs/${run.id}`}
