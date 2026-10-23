@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { openDashboardDb } from '../../../lib/db';
-import { queryCompareBatches } from '../../../lib/compare-batches';
+import { openDashboardDb } from '../../../../lib/db';
+import { queryCompareBatches } from '../../../../lib/compare-batches';
 import {
   buildRunsListWhere,
   MAX_RUNS_LIMIT,
   parseRunsListSearchParams,
-} from '../../../lib/runs-query';
+} from '../../../../lib/runs-query';
 
 /**
  * GET /api/compare/batches -> { batches, total }
