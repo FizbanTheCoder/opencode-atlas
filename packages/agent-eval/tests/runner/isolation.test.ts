@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,33 @@ function initGitRepo(dir: string): void {
   writeFileSync(join(dir, 'tracked.txt'), 'hello');
   execFileSync('git', ['-C', dir, 'add', '-A']);
   execFileSync('git', ['-C', dir, 'commit', '-q', '-m', 'init']);
+}
+
+/** Commit `content` as `file` on a new branch, then return to the original branch. */
+function commitOnBranch(dir: string, branch: string, file: string, content: string): string {
+  const original = execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD']).toString().trim();
+  execFileSync('git', ['-C', dir, 'checkout', '-q', '-b', branch]);
+  writeFileSync(join(dir, file), content);
+  execFileSync('git', ['-C', dir, 'add', '-A']);
+  execFileSync('git', ['-C', dir, 'commit', '-q', '-m', `on ${branch}`]);
+  const sha = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD']).toString().trim();
+  execFileSync('git', ['-C', dir, 'checkout', '-q', original]);
+  return sha;
+}
+
+/** Parsed `git worktree list` entries, for leak assertions. */
+function worktreeList(dir: string): string[] {
+  return execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain'])
+    .toString()
+    .split('\n')
+    .filter((l) => l.startsWith('worktree '))
+    .map((l) => l.slice('worktree '.length).trim());
+}
+
+/** HEAD's sha as git reports it inside `dir` (the worktree root), via realpath so the
+ *  comparison survives `/var` → `/private/var` (issue #47). */
+function headSha(dir: string): string {
+  return execFileSync('git', ['-C', realpathSync(dir), 'rev-parse', 'HEAD']).toString().trim();
 }
 
 describe('prepareWorkspace', () => {
@@ -76,6 +103,139 @@ describe('prepareWorkspace', () => {
       expect(existsSync(join(proj, 'from-a.spec'))).toBe(false);
       const status = execFileSync('git', ['-C', proj, 'status', '--porcelain']).toString();
       expect(status.trim()).toBe('');
+    });
+  });
+
+  describe('worktree with a ref', () => {
+    it('R1: with no ref still checks out HEAD (unchanged behaviour for existing callers)', { timeout: 20_000 }, () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+      commitOnBranch(proj, 'feature/x', 'only-on-feature.txt', 'x');
+
+      const ws = prepareWorkspace(proj, 'worktree');
+      try {
+        expect(headSha(ws.dir)).toBe(headSha(proj));
+        expect(existsSync(join(ws.dir, 'only-on-feature.txt'))).toBe(false);
+      } finally {
+        ws.cleanup();
+      }
+    });
+
+    it('R2: checks out the given branch at ITS commit, not at HEAD', { timeout: 20_000 }, () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+      const branchSha = commitOnBranch(proj, 'feature/y', 'only-on-feature.txt', 'y');
+      // The current branch moved on, so HEAD != the ref.
+      expect(headSha(proj)).not.toBe(branchSha);
+
+      const ws = prepareWorkspace(proj, 'worktree', 'feature/y');
+      try {
+        expect(realpathSync(ws.dir)).not.toBe(realpathSync(proj));
+        expect(headSha(ws.dir)).toBe(branchSha);
+        // The file that only exists on the ref's commit is present here, absent at HEAD.
+        expect(existsSync(join(ws.dir, 'only-on-feature.txt'))).toBe(true);
+      } finally {
+        ws.cleanup();
+      }
+    });
+
+    it('R3: accepts a sha and a tag, not just branch names', { timeout: 20_000 }, () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+      const sha = commitOnBranch(proj, 'feature/z', 'only-on-feature.txt', 'z');
+      // The tag goes on the feature commit itself, so it must resolve to the same sha.
+      execFileSync('git', ['-C', proj, 'tag', 'v1', sha]);
+
+      for (const ref of [sha, 'v1']) {
+        const ws = prepareWorkspace(proj, 'worktree', ref);
+        try {
+          expect(headSha(ws.dir)).toBe(sha);
+        } finally {
+          ws.cleanup();
+        }
+      }
+    });
+
+    it('R4: throws a clear error naming a nonexistent ref instead of silently using HEAD', { timeout: 20_000 }, () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+      const before = worktreeList(proj);
+
+      expect(() => prepareWorkspace(proj, 'worktree', 'no-such-branch')).toThrow(/no-such-branch/);
+      // The failure must not leave a half-made workspace behind, nor silently fall back to HEAD.
+      expect(worktreeList(proj)).toEqual(before);
+    });
+
+    it('R5: cleanup leaves the source repo, its checkout and worktree list untouched', { timeout: 20_000 }, () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+      commitOnBranch(proj, 'feature/w', 'only-on-feature.txt', 'w');
+      const projHead = headSha(proj);
+      const branchBefore = execFileSync('git', ['-C', proj, 'rev-parse', '--abbrev-ref', 'HEAD']).toString().trim();
+      const before = worktreeList(proj);
+
+      const ws = prepareWorkspace(proj, 'worktree', 'feature/w');
+      writeFileSync(join(ws.dir, 'leaked.txt'), 'side effect');
+      ws.cleanup();
+
+      // Idempotent: a second cleanup must not throw or change anything.
+      ws.cleanup();
+
+      expect(existsSync(ws.dir)).toBe(false);
+      // The project is still on its own branch at its own commit, with a clean tree.
+      expect(execFileSync('git', ['-C', proj, 'rev-parse', '--abbrev-ref', 'HEAD']).toString().trim()).toBe(branchBefore);
+      expect(headSha(proj)).toBe(projHead);
+      expect(execFileSync('git', ['-C', proj, 'status', '--porcelain']).toString().trim()).toBe('');
+      expect(existsSync(join(proj, 'leaked.txt'))).toBe(false);
+      expect(existsSync(join(proj, 'only-on-feature.txt'))).toBe(false);
+      // No leaked worktree registration.
+      expect(worktreeList(proj)).toEqual(before);
+    });
+
+    it('R6: rejects a ref that names a non-commit (a tree/blob) rather than checking it out', { timeout: 20_000 }, () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+      const blob = execFileSync('git', ['-C', proj, 'rev-parse', 'HEAD:tracked.txt']).toString().trim();
+      expect(() => prepareWorkspace(proj, 'worktree', blob)).toThrow(blob);
+    });
+
+    it('R7: a ref with isolation none/copy is ignored there (the ref is a worktree-only concept)', () => {
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+
+      // none → the project dir itself, exactly as before; no git worktree is created.
+      const wsNone = prepareWorkspace(proj, 'none', 'feature/whatever');
+      expect(wsNone.dir).toBe(proj);
+      wsNone.cleanup();
+      expect(existsSync(proj)).toBe(true);
+    });
+
+    it('R8: worktree list comparison holds under macOS /var → /private/var realpath behaviour', { timeout: 20_000 }, () => {
+      // Skipped where the temp dir is not behind a symlink; the assertion below would be vacuous there.
+      const proj = join(tmp, 'proj');
+      mkdirSync(proj);
+      initGitRepo(proj);
+      commitOnBranch(proj, 'feature/real', 'only-on-feature.txt', 'r');
+
+      // git reports realpaths; compare through realpathSync like the production code does.
+      const listed = worktreeList(proj).map((p) => realpathSync(p));
+      expect(listed).toContain(realpathSync(proj));
+
+      const ws = prepareWorkspace(proj, 'worktree', 'feature/real');
+      try {
+        expect(listed).not.toContain(realpathSync(ws.dir));
+        expect(headSha(ws.dir)).toBe(execFileSync('git', ['-C', proj, 'rev-parse', 'feature/real']).toString().trim());
+      } finally {
+        ws.cleanup();
+      }
+      expect(worktreeList(proj).map((p) => realpathSync(p))).toEqual(listed);
     });
   });
 

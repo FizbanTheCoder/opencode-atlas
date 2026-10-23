@@ -9,7 +9,7 @@ import { existingAllowedProject, projectEvalsDir } from '../../../lib/allowed-pr
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  let body: { projectPath?: string; projectName?: string; evalsDir?: string; agent?: string; tag?: string; spec?: string; case?: string };
+  let body: { projectPath?: string; projectName?: string; evalsDir?: string; agent?: string; tag?: string; spec?: string; case?: string; ref?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -51,6 +51,9 @@ export async function POST(request: NextRequest) {
   if (body.tag?.trim()) args.push('--tag', body.tag.trim());
   if (body.spec?.trim()) args.push('--spec', body.spec.trim());
   if (body.case?.trim()) args.push('--case', body.case.trim());
+  // A ref run needs its own worktree (the CLI enforces `--isolation worktree` for --ref), and that
+  // is the whole point: evaluate another branch without switching the project's checkout (#35).
+  if (body.ref?.trim()) args.push('--ref', body.ref.trim(), '--isolation', 'worktree');
 
   const job = startEvalJob({
     projectPath,

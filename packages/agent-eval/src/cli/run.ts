@@ -428,6 +428,8 @@ interface BackendRunContext {
   runProjectName?: string;
   runProjectPath?: string;
   isolation: 'none' | 'worktree' | 'copy';
+  /** Git ref (branch/tag/sha) the isolated worktree is checked out at; omitted = HEAD. */
+  ref?: string;
   parallel: number;
   repeats?: string;
   threshold?: string;
@@ -461,6 +463,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
     runProjectName,
     runProjectPath,
     isolation,
+    ref,
     parallel,
     repeats,
     threshold,
@@ -496,7 +499,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
       if (!projectCwd) {
         throw new Error('Isolation requires a project directory (set --project-dir or runner.cwd).');
       }
-      const ws = prepareWorkspace(projectCwd, isolation);
+      const ws = prepareWorkspace(projectCwd, isolation, ref);
       dir = ws.dir;
       cleanup = ws.cleanup;
     }
@@ -672,6 +675,7 @@ interface RunOptions {
   case?: string;
   parallel?: string;
   isolation?: string;
+  ref?: string;
   ci?: boolean;
   junit?: string;
   threshold?: string;
@@ -697,6 +701,7 @@ export const runCommand = new Command('run')
   .option('--backend <backend>', 'Alias for --runner')
   .option('--parallel <n>', 'Run up to N test-case executions concurrently (requires isolation)')
   .option('--isolation <mode>', 'Per-run filesystem isolation: none | worktree | copy')
+  .option('--ref <ref>', 'Check the run\'s isolated worktree out at this git ref (branch, tag or sha) instead of HEAD — needs --isolation worktree; the project\'s own checkout is never touched')
   .option('--ci', 'Enable CI mode (non-zero exit on failure)')
   .option('--junit <path>', 'Write JUnit XML report to path')
   .option('--threshold <pct>', 'Pass threshold percentage (0-100)')
@@ -774,6 +779,21 @@ export const runCommand = new Command('run')
     const isolation = resolveIsolation(opts.isolation, specs, config.runner.isolation);
     if (!['none', 'worktree', 'copy'].includes(isolation)) {
       console.error(`Invalid --isolation "${isolation}" (expected none|worktree|copy)`);
+      process.exitCode = 1;
+      return;
+    }
+    // #35: a ref is only meaningful with a worktree — that is the one mode that can check a
+    // different commit out without touching the project. Refuse rather than silently ignoring it:
+    // a run that quietly evaluated HEAD while the user asked for another branch is a wrong result
+    // reported as a real one. `copy` is refused too (a copy always mirrors the working tree).
+    const ref = opts.ref?.trim() || undefined;
+    if (ref && isolation !== 'worktree') {
+      console.error(
+        `--ref ${ref} needs --isolation worktree (got "${isolation}"). ` +
+          'A worktree checks the ref out for this run only, leaving your current checkout alone; ' +
+          'with "none" or "copy" the run would silently use the current working tree instead. ' +
+          'Re-run with --isolation worktree, or drop --ref to evaluate the current checkout.',
+      );
       process.exitCode = 1;
       return;
     }
@@ -882,6 +902,7 @@ export const runCommand = new Command('run')
           runProjectName,
           runProjectPath,
           isolation,
+          ref,
           parallel,
           repeats: opts.repeats,
           threshold,

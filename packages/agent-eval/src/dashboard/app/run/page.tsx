@@ -27,6 +27,9 @@ export default function RunPage() {
   // text can never leak into --spec as a bogus spec name.
   const [specFilter, setSpecFilter] = useState('');
   const [caseId, setCaseId] = useState('');
+  // Optional git ref (branch/tag/sha) to evaluate. The run happens in a throwaway worktree at this
+  // ref, so the project's own checkout is never switched (#35).
+  const [ref, setRef] = useState('');
   const [specs, setSpecs] = useState<string[]>([]);
   const [job, setJob] = useState<EvalJob | null>(null);
   // Spoken evals (*.voice.yaml of the Voice add-on) can be started from here too; they are listed only while the add-on is on.
@@ -162,6 +165,7 @@ export default function RunPage() {
           tag: tag.trim() || undefined,
           spec: specName.trim() || undefined,
           case: caseId.trim() || undefined,
+          ref: ref.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -311,6 +315,18 @@ export default function RunPage() {
               {specFilter.trim() ? `${specOptions.length} of ${allSpecOptions.length}` : `${allSpecOptions.length}`} matching spec{specOptions.length === 1 ? '' : 's'}
             </span>
           )}
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Ref / branch (optional)</span>
+          <input
+            value={ref}
+            onChange={(e) => setRef(e.target.value)}
+            placeholder="leave empty to use the current checkout"
+            style={{ ...inputStyle, minWidth: '220px' }}
+          />
+          <span style={{ color: '#64748b', fontSize: '0.75rem' }}>
+            Runs in a temporary worktree — your checkout stays as it is
+          </span>
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Single case id (optional)</span>

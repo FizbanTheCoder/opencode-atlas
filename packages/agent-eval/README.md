@@ -118,6 +118,8 @@ Agents that create or edit code can otherwise leak side effects into the project
 - `--isolation worktree` — a detached `git worktree` at HEAD (fast; requires a git project).
 - `--isolation copy` — a filesystem copy excluding `.git`/`node_modules` (works for any project, incl. sub-directories).
 
+`--ref <branch|tag|sha>` runs the evals against that git ref **without checking it out**: the run happens in a throwaway `git worktree` at the ref's commit, and the project's own checkout, branch and dirty working tree are left exactly as they were. Use it to compare a candidate branch against your current one. It requires `--isolation worktree`; with `none` or `copy` the CLI refuses the run instead of silently evaluating your current working tree. An unknown ref fails the run up front (it never falls back to HEAD). The dashboard's Run page exposes the same field as "Ref / branch (optional)".
+
 `--parallel <n>` runs up to N test-case executions concurrently; each gets its own isolated workspace, so parallel runs never contaminate each other. Because concurrent runs sharing one directory are unsafe, `--parallel > 1` requires `--isolation worktree|copy` (CLI or spec `runner.isolation`). Isolation `none` lets repeats share a dirty tree — created files remain in the real project.
 
 Each `repeats` execution is a separate `prepareWorkspace()` call. Specs can set `runner.isolation` and `runner.parallel` (the dashboard does not pass `--parallel`; the runner takes the max spec `parallel`). CLI flags still win.
