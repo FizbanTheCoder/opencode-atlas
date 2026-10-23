@@ -389,7 +389,11 @@ function FilterSelect({
  */
 const STATUS_RANK: Record<string, number> = { pass: 0, fail: 1, error: 2 };
 
-function worstStatus(statuses: string[]): string {
+/**
+ * The status a batch of runs is shown as: the worst one wins, because a batch
+ * that contains a single failing run is not a passing run.
+ */
+export function worstStatus(statuses: string[]): string {
   return statuses.reduce((worst, s) => ((STATUS_RANK[s] ?? 0) > (STATUS_RANK[worst] ?? 0) ? s : worst), 'pass');
 }
 
