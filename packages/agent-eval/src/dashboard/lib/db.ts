@@ -25,12 +25,17 @@ export function ensureDashboardSchema(db: Database.Database): void {
     'used_commands',
     'used_models',
     'archived_at',
+    // #50: batch identity. Must stay in sync with RUN_OPTIONAL_COLUMNS in
+    // src/storage/database.ts — a dashboard opened against a DB the CLI never
+    // touched would otherwise fail any job_id query on a missing column.
+    'job_id',
   ];
   for (const col of runAdds) {
     if (!runCols.has(col)) db.exec(`ALTER TABLE runs ADD COLUMN ${col} TEXT`);
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_suite ON runs(suite)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_archived ON runs(archived_at)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_job_id ON runs(job_id)`);
 
   const tcCols = new Set(
     (db.prepare(`PRAGMA table_info(test_cases)`).all() as { name: string }[]).map((c) => c.name),
