@@ -102,6 +102,13 @@ export interface RunResult {
   projectPath?: string;
   /** Which runner backend executed this run. */
   runner?: RunBackend;
+  /**
+   * Batch id shared by every run written by one CLI invocation (#50). One
+   * Run-tab click over 20 specs yields one job id, not 20 — this is what makes
+   * the 20 rows a single run in the UI. Omitted = the run predates batching
+   * (`job_id IS NULL` means exactly that and is never backfilled).
+   */
+  jobId?: string;
   git: GitInfo | null;
   totalTokens: TokenUsage;
   totalCost: number;

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { existsSync, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { getCliPath, getRepoRoot, getDbPath } from '../../../lib/agent-eval-paths';
 import { startEvalJob, getJob, listJobs, cancelJob } from '../../../lib/run-jobs';
@@ -38,6 +39,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // One Run-tab click = one run (#50), whatever the spec count. The batch id is
+  // minted once per invocation here and passed to the CLI, which stamps it on
+  // every run row it writes — so 20 specs still produce a single run in the UI.
+  const jobId = randomUUID();
   const args = [
     getCliPath(),
     'run',
@@ -45,6 +50,8 @@ export async function POST(request: NextRequest) {
     projectPath,
     '--evals-dir',
     evalsDir,
+    '--job-id',
+    jobId,
   ];
   if (body.projectName?.trim()) args.push('--project-name', body.projectName.trim());
   if (body.agent?.trim()) args.push('--agent', body.agent.trim());
@@ -58,6 +65,7 @@ export async function POST(request: NextRequest) {
   const job = startEvalJob({
     projectPath,
     evalsDir,
+    jobId,
     args,
     repoRoot: getRepoRoot(),
     env: { ...process.env, AGENT_EVAL_DB: getDbPath() },

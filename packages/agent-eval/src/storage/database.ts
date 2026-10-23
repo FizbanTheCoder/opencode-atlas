@@ -41,7 +41,10 @@ export function initDatabase(filepath: string): Database.Database {
       used_skills    TEXT,
       used_commands  TEXT,
       used_models    TEXT,
-      archived_at    TEXT
+      archived_at    TEXT,
+      -- #50: one invocation = one batch. Runs written by the same invocation
+      -- share a job_id; NULL means the run predates batching and is never backfilled.
+      job_id         TEXT
     );
 
     CREATE TABLE IF NOT EXISTS test_cases (
@@ -128,6 +131,7 @@ const RUN_OPTIONAL_COLUMNS = [
   'used_commands',
   'used_models',
   'archived_at',
+  'job_id',
 ] as const;
 
 /**
@@ -145,6 +149,7 @@ export function migrateEvalSchema(db: Database.Database): void {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_path)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_suite ON runs(suite)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_archived ON runs(archived_at)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_runs_job_id ON runs(job_id)`);
 
   // Manual review + input preview columns on test_cases (added later).
   const tcCols = new Set(

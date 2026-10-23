@@ -427,6 +427,12 @@ interface BackendRunContext {
   projectDirOverride?: string;
   runProjectName?: string;
   runProjectPath?: string;
+  /**
+   * Batch id for this invocation (#50). Every run written by this call carries
+   * it, so a fan-out (`--parallel`, `repeats`, multiple runner backends) still
+   * reads as one run. Omitted = the rows stay `job_id IS NULL`.
+   */
+  jobId?: string;
   isolation: 'none' | 'worktree' | 'copy';
   /** Git ref (branch/tag/sha) the isolated worktree is checked out at; omitted = HEAD. */
   ref?: string;
@@ -462,6 +468,7 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
     projectDirOverride,
     runProjectName,
     runProjectPath,
+    jobId,
     isolation,
     ref,
     parallel,
@@ -612,6 +619,8 @@ export async function executeSpecsForBackend(ctx: BackendRunContext): Promise<Ru
       project: runProjectName,
       projectPath: runProjectPath,
       runner: label,
+      // #50: same id on every run of this invocation, whatever the spec count.
+      jobId,
       git,
       totalTokens: metrics.totalTokens,
       totalCost: metrics.totalCost,
@@ -688,6 +697,7 @@ interface RunOptions {
   projectName?: string;
   runner?: string;
   backend?: string;
+  jobId?: string;
 }
 
 export const runCommand = new Command('run')
@@ -702,6 +712,7 @@ export const runCommand = new Command('run')
   .option('--parallel <n>', 'Run up to N test-case executions concurrently (requires isolation)')
   .option('--isolation <mode>', 'Per-run filesystem isolation: none | worktree | copy')
   .option('--ref <ref>', 'Check the run\'s isolated worktree out at this git ref (branch, tag or sha) instead of HEAD — needs --isolation worktree; the project\'s own checkout is never touched')
+  .option('--job-id <id>', 'Batch id stamped on every run of this invocation (#50). One invocation = one run in the UI, whatever the spec count; every run written here shares this id.')
   .option('--ci', 'Enable CI mode (non-zero exit on failure)')
   .option('--junit <path>', 'Write JUnit XML report to path')
   .option('--threshold <pct>', 'Pass threshold percentage (0-100)')
@@ -875,6 +886,10 @@ export const runCommand = new Command('run')
     process.once('SIGTERM', onAbort);
 
     const allResults: RunResult[] = [];
+    // #50: one invocation = one run. Resolved once, before the backend loop, so
+    // every run of this invocation — however many specs, backends, repeats or
+    // parallel executions it fans out into — carries the same batch id.
+    const jobId = opts.jobId?.trim() || randomUUID();
     const backendList: Array<EvalBackend | 'cli'> =
       backends === 'cli' ? ['cli'] : backends;
 
@@ -901,6 +916,7 @@ export const runCommand = new Command('run')
           projectDirOverride,
           runProjectName,
           runProjectPath,
+          jobId,
           isolation,
           ref,
           parallel,

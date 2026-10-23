@@ -30,6 +30,8 @@ export interface RunRow {
   used_commands: string | null;
   used_models: string | null;
   archived_at: string | null;
+  /** Batch id shared by every run of one invocation (#50); null = predates batching. */
+  job_id: string | null;
 }
 
 /** Options for listRuns filtering. */
@@ -69,13 +71,15 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
       total_input_tokens, total_output_tokens,
       total_cost, total_duration, status, meta,
       suite, skill, parent, mode, command,
-      used_agents, used_skills, used_commands, used_models)
+      used_agents, used_skills, used_commands, used_models,
+      job_id)
     VALUES (@run_id, @eval_spec, @agent, @description, @timestamp,
       @git_branch, @git_commit, @git_dirty, @project, @project_path, @runner,
       @total_input_tokens, @total_output_tokens,
       @total_cost, @total_duration, @status, @meta,
       @suite, @skill, @parent, @mode, @command,
-      @used_agents, @used_skills, @used_commands, @used_models)
+      @used_agents, @used_skills, @used_commands, @used_models,
+      @job_id)
   `);
 
   const insertTestCaseStmt = db.prepare(`
@@ -118,6 +122,9 @@ export function insertRun(db: BetterSqlite3.Database, run: RunResult): void {
       used_skills: run.usedSkills ? JSON.stringify(run.usedSkills) : null,
       used_commands: run.usedCommands ? JSON.stringify(run.usedCommands) : null,
       used_models: run.usedModels ? JSON.stringify(run.usedModels) : null,
+      // #50: batch id of the invocation that produced this run. Omitted stays NULL,
+      // which is the "predates batching" signal the Runs table relies on.
+      job_id: run.jobId ?? null,
     });
 
     for (const tc of run.testCases) {
@@ -222,6 +229,8 @@ export function getRun(db: BetterSqlite3.Database, runId: string): RunResult | n
     project: (row['project'] as string | null) ?? undefined,
     projectPath: (row['project_path'] as string | null) ?? undefined,
     runner: (row['runner'] as RunResult['runner'] | null) ?? undefined,
+    // #50: absent job_id means the run predates batching — undefined, never a generated id.
+    jobId: (row['job_id'] as string | null) ?? undefined,
     git,
     totalTokens: {
       input: row['total_input_tokens'] as number,
@@ -283,10 +292,30 @@ export function listRuns(db: BetterSqlite3.Database, opts?: ListRunsOptions): Ru
 
   const sql = `SELECT run_id, eval_spec, agent, description, timestamp, project, project_path, runner, git_branch, status,
     total_input_tokens, total_output_tokens, total_cost, total_duration,
-    suite, skill, parent, mode, command, used_agents, used_skills, used_commands, used_models, archived_at
+    suite, skill, parent, mode, command, used_agents, used_skills, used_commands, used_models, archived_at,
+    job_id
     FROM runs ${where} ORDER BY timestamp DESC ${limit} ${offset}`;
 
   return db.prepare(sql).all(params) as RunRow[];
+}
+
+/**
+ * Every run_id belonging to the given batches (#50). One invocation writes many
+ * run rows under one job_id, so a bulk action on "one run" must expand to all of
+ * them. An empty `jobIds` array returns an empty array — it must never degrade
+ * into "all runs", the same guarantee the bulk helpers make for `runIds`.
+ */
+export function listRunIdsByJobIds(
+  db: BetterSqlite3.Database,
+  jobIds: string[],
+): string[] {
+  const ids = jobIds.filter((id) => typeof id === 'string' && id.trim() !== '');
+  if (ids.length === 0) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT run_id FROM runs WHERE job_id IN (${placeholders}) ORDER BY timestamp`)
+    .all(...ids) as { run_id: string }[];
+  return rows.map((r) => r.run_id);
 }
 
 /** A manual review verdict: pass, fail, or null to clear the override. */

@@ -19,6 +19,12 @@ export interface JobPublic {
   projectPath: string;
   evalsDir: string;
   runIds: string[];
+  /**
+   * Batch id of this invocation (#50). Generated once per job and passed to the
+   * CLI as `--job-id`, so it lands on every `runs.job_id` the job writes and the
+   * resulting rows collapse into a single run.
+   */
+  jobId: string;
   error?: string;
   progress: ProgressSnapshot;
 }
@@ -46,6 +52,8 @@ export function resetJobStore(): void {
 export function createJobRecord(init: {
   projectPath: string;
   evalsDir: string;
+  /** Batch id to stamp on this invocation's runs (#50); minted when omitted. */
+  jobId?: string;
 }): JobRecord {
   return {
     id: randomUUID(),
@@ -57,6 +65,8 @@ export function createJobRecord(init: {
     projectPath: init.projectPath,
     evalsDir: init.evalsDir,
     runIds: [],
+    // #50: same value the CLI stamps into runs.job_id for this invocation.
+    jobId: init.jobId ?? randomUUID(),
     progress: emptyProgress(),
     pending: '',
     cancelled: false,
@@ -83,6 +93,7 @@ export function toPublicJob(job: JobRecord): JobPublic {
     projectPath: job.projectPath,
     evalsDir: job.evalsDir,
     runIds: job.runIds,
+    jobId: job.jobId,
     ...(job.error ? { error: job.error } : {}),
     progress: job.progress,
   };
@@ -178,6 +189,8 @@ export function killProcessTree(child: ChildProcess): void {
 export interface StartEvalJobOptions {
   projectPath: string;
   evalsDir: string;
+  /** Batch id for this invocation (#50); must be the one already in `args` as `--job-id`. */
+  jobId?: string;
   /** Arguments passed to `node` (typically `[cliPath, 'run', ...flags]`). */
   args?: string[];
   repoRoot?: string;
@@ -200,6 +213,7 @@ export function startEvalJob(opts: StartEvalJobOptions): JobPublic {
   const job = createJobRecord({
     projectPath: opts.projectPath,
     evalsDir: opts.evalsDir,
+    ...(opts.jobId ? { jobId: opts.jobId } : {}),
   });
   jobs.set(job.id, job);
   pruneJobs();

@@ -27,6 +27,13 @@ export interface EvalJob {
   projectPath: string;
   evalsDir: string;
   runIds: string[];
+  /**
+   * Batch id of this invocation (#50) — the same value stamped into
+   * `runs.job_id` by the CLI. `runIds` is every run row this job produced;
+   * `jobId` is what makes them one run. Optional because a client can build an
+   * optimistic job placeholder before the server has answered.
+   */
+  jobId?: string;
   error?: string;
   progress: JobProgress;
 }
