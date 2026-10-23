@@ -3,17 +3,13 @@
 import { useEffect, useState } from 'react';
 import { scopeQuery } from '../../lib/current-project';
 import {
-  normalizeRunDetail,
-  normalizeRunSummary,
-  unwrapRunsList,
-  type CompareRunDetail,
-  type CompareRunSummary,
-  type CompareTestCase,
-} from '../../lib/compare-runs';
-
-type TestCase = CompareTestCase;
-type RunSummary = CompareRunSummary;
-type RunDetail = CompareRunDetail;
+  compareBatches,
+  formatBatchLabel,
+  MISSING_STATUS,
+  type CaseComparisonRow,
+  type CompareBatch,
+  type CompareBatchDetail,
+} from '../../lib/compare-batches';
 
 const cardStyle: React.CSSProperties = {
   backgroundColor: '#1e293b',
@@ -49,11 +45,16 @@ const tdStyle: React.CSSProperties = {
   fontSize: '0.9rem',
 };
 
-function formatRunLabel(run: RunSummary): string {
-  const shortId = run.id.slice(0, 8);
-  const date = new Date(run.timestamp).toLocaleDateString();
-  const models = run.usedModels.length ? ` · ${run.usedModels.join(', ')}` : '';
-  return `${shortId} — ${run.agent}${models} — ${date}`;
+/**
+ * Unwraps `{ batches }` from /api/compare/batches, tolerating a bare array so a
+ * proxy or a future shape change cannot blank the whole page.
+ */
+function unwrapBatches(data: unknown): CompareBatch[] {
+  if (Array.isArray(data)) return data as CompareBatch[];
+  if (data && typeof data === 'object' && Array.isArray((data as { batches?: unknown }).batches)) {
+    return (data as { batches: CompareBatch[] }).batches;
+  }
+  return [];
 }
 
 function formatTokens(n: number): string {
@@ -72,12 +73,6 @@ function formatDuration(ms: number): string {
   return `${Math.round(ms)}ms`;
 }
 
-function passRate(testCases: TestCase[]): number {
-  if (testCases.length === 0) return 0;
-  const passed = testCases.filter((t) => t.status === 'pass').length;
-  return (passed / testCases.length) * 100;
-}
-
 function deltaColor(delta: number, higherIsBetter: boolean): string {
   if (delta === 0) return '#94a3b8';
   const improved = higherIsBetter ? delta > 0 : delta < 0;
@@ -90,21 +85,21 @@ function formatDelta(delta: number, formatter: (n: number) => string, suffix?: s
 }
 
 export default function ComparePage() {
-  const [runs, setRuns] = useState<RunSummary[]>([]);
-  const [run1Id, setRun1Id] = useState('');
-  const [run2Id, setRun2Id] = useState('');
-  const [run1, setRun1] = useState<RunDetail | null>(null);
-  const [run2, setRun2] = useState<RunDetail | null>(null);
+  const [batches, setBatches] = useState<CompareBatch[]>([]);
+  const [key1, setKey1] = useState('');
+  const [key2, setKey2] = useState('');
+  const [batch1, setBatch1] = useState<CompareBatchDetail | null>(null);
+  const [batch2, setBatch2] = useState<CompareBatchDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [comparing, setComparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch recent runs for selectors
+  // Fetch recent batches for the selectors.
   useEffect(() => {
-    fetch(`/api/runs${scopeQuery({ limit: '20' })}`)
+    fetch(`/api/compare/batches${scopeQuery()}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
       .then((data: unknown) => {
-        setRuns(unwrapRunsList(data).map(normalizeRunSummary));
+        setBatches(unwrapBatches(data));
         setLoading(false);
       })
       .catch((e: Error) => {
@@ -113,39 +108,41 @@ export default function ComparePage() {
       });
   }, []);
 
-  // Fetch both run details when both are selected
+  // Fetch both batch details when both are selected. One request per side,
+  // regardless of how many specs the batch covers — previously this was one
+  // request per run, so a 20-spec batch cost 20 round-trips.
   useEffect(() => {
-    if (!run1Id || !run2Id) {
-      setRun1(null);
-      setRun2(null);
+    if (!key1 || !key2) {
+      setBatch1(null);
+      setBatch2(null);
       return;
     }
     setComparing(true);
     setError(null);
     Promise.all([
-      fetch(`/api/runs/${run1Id}`).then((r) =>
-        r.ok ? r.json() : Promise.reject(new Error(`Run 1: ${r.status}`))
+      fetch(`/api/compare/batches/${encodeURIComponent(key1)}`).then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(`Batch 1: ${r.status}`))
       ),
-      fetch(`/api/runs/${run2Id}`).then((r) =>
-        r.ok ? r.json() : Promise.reject(new Error(`Run 2: ${r.status}`))
+      fetch(`/api/compare/batches/${encodeURIComponent(key2)}`).then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(`Batch 2: ${r.status}`))
       ),
     ])
       .then(([d1, d2]: [Record<string, unknown>, Record<string, unknown>]) => {
-        setRun1(normalizeRunDetail(d1));
-        setRun2(normalizeRunDetail(d2));
+        setBatch1(d1 as unknown as CompareBatchDetail);
+        setBatch2(d2 as unknown as CompareBatchDetail);
         setComparing(false);
       })
       .catch((e: Error) => {
         setError(e.message);
         setComparing(false);
       });
-  }, [run1Id, run2Id]);
+  }, [key1, key2]);
 
-  if (error && !runs.length) {
+  if (error && !batches.length) {
     return (
       <div>
-        <h1 style={{ marginTop: 0 }}>Compare Runs</h1>
-        <p style={{ color: '#ef4444' }}>Failed to load runs: {error}</p>
+        <h1 style={{ marginTop: 0 }}>Compare Batches</h1>
+        <p style={{ color: '#ef4444' }}>Failed to load batches: {error}</p>
       </div>
     );
   }
@@ -153,21 +150,39 @@ export default function ComparePage() {
   if (loading) {
     return (
       <div>
-        <h1 style={{ marginTop: 0 }}>Compare Runs</h1>
+        <h1 style={{ marginTop: 0 }}>Compare Batches</h1>
         <p style={{ color: '#94a3b8' }}>Loading...</p>
       </div>
     );
   }
 
-  // Build metrics table rows
+  // Join on case_id over the union of both batches' case_ids. A case present in
+  // one batch and absent from the other is reported with MISSING_STATUS on the
+  // missing side, never dropped and never counted as a pass.
+  const comparison = batch1 && batch2 ? compareBatches(key1, batch1.testCases, key2, batch2.testCases) : null;
+  const caseComparison: CaseComparisonRow[] = comparison?.rows ?? [];
+  const onlyOneSide = caseComparison.filter(
+    (r) => r.status1 === MISSING_STATUS || r.status2 === MISSING_STATUS,
+  ).length;
+
+  // Build metrics table rows. Totals are per *batch*, i.e. summed over every run
+  // the invocation produced, so they are comparable across batches of equal spec count.
   const metrics =
-    run1 && run2
+    batch1 && batch2 && comparison
       ? (() => {
-          const r1Tokens = run1.total_input_tokens + run1.total_output_tokens;
-          const r2Tokens = run2.total_input_tokens + run2.total_output_tokens;
-          const r1Pass = passRate(run1.testCases);
-          const r2Pass = passRate(run2.testCases);
+          const r1Tokens = batch1.total_input_tokens + batch1.total_output_tokens;
+          const r2Tokens = batch2.total_input_tokens + batch2.total_output_tokens;
+          const r1Pass = comparison.passRates[1];
+          const r2Pass = comparison.passRates[2];
           return [
+            {
+              label: 'Specs',
+              v1: `${batch1.specCount} run${batch1.specCount === 1 ? '' : 's'}`,
+              v2: `${batch2.specCount} run${batch2.specCount === 1 ? '' : 's'}`,
+              delta: batch2.specCount - batch1.specCount,
+              deltaStr: formatDelta(batch2.specCount - batch1.specCount, String),
+              color: deltaColor(batch2.specCount - batch1.specCount, true),
+            },
             {
               label: 'Total Tokens',
               v1: formatTokens(r1Tokens),
@@ -178,19 +193,19 @@ export default function ComparePage() {
             },
             {
               label: 'Cost',
-              v1: formatCost(run1.total_cost),
-              v2: formatCost(run2.total_cost),
-              delta: run2.total_cost - run1.total_cost,
-              deltaStr: formatDelta(run2.total_cost - run1.total_cost, formatCost),
-              color: deltaColor(run2.total_cost - run1.total_cost, false),
+              v1: formatCost(batch1.total_cost),
+              v2: formatCost(batch2.total_cost),
+              delta: batch2.total_cost - batch1.total_cost,
+              deltaStr: formatDelta(batch2.total_cost - batch1.total_cost, formatCost),
+              color: deltaColor(batch2.total_cost - batch1.total_cost, false),
             },
             {
               label: 'Duration',
-              v1: formatDuration(run1.total_duration),
-              v2: formatDuration(run2.total_duration),
-              delta: run2.total_duration - run1.total_duration,
-              deltaStr: formatDelta(run2.total_duration - run1.total_duration, formatDuration),
-              color: deltaColor(run2.total_duration - run1.total_duration, false),
+              v1: formatDuration(batch1.total_duration),
+              v2: formatDuration(batch2.total_duration),
+              delta: batch2.total_duration - batch1.total_duration,
+              deltaStr: formatDelta(batch2.total_duration - batch1.total_duration, formatDuration),
+              color: deltaColor(batch2.total_duration - batch1.total_duration, false),
             },
             {
               label: 'Pass Rate',
@@ -202,17 +217,17 @@ export default function ComparePage() {
             },
             {
               label: 'Test Cases',
-              v1: String(run1.testCases.length),
-              v2: String(run2.testCases.length),
-              delta: run2.testCases.length - run1.testCases.length,
-              deltaStr: formatDelta(run2.testCases.length - run1.testCases.length, String),
-              color: deltaColor(run2.testCases.length - run1.testCases.length, true),
+              v1: String(comparison.totalTestCases[1]),
+              v2: String(comparison.totalTestCases[2]),
+              delta: comparison.totalTestCases[2] - comparison.totalTestCases[1],
+              deltaStr: formatDelta(comparison.totalTestCases[2] - comparison.totalTestCases[1], String),
+              color: deltaColor(comparison.totalTestCases[2] - comparison.totalTestCases[1], true),
             },
             {
-              label: 'Model',
-              v1: run1.usedModels.join(', ') || '—',
-              v2: run2.usedModels.join(', ') || '—',
-              delta: run1.usedModels.join('\0') === run2.usedModels.join('\0') ? 0 : 1,
+              label: 'Models',
+              v1: batch1.usedModels.join(', ') || '—',
+              v2: batch2.usedModels.join(', ') || '—',
+              delta: batch1.usedModels.join('\0') === batch2.usedModels.join('\0') ? 0 : 1,
               deltaStr: 'changed',
               color: '#f59e0b',
             },
@@ -220,46 +235,27 @@ export default function ComparePage() {
         })()
       : [];
 
-  // Build test case comparison
-  const caseComparison =
-    run1 && run2
-      ? (() => {
-          const map1 = new Map(run1.testCases.map((t) => [t.case_id, t]));
-          const map2 = new Map(run2.testCases.map((t) => [t.case_id, t]));
-          const allIds = Array.from(new Set([...map1.keys(), ...map2.keys()])).sort();
-          return allIds.map((id) => {
-            const s1 = map1.get(id)?.status ?? '—';
-            const s2 = map2.get(id)?.status ?? '—';
-            const regression = s1 === 'pass' && s2 === 'fail';
-            return { case_id: id, status1: s1, status2: s2, regression };
-          });
-        })()
-      : [];
-
   return (
     <div>
-      <h1 style={{ marginTop: 0 }}>Compare Runs</h1>
+      <h1 style={{ marginTop: 0 }}>Compare Batches</h1>
       <p style={{ color: '#94a3b8', marginBottom: '1.5rem' }}>
-        Side-by-side comparison of two evaluation runs.
+        Side-by-side comparison of two evaluation batches. One Run-tab invocation is one batch,
+        whatever the spec count, so a batch compares as a whole rather than one spec at a time.
       </p>
 
-      {/* Run selectors */}
+      {/* Batch selectors */}
       <div style={{ display: 'flex', gap: '1.5rem', marginBottom: '2rem', flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 300px' }}>
           <label
             style={{ display: 'block', color: '#94a3b8', fontSize: '0.85rem', marginBottom: '0.5rem' }}
           >
-            Run 1
+            Batch 1
           </label>
-          <select
-            style={selectStyle}
-            value={run1Id}
-            onChange={(e) => setRun1Id(e.target.value)}
-          >
-            <option value="">Select a run…</option>
-            {runs.map((r) => (
-              <option key={r.id} value={r.id}>
-                {formatRunLabel(r)}
+          <select style={selectStyle} value={key1} onChange={(e) => setKey1(e.target.value)}>
+            <option value="">Select a batch…</option>
+            {batches.map((b) => (
+              <option key={b.key} value={b.key}>
+                {formatBatchLabel(b)}
               </option>
             ))}
           </select>
@@ -268,17 +264,13 @@ export default function ComparePage() {
           <label
             style={{ display: 'block', color: '#94a3b8', fontSize: '0.85rem', marginBottom: '0.5rem' }}
           >
-            Run 2
+            Batch 2
           </label>
-          <select
-            style={selectStyle}
-            value={run2Id}
-            onChange={(e) => setRun2Id(e.target.value)}
-          >
-            <option value="">Select a run…</option>
-            {runs.map((r) => (
-              <option key={r.id} value={r.id}>
-                {formatRunLabel(r)}
+          <select style={selectStyle} value={key2} onChange={(e) => setKey2(e.target.value)}>
+            <option value="">Select a batch…</option>
+            {batches.map((b) => (
+              <option key={b.key} value={b.key}>
+                {formatBatchLabel(b)}
               </option>
             ))}
           </select>
@@ -300,14 +292,14 @@ export default function ComparePage() {
       )}
 
       {/* Prompt to select */}
-      {!run1Id || !run2Id ? (
+      {!key1 || !key2 ? (
         <div style={{ ...cardStyle, textAlign: 'center', color: '#64748b' }}>
-          Select two runs above to compare
+          Select two batches above to compare
         </div>
       ) : null}
 
       {/* Metrics comparison table */}
-      {run1 && run2 && !comparing && (
+      {batch1 && batch2 && !comparing && (
         <>
           <div style={{ ...cardStyle, marginBottom: '1.5rem', overflowX: 'auto' }}>
             <h2 style={{ marginTop: 0, fontSize: '1.1rem', color: '#e2e8f0', marginBottom: '1rem' }}>
@@ -317,8 +309,8 @@ export default function ComparePage() {
               <thead>
                 <tr>
                   <th style={thStyle}>Metric</th>
-                  <th style={thStyle}>Run 1</th>
-                  <th style={thStyle}>Run 2</th>
+                  <th style={thStyle}>Batch 1</th>
+                  <th style={thStyle}>Batch 2</th>
                   <th style={thStyle}>Delta</th>
                 </tr>
               </thead>
@@ -339,9 +331,16 @@ export default function ComparePage() {
 
           {/* Test case comparison */}
           <div style={{ ...cardStyle, overflowX: 'auto' }}>
-            <h2 style={{ marginTop: 0, fontSize: '1.1rem', color: '#e2e8f0', marginBottom: '1rem' }}>
+            <h2 style={{ marginTop: 0, fontSize: '1.1rem', color: '#e2e8f0', marginBottom: '0.5rem' }}>
               Test Case Comparison
             </h2>
+            {onlyOneSide > 0 && (
+              <p style={{ color: '#f59e0b', fontSize: '0.85rem', marginTop: 0 }}>
+                {onlyOneSide} of {caseComparison.length} case
+                {caseComparison.length === 1 ? '' : 's'} ran in only one batch — shown as{' '}
+                <code>{MISSING_STATUS}</code> rather than counted as a pass.
+              </p>
+            )}
             {caseComparison.length === 0 ? (
               <p style={{ color: '#64748b', margin: 0 }}>No test cases to compare.</p>
             ) : (
@@ -349,39 +348,47 @@ export default function ComparePage() {
                 <thead>
                   <tr>
                     <th style={thStyle}>Case ID</th>
-                    <th style={thStyle}>Run 1</th>
-                    <th style={thStyle}>Run 2</th>
+                    <th style={thStyle}>Batch 1</th>
+                    <th style={thStyle}>Batch 2</th>
                     <th style={thStyle}>Change</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {caseComparison.map((c) => (
-                    <tr
-                      key={c.case_id}
-                      style={c.regression ? { backgroundColor: 'rgba(239, 68, 68, 0.1)' } : undefined}
-                    >
-                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.85rem' }}>
-                        {c.case_id}
-                      </td>
-                      <td style={{ ...tdStyle, color: c.status1 === 'pass' ? '#22c55e' : c.status1 === 'fail' ? '#ef4444' : '#94a3b8' }}>
-                        {c.status1}
-                      </td>
-                      <td style={{ ...tdStyle, color: c.status2 === 'pass' ? '#22c55e' : c.status2 === 'fail' ? '#ef4444' : '#94a3b8' }}>
-                        {c.status2}
-                      </td>
-                      <td style={tdStyle}>
-                        {c.regression ? (
-                          <span style={{ color: '#ef4444', fontWeight: 600 }}>⬇ Regression</span>
-                        ) : c.status1 === 'fail' && c.status2 === 'pass' ? (
-                          <span style={{ color: '#22c55e', fontWeight: 600 }}>⬆ Fixed</span>
-                        ) : c.status1 === c.status2 ? (
-                          <span style={{ color: '#94a3b8' }}>—</span>
-                        ) : (
-                          <span style={{ color: '#f59e0b' }}>Changed</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {caseComparison.map((c) => {
+                    const missing1 = c.status1 === MISSING_STATUS;
+                    const missing2 = c.status2 === MISSING_STATUS;
+                    const statusColor = (s: string): string =>
+                      s === 'pass' ? '#22c55e' : s === 'fail' ? '#ef4444' : '#64748b';
+                    return (
+                      <tr
+                        key={c.case_id}
+                        style={c.regression ? { backgroundColor: 'rgba(239, 68, 68, 0.1)' } : undefined}
+                      >
+                        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.85rem' }}>
+                          {c.case_id}
+                        </td>
+                        <td style={{ ...tdStyle, color: statusColor(c.status1), fontStyle: missing1 ? 'italic' : undefined }}>
+                          {c.status1}
+                        </td>
+                        <td style={{ ...tdStyle, color: statusColor(c.status2), fontStyle: missing2 ? 'italic' : undefined }}>
+                          {c.status2}
+                        </td>
+                        <td style={tdStyle}>
+                          {c.regression ? (
+                            <span style={{ color: '#ef4444', fontWeight: 600 }}>⬇ Regression</span>
+                          ) : c.fixed ? (
+                            <span style={{ color: '#22c55e', fontWeight: 600 }}>⬆ Fixed</span>
+                          ) : missing1 || missing2 ? (
+                            <span style={{ color: '#f59e0b' }}>{missing2 ? 'Only in 1' : 'Only in 2'}</span>
+                          ) : c.status1 === c.status2 ? (
+                            <span style={{ color: '#94a3b8' }}>—</span>
+                          ) : (
+                            <span style={{ color: '#f59e0b' }}>Changed</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
