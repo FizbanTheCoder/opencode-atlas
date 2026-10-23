@@ -109,6 +109,11 @@ describe('queryRunsList', () => {
         usedModels: ['opencode/gpt-5.5'],
         timestamp: new Date(`2025-02-01T00:${String(i).padStart(2, '0')}:00Z`),
         projectPath: '/p/a',
+        // Distinct cost/duration/tokens so ORDER BY is observable. Without this
+        // every row shares makeRun's defaults and asc/desc tie on the tiebreaker.
+        totalCost: 0.001 * (i + 1),
+        totalDuration: 10 + i,
+        totalTokens: { input: 100 + i, output: 50 + i },
         git: { branch: 'main', commit: 'aaa', dirty: false },
       });
     }
@@ -163,6 +168,8 @@ describe('queryRunsList', () => {
       q: '',
       project: '',
       branch: '',
+      sort: '',
+      dir: 'desc',
       page: 1,
       limit: 50,
       archived: false,
@@ -256,5 +263,67 @@ describe('queryRunsList', () => {
     expect(hidden.runs[0]?.['id']).toBe('fail-skill');
     expect(hidden.runs[0]?.['archived_at']).toBeTruthy();
     expect(hidden.filters.suites).toEqual(['beta-suite']);
+  });
+
+  // #51: the table headers sort client-visible columns. ORDER BY cannot be
+  // parameterised, so the column must come from an allow-list, never the URL.
+  it('sorts by an allow-listed column', () => {
+    const cheapest = q({ sort: 'cost', dir: 'asc' });
+    const dearest = q({ sort: 'cost', dir: 'desc' });
+    expect(cheapest.runs[0]?.['id']).not.toBe(dearest.runs[0]?.['id']);
+    expect(cheapest.pageCount).toBe(1);
+
+    // Ascending puts the cheapest run first, descending the dearest. The
+    // fail-skill/error-cmd rows keep makeRun's default cost of 0.005, so
+    // pass-0 (0.001) is cheapest and pass-11 (0.012) is dearest.
+    expect(cheapest.runs[0]?.['id']).toBe('pass-0');
+    expect(dearest.runs[0]?.['id']).toBe('pass-11');
+
+    const costs = cheapest.runs.map((r) => Number(r['total_cost']));
+    expect([...costs].sort((a, b) => a - b)).toEqual(costs);
+  });
+
+  it('sorts by duration, status and tokens too', () => {
+    const slowestFirst = q({ sort: 'duration', dir: 'desc' }).runs[0]?.['id'];
+    const fastestFirst = q({ sort: 'duration', dir: 'asc' }).runs[0]?.['id'];
+    expect(slowestFirst).not.toBe(fastestFirst);
+    // pass-11 has the largest duration (10+11 = 21), above the default 12.5
+    // that fail-skill/error-cmd keep from makeRun; pass-0 is the smallest (10).
+    expect(slowestFirst).toBe('pass-11');
+    expect(fastestFirst).toBe('pass-0');
+
+    // Tokens: fail-skill/error-cmd/pass-0 all total 150, so the run_id
+    // tiebreaker decides the lead; pass-11 (172) is the largest.
+    expect(q({ sort: 'tokens', dir: 'asc' }).runs[0]?.['id']).toBe('error-cmd');
+    expect(q({ sort: 'tokens', dir: 'desc' }).runs[0]?.['id']).toBe('pass-11');
+
+    // Status ASC sorts alphabetically: error < fail < pass.
+    expect(q({ sort: 'status', dir: 'asc' }).runs[0]?.['id']).toBe('error-cmd');
+    expect(q({ sort: 'status', dir: 'desc' }).runs[0]?.['id']).toBe('pass-0');
+  });
+
+  it('keeps pagination stable across pages when the sort column ties', () => {
+    // Every run here shares the same cost, so only the run_id tiebreaker
+    // decides the order — without it, rows would shift between pages.
+    const page1 = q({ sort: 'cost', dir: 'asc', limit: 5, page: 1 }).runs.map((r) => r['id']);
+    const page2 = q({ sort: 'cost', dir: 'asc', limit: 5, page: 2 }).runs.map((r) => r['id']);
+    const page3 = q({ sort: 'cost', dir: 'asc', limit: 5, page: 3 }).runs.map((r) => r['id']);
+    const seen = [...page1, ...page2, ...page3];
+    expect(seen).toHaveLength(14);
+    expect(new Set(seen).size).toBe(14);
+  });
+
+  it('ignores an unknown sort column and falls back to timestamp', () => {
+    const bad = q({ sort: 'cost; DROP TABLE runs' });
+    expect(bad.total).toBe(14);
+    // Injected text is not treated as a column: falls back to timestamp DESC,
+    // the same order as the default query.
+    expect(bad.runs.map((r) => r['id'])).toEqual(q().runs.map((r) => r['id']));
+  });
+
+  it('coerces an unrecognised direction to desc', () => {
+    expect(q({ sort: 'cost', dir: 'asc; DROP TABLE runs' }).runs.map((r) => r['id'])).toEqual(
+      q({ sort: 'cost', dir: 'desc' }).runs.map((r) => r['id']),
+    );
   });
 });

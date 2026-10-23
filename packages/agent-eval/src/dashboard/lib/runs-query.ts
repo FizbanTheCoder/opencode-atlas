@@ -21,9 +21,27 @@ export interface RunsListQuery {
   branch: string;
   page: number;
   limit: number;
+  /** Column to sort by. Only keys of SORT_COLUMNS are honoured. */
+  sort: string;
+  /** 'asc' or 'desc'; anything else falls back to 'desc'. */
+  dir: string;
   /** When true, list archived runs only. Default is active runs only. */
   archived: boolean;
 }
+
+/**
+ * Allow-list mapping a public sort key to its SQL expression. `ORDER BY`
+ * cannot be parameterised, so the column name must come from this constant
+ * map and never from user input — anything else is ignored (SQL injection).
+ */
+const SORT_COLUMNS: Record<string, string> = {
+  timestamp: 'timestamp',
+  duration: 'total_duration',
+  cost: 'total_cost',
+  status: 'status',
+  tokens: '(total_input_tokens + total_output_tokens)',
+};
+const DEFAULT_SORT = 'timestamp';
 
 export interface RunsListFacets {
   suites: string[];
@@ -78,6 +96,8 @@ export function parseRunsListSearchParams(
     branch: trimParam(params.get('branch')),
     page: parsePositiveInt(params.get('page'), 1),
     limit: parsePositiveInt(params.get('limit'), DEFAULT_RUNS_LIMIT, MAX_RUNS_LIMIT),
+    sort: trimParam(params.get('sort')),
+    dir: trimParam(params.get('dir')).toLowerCase() === 'asc' ? 'asc' : 'desc',
     archived: ['1', 'true', 'yes'].includes(trimParam(params.get('archived')).toLowerCase()),
   };
 }
@@ -294,8 +314,24 @@ export function mapRunListRow(row: Record<string, unknown>): Record<string, unkn
   };
 }
 
+/**
+ * Build the ORDER BY clause for the runs list. The column is looked up in
+ * SORT_COLUMNS (unknown keys fall back to the default) because the identifier
+ * cannot be bound as a parameter; the direction is coerced to a literal ASC/DESC.
+ */
+export function buildRunsListOrderBy(
+  query: Pick<RunsListQuery, 'sort' | 'dir'>,
+): string {
+  const sortColumn = SORT_COLUMNS[query.sort] ?? SORT_COLUMNS[DEFAULT_SORT];
+  const sortDir = query.dir === 'asc' ? 'ASC' : 'DESC';
+  // run_id tiebreaker keeps pagination stable: without it, rows with equal
+  // cost/duration can reorder between pages and a row appears twice or not at all.
+  return `ORDER BY ${sortColumn} ${sortDir}, run_id ASC`;
+}
+
 export function queryRunsList(db: Database.Database, query: RunsListQuery): RunsListResponse {
   const where = buildRunsListWhere(query);
+  const orderBy = buildRunsListOrderBy(query);
   const totalRow = db
     .prepare(`SELECT COUNT(*) AS n FROM runs ${whereSql(where.clause)}`)
     .get(...where.params) as { n: number };
@@ -306,7 +342,7 @@ export function queryRunsList(db: Database.Database, query: RunsListQuery): Runs
 
   const runs = (
     db
-      .prepare(`${RUN_SELECT} ${whereSql(where.clause)} ORDER BY timestamp DESC LIMIT ? OFFSET ?`)
+      .prepare(`${RUN_SELECT} ${whereSql(where.clause)} ${orderBy} LIMIT ? OFFSET ?`)
       .all(...where.params, query.limit, offset) as Array<Record<string, unknown>>
   ).map(mapRunListRow);
 
