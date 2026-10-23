@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ProjectPicker from '../components/ProjectPicker';
 import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
-import { JobMonitor, cancelEvalJob } from '../../components/JobMonitor';
 import type { EvalJob } from '../../lib/job-types';
 
 const inputStyle: React.CSSProperties = {
@@ -38,7 +37,6 @@ export default function RunPage() {
   const [voiceJob, setVoiceJob] = useState<{ id: string; spec: string; status: 'running' | 'done' | 'error'; log: string } | null>(null);
   const voicePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [starting, setStarting] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -224,19 +222,6 @@ export default function RunPage() {
     pollRef.current = setInterval(() => void tick(), 1000);
   };
 
-  const onCancel = async (jobId: string) => {
-    setCancelling(true);
-    setError(null);
-    try {
-      const updated = await cancelEvalJob(jobId);
-      setJob(updated);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setCancelling(false);
-    }
-  };
-
   // Voice specs keep their `voice:` prefix in the value so startRun() still routes them to the
   // Voice runner; the bare name is only the label shown in the suggestion dropdown.
   const allSpecOptions = [
@@ -271,12 +256,9 @@ export default function RunPage() {
 
       {job && (
         <div style={{ marginBottom: '1.25rem' }}>
-          <JobMonitor
-            job={job}
-            onCancel={(id) => void onCancel(id)}
-            cancelling={cancelling}
-            showLog
-          />
+          {/* Progress/cancel live in the global LiveJobsStrip (mounted in the layout); rendering a
+              JobMonitor here too showed the same running job twice (#49). This block stays for the
+              "View N new runs" link. */}
           {job.runIds.length > 0 && (
             <button
               onClick={() => router.push('/runs')}

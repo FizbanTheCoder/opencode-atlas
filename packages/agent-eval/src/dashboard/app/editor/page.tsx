@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ProjectPicker from '../components/ProjectPicker';
 import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
-import { JobMonitor, cancelEvalJob } from '../../components/JobMonitor';
 import VoiceEditorLink from '../../components/VoiceEditorLink';
-import type { EvalJob } from '../../lib/job-types';
 
 const inputStyle: React.CSSProperties = {
   backgroundColor: '#0f172a',
@@ -62,9 +60,7 @@ export default function EditorPage() {
   const [running, setRunning] = useState(false);
   const [runMsg, setRunMsg] = useState<string | null>(null);
   const [runIds, setRunIds] = useState<string[]>([]);
-  const [job, setJob] = useState<EvalJob | null>(null);
   const [voiceOn, setVoiceOn] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -182,7 +178,6 @@ export default function EditorPage() {
     if (pollRef.current) clearInterval(pollRef.current);
     setRunning(true);
     setRunIds([]);
-    setJob(null);
     setRunMsg('Starting run…');
     try {
       const res = await fetch('/api/run', {
@@ -203,7 +198,6 @@ export default function EditorPage() {
             const r = await fetch(`/api/run?jobId=${encodeURIComponent(jobId)}`);
             const job = await r.json();
             if (!r.ok) throw new Error(job.error ?? `HTTP ${r.status}`);
-            setJob(job as EvalJob);
             if (job.status !== 'running') {
               if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
               setRunning(false);
@@ -322,30 +316,9 @@ export default function EditorPage() {
         </button>
       </div>
 
-      {job && (
-        <div style={{ marginBottom: '1rem' }}>
-          <JobMonitor
-            job={job}
-            cancelling={cancelling}
-            showLog
-            onCancel={(id) => {
-              void (async () => {
-                setCancelling(true);
-                try {
-                  const updated = await cancelEvalJob(id);
-                  setJob(updated);
-                  setRunMsg(`Run ${updated.status}`);
-                } catch (e) {
-                  setRunMsg(e instanceof Error ? e.message : String(e));
-                } finally {
-                  setCancelling(false);
-                }
-              })();
-            }}
-          />
-        </div>
-      )}
-
+      {/* Run progress/cancel live in the global LiveJobsStrip (mounted in the layout); a second
+          JobMonitor here showed the same running job twice (#49). runMsg/runIds below still
+          report the outcome and link to /runs. */}
       {runMsg && (
         <div style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#cbd5e1', borderRadius: '0.5rem', padding: '0.75rem 1rem', marginBottom: '0.75rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
           <span>{runMsg}</span>
