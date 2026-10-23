@@ -277,6 +277,7 @@ const RUN_SELECT = `SELECT run_id as id, agent, eval_spec, description, status, 
       project, project_path, runner,
       total_input_tokens, total_output_tokens, total_cost, total_duration,
       git_branch, git_commit,
+      job_id,
       ${SUITE_SQL} as suite,
       skill, parent, mode, command,
       used_agents, used_skills, used_commands, used_models,
@@ -299,6 +300,13 @@ const RUN_SELECT = `SELECT run_id as id, agent, eval_spec, description, status, 
 export function mapRunListRow(row: Record<string, unknown>): Record<string, unknown> {
   return {
     ...row,
+    // #50: `job_id` is the batch id shared by every run one Run-tab invocation
+    // wrote, and the Runs table's grouping key. NULL is passed through as-is:
+    // it means "this run predates batching", and a fabricated id here would
+    // group unrelated old runs under a batch that never existed (and make a
+    // bulk action on it expand to runs from different invocations). Older
+    // consumers of this row are unaffected — the key simply reads as absent.
+    job_id: (row['job_id'] as string | null) ?? null,
     archived: !!row['archived_at'],
     usedAgents: parseStringList(row['used_agents']),
     usedSkills: parseStringList(row['used_skills']),

@@ -326,4 +326,83 @@ describe('queryRunsList', () => {
       q({ sort: 'cost', dir: 'desc' }).runs.map((r) => r['id']),
     );
   });
+
+  // #50: the Runs table groups one row per batch, and grouping happens on the
+  // client from `job_id`. Without it on the row there is no batch identity and
+  // every run looks like its own batch.
+  describe('job_id on the row', () => {
+    const insertBatched = (...rows: Array<Partial<RunResult>>) => {
+      for (const row of rows) insertRun(db, makeRun(row));
+    };
+
+    it('returns job_id on every run that shares one batch id', () => {
+      insertBatched(
+        {
+          runId: 'batch-a-1',
+          evalSpec: 'spec-one',
+          jobId: 'job-alpha',
+          timestamp: new Date('2025-05-01T00:00:00Z'),
+          projectPath: '/p/batch',
+          testCases: [],
+        },
+        {
+          runId: 'batch-a-2',
+          evalSpec: 'spec-two',
+          jobId: 'job-alpha',
+          timestamp: new Date('2025-05-01T00:01:00Z'),
+          projectPath: '/p/batch',
+          testCases: [],
+        },
+      );
+
+      const listed = q({ project: '/p/batch' });
+      expect(listed.total).toBe(2);
+      // Both carry the id verbatim — the client's grouping key.
+      expect(listed.runs.map((r) => r['id']).sort()).toEqual(['batch-a-1', 'batch-a-2']);
+      expect(listed.runs.map((r) => r['job_id'])).toEqual(['job-alpha', 'job-alpha']);
+    });
+
+    // NULL means "this run predates batching". Inventing a batch id here would
+    // be a lie: the dashboard would group unrelated runs under a fake batch
+    // and a bulk action on it would expand to runs that never belonged to one
+    // invocation. So the row must come back with no job_id at all.
+    it('leaves job_id absent on a run that predates batching', () => {
+      insertBatched({
+        runId: 'legacy-run',
+        evalSpec: 'old-spec',
+        timestamp: new Date('2025-05-02T00:00:00Z'),
+        projectPath: '/p/legacy',
+        testCases: [],
+      });
+
+      const row = q({ project: '/p/legacy' }).runs[0];
+      expect(row?.['id']).toBe('legacy-run');
+      expect(row?.['job_id']).toBeFalsy();
+      expect(row?.['job_id'] ?? null).toBeNull();
+    });
+
+    it('does not group two different batches under one job_id', () => {
+      insertBatched(
+        {
+          runId: 'batch-b-1',
+          evalSpec: 'spec-one',
+          jobId: 'job-beta',
+          timestamp: new Date('2025-05-03T00:00:00Z'),
+          projectPath: '/p/batch2',
+          testCases: [],
+        },
+        {
+          runId: 'batch-c-1',
+          evalSpec: 'spec-one',
+          jobId: 'job-gamma',
+          timestamp: new Date('2025-05-03T00:00:00Z'),
+          projectPath: '/p/batch2',
+          testCases: [],
+        },
+      );
+
+      const ids = q({ project: '/p/batch2' }).runs.map((r) => r['job_id']);
+      expect(new Set(ids)).toEqual(new Set(['job-beta', 'job-gamma']));
+    });
+  });
 });

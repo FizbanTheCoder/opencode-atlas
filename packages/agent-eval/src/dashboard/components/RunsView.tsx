@@ -33,6 +33,12 @@ interface Run {
   usedModels: string[];
   archived?: boolean;
   archived_at?: string | null;
+  /**
+   * Batch id shared by every run one Run-tab invocation wrote (#50). Null on
+   * runs that predate batching — deliberately never synthesised, see
+   * `mapRunListRow`.
+   */
+  job_id?: string | null;
   /** Effective `pass_threshold` (0–1), null when unknown or mixed per case. */
   pass_threshold: number | null;
   case_count: number | null;
@@ -373,6 +379,341 @@ function FilterSelect({
   );
 }
 
+/**
+ * Status precedence for collapsing several runs into one batch row (#50).
+ * Worst wins, because a batch is only as healthy as its worst spec: one
+ * spec that errored makes the whole invocation something you must look at, and
+ * 'fail' outranks 'pass'. (Judgement call, not a fact about the runs — stated
+ * here because someone will ask why a batch whose other 19 specs passed shows
+ * amber.)
+ */
+const STATUS_RANK: Record<string, number> = { pass: 0, fail: 1, error: 2 };
+
+function worstStatus(statuses: string[]): string {
+  return statuses.reduce((worst, s) => ((STATUS_RANK[s] ?? 0) > (STATUS_RANK[worst] ?? 0) ? s : worst), 'pass');
+}
+
+/**
+ * One rendered table row. Either a single run (one row, no expander) or a
+ * batch — `jobId` set and `runs.length > 1` — whose numbers are aggregated
+ * from its members.
+ */
+interface RunGroup {
+  /** Stable React key and the row's identity; for a group, the batch id. */
+  key: string;
+  jobId: string | null;
+  runs: Run[];
+}
+
+/**
+ * Group this page's rows into one row per batch (#50).
+ *
+ * Grouping is deliberately client-side and batch-id-only: the server pages and
+ * sorts raw runs, so a batch's members can straddle a page boundary and the
+ * client cannot know how many rows a batch hides. A row with no `job_id`
+ * therefore stays its own row. That is the point — NULL means "predates
+ * batching", and grouping old runs under an invented batch would misrepresent
+ * them and make a bulk action on that row expand to runs that never shared an
+ * invocation.
+ */
+function groupRunsByBatch(runs: Run[]): RunGroup[] {
+  const groups: RunGroup[] = [];
+  const byJob = new Map<string, RunGroup>();
+  for (const run of runs) {
+    const jobId = run.job_id?.trim() ? run.job_id : null;
+    if (!jobId) {
+      groups.push({ key: `run:${run.id}`, jobId: null, runs: [run] });
+      continue;
+    }
+    const existing = byJob.get(jobId);
+    if (existing) {
+      existing.runs.push(run);
+      continue;
+    }
+    const group: RunGroup = { key: `job:${jobId}`, jobId, runs: [run] };
+    byJob.set(jobId, group);
+    groups.push(group);
+  }
+  // Oldest-first inside a batch so the group's headline timestamp is the
+  // moment the batch started; the page's own order still decides row order.
+  for (const group of groups) {
+    group.runs.sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0));
+  }
+  return groups;
+}
+
+/**
+ * A batch's numbers, aggregated from its runs.
+ *
+ * - Pass rate: cases passed / cases summed across the whole batch. Summing
+ *   case counts is right because each run contributes its own disjoint cases.
+ *   With no case data at all the cell shows "—" rather than 0%, matching the
+ *   single-run behaviour.
+ * - Cost, tokens and duration: summed. They are additive costs, so the batch
+ *   cost really is the batch's bill and "what did this invocation cost" is the
+ *   question this table is answering.
+ * - Status: worst wins, see STATUS_RANK.
+ * - Branch/commit: the first non-empty member. Runs in one invocation share a
+ *   working tree, so they normally agree; if they don't, showing the earliest
+ *   run's value is a deterministic choice, not a claim that they all match.
+ */
+function aggregateGroup(group: RunGroup): Run {
+  const runs = group.runs;
+  const caseCount = runs.reduce((n, r) => n + (r.case_count ?? 0), 0);
+  const casesPassed = runs.reduce((n, r) => n + (r.cases_passed ?? 0), 0);
+  const first = runs[0];
+  return {
+    ...first,
+    status: worstStatus(runs.map((r) => r.status)),
+    total_input_tokens: runs.reduce((n, r) => n + (r.total_input_tokens || 0), 0),
+    total_output_tokens: runs.reduce((n, r) => n + (r.total_output_tokens || 0), 0),
+    total_cost: runs.reduce((n, r) => n + (r.total_cost || 0), 0),
+    total_duration: runs.reduce((n, r) => n + (r.total_duration || 0), 0),
+    case_count: caseCount || null,
+    cases_passed: caseCount ? casesPassed : null,
+    // A batch's runs have no single suite/spec; the label says how many specs
+    // it covered instead of picking one and pretending the others don't exist.
+    suite: `${runs.length} spec${runs.length === 1 ? '' : 's'}`,
+    eval_spec: first.eval_spec,
+    git_branch: runs.find((r) => r.git_branch)?.git_branch ?? null,
+    git_commit: runs.find((r) => r.git_commit)?.git_commit ?? null,
+  };
+}
+
+/**
+ * One table row, plus — for a batch — its constituent runs underneath (#50).
+ *
+ * The `run` prop is the row's display model: for a plain run it is that run
+ * unchanged; for a batch it is `aggregateGroup(group)`. Every cell renders the
+ * same way for both, which is what keeps an ungrouped row (a run that predates
+ * batching) looking exactly as it did before this feature.
+ */
+function BatchRow({
+  group,
+  run,
+  isBatch,
+  isOpen,
+  checked,
+  indeterminate,
+  archived,
+  selected,
+  onToggleSelect,
+  onToggleExpand,
+  onToggleRun,
+  onDone,
+}: {
+  group: RunGroup;
+  run: Run;
+  isBatch: boolean;
+  isOpen: boolean;
+  checked: boolean;
+  indeterminate: boolean;
+  archived: boolean;
+  selected: Set<string>;
+  onToggleSelect: () => void;
+  onToggleExpand: () => void;
+  onToggleRun: (id: string) => void;
+  onDone: () => void;
+}) {
+  return (
+    <>
+      <tr style={{ transition: 'background 0.15s', backgroundColor: isBatch && isOpen ? '#172033' : undefined }}>
+        <td style={tdStyle}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            {isBatch ? (
+              <button
+                type="button"
+                onClick={onToggleExpand}
+                aria-expanded={isOpen}
+                aria-label={isOpen ? `Collapse batch of ${group.runs.length} runs` : `Expand batch of ${group.runs.length} runs`}
+                title={isOpen ? 'Collapse this batch' : 'Show the runs in this batch'}
+                style={{
+                  all: 'unset',
+                  cursor: 'pointer',
+                  color: '#94a3b8',
+                  fontSize: '0.7rem',
+                  width: '1rem',
+                  display: 'inline-block',
+                }}
+              >
+                {isOpen ? '▾' : '▸'}
+              </button>
+            ) : null}
+            <input
+              type="checkbox"
+              checked={checked}
+              ref={(el) => {
+                if (el) el.indeterminate = indeterminate;
+              }}
+              onChange={onToggleSelect}
+              aria-label={isBatch ? `Select batch of ${group.runs.length} runs` : `Select run ${run.id}`}
+              title={
+                isBatch
+                  ? `Select the whole batch — every run in this invocation, including any on other pages`
+                  : undefined
+              }
+              style={{ cursor: 'pointer' }}
+            />
+          </div>
+        </td>
+        <td style={tdStyle}>
+          {isBatch ? (
+            <span style={{ color: '#e2e8f0', fontFamily: 'monospace', fontSize: '0.8rem' }}>
+              {group.runs.length} run{group.runs.length === 1 ? '' : 's'}
+            </span>
+          ) : (
+            <Link
+              href={`/runs/${run.id}`}
+              style={{ color: '#38bdf8', textDecoration: 'none', fontFamily: 'monospace', fontSize: '0.8rem' }}
+            >
+              {run.id.slice(0, 8)}
+            </Link>
+          )}
+        </td>
+        <td style={tdStyle}>
+          <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
+            {run.suite || run.eval_spec || '—'}
+          </span>
+          {run.description?.trim() ? (
+            <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '0.15rem' }}>
+              {run.description}
+            </div>
+          ) : null}
+        </td>
+        <td style={tdStyle}>
+          <KindChip label={run.target || run.agent || 'unknown'} />
+        </td>
+        <td style={tdStyle}>
+          <ChipList items={run.usedAgents ?? []} kind="agent" />
+        </td>
+        <td style={tdStyle}>
+          <ChipList items={run.usedSkills ?? []} kind="skill" />
+        </td>
+        <td style={tdStyle}>
+          <ChipList items={run.usedCommands ?? []} kind="command" />
+        </td>
+        <td style={tdStyle}>
+          <ChipList items={run.usedModels ?? []} kind="model" />
+        </td>
+        <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>{run.runner ?? '—'}</td>
+        <td style={tdStyle}>
+          <span style={badgeStyle(run.status)}>{run.status}</span>
+        </td>
+        <td style={tdStyle}>
+          <PassRateCell run={run} />
+        </td>
+        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+          {run.total_input_tokens.toLocaleString()} / {run.total_output_tokens.toLocaleString()}
+        </td>
+        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+          ${run.total_cost.toFixed(4)}
+        </td>
+        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+          {formatDurationMs(run.total_duration)}
+        </td>
+        <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>{run.git_branch ?? '—'}</td>
+        <td style={{ ...tdStyle, color: '#94a3b8', fontSize: '0.8rem' }}>
+          {new Date(run.timestamp).toLocaleString()}
+        </td>
+        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem', color: '#94a3b8' }}>
+          {run.git_commit ? run.git_commit.slice(0, 7) : '—'}
+        </td>
+        <td style={tdStyle}>
+          {isBatch ? (
+            // A batch is archived or deleted whole via its checkbox + the bulk
+            // bar, so there is no single run id to hang a per-row button on.
+            <span style={{ color: '#64748b', fontSize: '0.75rem' }}>batch</span>
+          ) : (
+            <RunLifecycleButtons
+              id={run.id}
+              archived={archived || !!run.archived}
+              onDone={onDone}
+            />
+          )}
+        </td>
+      </tr>
+      {isBatch && isOpen
+        ? group.runs.map((member) => (
+            <tr key={`${group.key}:${member.id}`} style={{ backgroundColor: '#151d2e' }}>
+              <td style={{ ...tdStyle, paddingLeft: '1.75rem' }}>
+                <input
+                  type="checkbox"
+                  checked={selected.has(member.id)}
+                  onChange={() => onToggleRun(member.id)}
+                  aria-label={`Select run ${member.id}`}
+                  style={{ cursor: 'pointer' }}
+                />
+              </td>
+              <td style={tdStyle}>
+                <Link
+                  href={`/runs/${member.id}`}
+                  style={{ color: '#38bdf8', textDecoration: 'none', fontFamily: 'monospace', fontSize: '0.8rem' }}
+                >
+                  {member.id.slice(0, 8)}
+                </Link>
+              </td>
+              <td style={tdStyle}>
+                <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
+                  {member.suite || member.eval_spec || '—'}
+                </span>
+                {member.description?.trim() ? (
+                  <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '0.15rem' }}>
+                    {member.description}
+                  </div>
+                ) : null}
+              </td>
+              <td style={tdStyle}>
+                <KindChip label={member.target || member.agent || 'unknown'} />
+              </td>
+              <td style={tdStyle}>
+                <ChipList items={member.usedAgents ?? []} kind="agent" />
+              </td>
+              <td style={tdStyle}>
+                <ChipList items={member.usedSkills ?? []} kind="skill" />
+              </td>
+              <td style={tdStyle}>
+                <ChipList items={member.usedCommands ?? []} kind="command" />
+              </td>
+              <td style={tdStyle}>
+                <ChipList items={member.usedModels ?? []} kind="model" />
+              </td>
+              <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>{member.runner ?? '—'}</td>
+              <td style={tdStyle}>
+                <span style={badgeStyle(member.status)}>{member.status}</span>
+              </td>
+              <td style={tdStyle}>
+                <PassRateCell run={member} />
+              </td>
+              <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                {member.total_input_tokens.toLocaleString()} / {member.total_output_tokens.toLocaleString()}
+              </td>
+              <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                ${member.total_cost.toFixed(4)}
+              </td>
+              <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                {formatDurationMs(member.total_duration)}
+              </td>
+              <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>{member.git_branch ?? '—'}</td>
+              <td style={{ ...tdStyle, color: '#94a3b8', fontSize: '0.8rem' }}>
+                {new Date(member.timestamp).toLocaleString()}
+              </td>
+              <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem', color: '#94a3b8' }}>
+                {member.git_commit ? member.git_commit.slice(0, 7) : '—'}
+              </td>
+              <td style={tdStyle}>
+                <RunLifecycleButtons
+                  id={member.id}
+                  archived={archived || !!member.archived}
+                  onDone={onDone}
+                />
+              </td>
+            </tr>
+          ))
+        : null}
+    </>
+  );
+}
+
 export function RunsView({ archived }: { archived: boolean }) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -399,8 +740,24 @@ export function RunsView({ archived }: { archived: boolean }) {
    * filters already encoded there.
    */
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /**
+   * Batch ids picked as whole rows (#50), sent to /api/runs/bulk as `jobIds`
+   * so the server expands them. Kept apart from `selected` (run ids) precisely
+   * because the client cannot enumerate a batch's runs.
+   */
+  const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  /**
+   * Expanded batch rows, keyed by batch id (#50). Collapsed is the default: a
+   * page of batches is a summary, and the runs are one click away.
+   *
+   * A batch id is only ever added here for a group present on the current
+   * page, and the whole set is dropped on a page change (alongside
+   * `selected`) so a stale id cannot silently re-open a group after the rows
+   * behind it are gone.
+   */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const project = getCurrentProject();
@@ -419,9 +776,11 @@ export function RunsView({ archived }: { archived: boolean }) {
   }, [urlQ]);
 
   // Selected ids belong to the old page's rows; after a page change they point
-  // at nothing, so drop them rather than acting on a phantom selection.
+  // at nothing, so drop them rather than acting on a phantom selection. The
+  // expanded batch ids go with them for the same reason (#50).
   useEffect(() => {
     setSelected(new Set());
+    setExpanded(new Set());
     setBulkError(null);
   }, [filters.page]);
 
@@ -500,10 +859,25 @@ export function RunsView({ archived }: { archived: boolean }) {
     router.push(runsHref(next, archived));
   };
 
+  const groups = groupRunsByBatch(runs);
   const pageIds = runs.map((r) => r.id);
   const selectedOnPage = pageIds.filter((id) => selected.has(id));
-  const allOnPageSelected = pageIds.length > 0 && selectedOnPage.length === pageIds.length;
-  const someOnPageSelected = selectedOnPage.length > 0 && !allOnPageSelected;
+  // A row is "selected" if its batch was picked as a whole OR any of its runs
+  // was picked individually. Select-all therefore has to fill both kinds (#50).
+  const ungroupedIds = runs.filter((r) => !r.job_id?.trim()).map((r) => r.id);
+  const batchIdsOnPage = groups
+    .map((g) => g.jobId)
+    .filter((j): j is string => j != null);
+  const allOnPageSelected =
+    groups.length > 0 &&
+    ungroupedIds.every((id) => selected.has(id)) &&
+    batchIdsOnPage.every((id) => selectedJobIds.has(id));
+  const someOnPageSelected =
+    (selectedOnPage.length > 0 || selectedJobIds.size > 0) && !allOnPageSelected;
+  // Headline count of what a bulk action would touch: one per picked batch,
+  // plus individually picked runs. Understates a batch's true run count on
+  // purpose — only the server knows it — so it is phrased as "selections".
+  const selectionCount = selectedOnPage.length + selectedJobIds.size;
 
   const toggleOne = (id: string) => {
     setSelected((prev) => {
@@ -514,9 +888,42 @@ export function RunsView({ archived }: { archived: boolean }) {
     });
   };
 
-  /** Header checkbox: select every row on this page, or clear the selection. */
+  /**
+   * Select or clear one whole batch (#50). Selecting a batch records its
+   * `job_id` in `selectedJobIds`, NOT the run ids of the rows currently on
+   * screen: a batch's runs can straddle a page boundary and the client cannot
+   * know how many it hides, so the server expands the batch id at action time.
+   */
+  const toggleGroup = (jobId: string) => {
+    setSelectedJobIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(jobId)) next.delete(jobId);
+      else next.add(jobId);
+      return next;
+    });
+  };
+
+  const toggleExpand = (jobId: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(jobId)) next.delete(jobId);
+      else next.add(jobId);
+      return next;
+    });
+  };
+
+  /** A group counts as selected when its batch id was picked. */
+  const isGroupSelected = (jobId: string | null) => jobId != null && selectedJobIds.has(jobId);
+
+  /** Any member run picked individually counts towards its group. */
+  const isGroupPartlySelected = (group: RunGroup) =>
+    group.runs.some((r) => selected.has(r.id));
+
   const toggleAllOnPage = () => {
-    setSelected(allOnPageSelected ? new Set() : new Set(pageIds));
+    const allSelected =
+      pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+    setSelected(allSelected ? new Set() : new Set(pageIds));
+    setSelectedJobIds(allSelected ? new Set() : new Set(groups.map((g) => g.jobId).filter((j): j is string => j != null)));
   };
 
   /**
@@ -525,12 +932,17 @@ export function RunsView({ archived }: { archived: boolean }) {
    * so only report the count when nothing at all was changed.
    */
   const runBulkAction = async (action: 'archive' | 'delete') => {
+    // Both ids go out together: `runIds` covers individually picked rows,
+    // `jobIds` covers whole batches, which the server expands. Neither list is
+    // derived from the other.
     const runIds = selectedOnPage;
-    if (runIds.length === 0 || bulkBusy) return;
+    const jobIds = [...selectedJobIds];
+    if ((runIds.length === 0 && jobIds.length === 0) || bulkBusy) return;
+    const totalTargeted = runIds.length + jobIds.length;
     if (
       action === 'delete' &&
       !window.confirm(
-        `Permanently delete ${runIds.length} run${runIds.length === 1 ? '' : 's'}? This cannot be undone.`,
+        `Permanently delete ${totalTargeted} selection${totalTargeted === 1 ? '' : 's'} (batches are deleted whole)? This cannot be undone.`,
       )
     ) {
       return;
@@ -541,7 +953,7 @@ export function RunsView({ archived }: { archived: boolean }) {
       const res = await fetch('/api/runs/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ runIds, action }),
+        body: JSON.stringify({ runIds, jobIds, action }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as {
@@ -553,6 +965,7 @@ export function RunsView({ archived }: { archived: boolean }) {
       const missing = data.missing?.length ?? 0;
       const label = action === 'archive' ? 'Archived' : 'Deleted';
       setSelected(new Set());
+      setSelectedJobIds(new Set());
       setRefresh((n) => n + 1);
       if (affected === 0) {
         setBulkError(`${label} nothing — ${missing} selected run${missing === 1 ? ' was' : 's were'} already gone.`);
@@ -791,7 +1204,7 @@ export function RunsView({ archived }: { archived: boolean }) {
         </div>
       ) : (
         <div style={{ opacity: loading ? 0.65 : 1 }}>
-          {selectedOnPage.length > 0 ? (
+          {selectionCount > 0 ? (
             <div
               style={{
                 display: 'flex',
@@ -806,7 +1219,10 @@ export function RunsView({ archived }: { archived: boolean }) {
               }}
             >
               <span style={{ color: '#e2e8f0', fontSize: '0.85rem' }}>
-                {selectedOnPage.length} selected on this page
+                {selectionCount} selected on this page
+                {selectedJobIds.size > 0
+                  ? ` (${selectedJobIds.size} batch${selectedJobIds.size === 1 ? '' : 'es'}, deleted/archived whole)`
+                  : ''}
               </span>
               <button
                 type="button"
@@ -839,6 +1255,7 @@ export function RunsView({ archived }: { archived: boolean }) {
                 disabled={bulkBusy}
                 onClick={() => {
                   setSelected(new Set());
+                  setSelectedJobIds(new Set());
                   setBulkError(null);
                 }}
                 style={{ ...controlStyle, cursor: bulkBusy ? 'default' : 'pointer', opacity: bulkBusy ? 0.6 : 1 }}
@@ -921,86 +1338,35 @@ export function RunsView({ archived }: { archived: boolean }) {
                 </tr>
               </thead>
               <tbody>
-                {runs.map((run) => (
-                  <tr key={run.id} style={{ transition: 'background 0.15s' }}>
-                    <td style={tdStyle}>
-                      <input
-                        type="checkbox"
-                        checked={selected.has(run.id)}
-                        onChange={() => toggleOne(run.id)}
-                        aria-label={`Select run ${run.id}`}
-                        style={{ cursor: 'pointer' }}
-                      />
-                    </td>
-                    <td style={tdStyle}>
-                      <Link
-                        href={`/runs/${run.id}`}
-                        style={{ color: '#38bdf8', textDecoration: 'none', fontFamily: 'monospace', fontSize: '0.8rem' }}
-                      >
-                        {run.id.slice(0, 8)}
-                      </Link>
-                    </td>
-                    <td style={tdStyle}>
-                      <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
-                        {run.suite || run.eval_spec || '—'}
-                      </span>
-                      {run.description?.trim() ? (
-                        <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '0.15rem' }}>
-                          {run.description}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td style={tdStyle}>
-                      <KindChip label={run.target || run.agent || 'unknown'} />
-                    </td>
-                    <td style={tdStyle}>
-                      <ChipList items={run.usedAgents ?? []} kind="agent" />
-                    </td>
-                    <td style={tdStyle}>
-                      <ChipList items={run.usedSkills ?? []} kind="skill" />
-                    </td>
-                    <td style={tdStyle}>
-                      <ChipList items={run.usedCommands ?? []} kind="command" />
-                    </td>
-                    <td style={tdStyle}>
-                      <ChipList items={run.usedModels ?? []} kind="model" />
-                    </td>
-                    <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>
-                      {run.runner ?? '—'}
-                    </td>
-                    <td style={tdStyle}>
-                      <span style={badgeStyle(run.status)}>{run.status}</span>
-                    </td>
-                    <td style={tdStyle}>
-                      <PassRateCell run={run} />
-                    </td>
-                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                      {run.total_input_tokens.toLocaleString()} / {run.total_output_tokens.toLocaleString()}
-                    </td>
-                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                      ${run.total_cost.toFixed(4)}
-                    </td>
-                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                      {formatDurationMs(run.total_duration)}
-                    </td>
-                    <td style={{ ...tdStyle, fontSize: '0.8rem', color: '#94a3b8' }}>
-                      {run.git_branch ?? '—'}
-                    </td>
-                    <td style={{ ...tdStyle, color: '#94a3b8', fontSize: '0.8rem' }}>
-                      {new Date(run.timestamp).toLocaleString()}
-                    </td>
-                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem', color: '#94a3b8' }}>
-                      {run.git_commit ? run.git_commit.slice(0, 7) : '—'}
-                    </td>
-                    <td style={tdStyle}>
-                      <RunLifecycleButtons
-                        id={run.id}
-                        archived={archived || !!run.archived}
-                        onDone={() => setRefresh((n) => n + 1)}
-                      />
-                    </td>
-                  </tr>
-                ))}
+                {groups.map((group) => {
+                  const isBatch = group.jobId != null;
+                  const shown = isBatch ? aggregateGroup(group) : group.runs[0];
+                  const isOpen = isBatch && expanded.has(group.jobId!);
+                  const groupChecked = isBatch
+                    ? isGroupSelected(group.jobId)
+                    : selected.has(group.runs[0].id);
+                  const groupIndeterminate =
+                    isBatch && !groupChecked && isGroupPartlySelected(group);
+                  return (
+                    <BatchRow
+                      key={group.key}
+                      group={group}
+                      run={shown}
+                      isBatch={isBatch}
+                      isOpen={isOpen}
+                      checked={groupChecked}
+                      indeterminate={groupIndeterminate}
+                      archived={archived}
+                      selected={selected}
+                      onToggleSelect={() =>
+                        isBatch ? toggleGroup(group.jobId!) : toggleOne(group.runs[0].id)
+                      }
+                      onToggleExpand={() => toggleExpand(group.jobId!)}
+                      onToggleRun={toggleOne}
+                      onDone={() => setRefresh((n) => n + 1)}
+                    />
+                  );
+                })}
               </tbody>
             </table>
           </div>
