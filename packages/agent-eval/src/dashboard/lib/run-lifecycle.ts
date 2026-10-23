@@ -19,6 +19,46 @@ export function restoreRun(db: Database.Database, runId: string): boolean {
   return true;
 }
 
+/** Outcome of a bulk archive/delete: what changed, and what was requested but absent. */
+export interface BulkRunResult {
+  /** Ids that existed and were changed, in the order given. */
+  affected: string[];
+  /** Ids that were requested but not present in the database. */
+  missing: string[];
+}
+
+/**
+ * Archive many runs at once. Idempotent per id and driven purely by the given
+ * list — an empty array is a no-op, never a wildcard that archives everything.
+ * Each id goes through {@link archiveRun}, so bulk and single-run archiving
+ * cannot drift apart.
+ */
+export function bulkArchiveRuns(db: Database.Database, runIds: string[]): BulkRunResult {
+  const affected: string[] = [];
+  const missing: string[] = [];
+  for (const runId of runIds) {
+    if (archiveRun(db, runId)) affected.push(runId);
+    else missing.push(runId);
+  }
+  return { affected, missing };
+}
+
+/**
+ * Permanently delete many runs at once. Like {@link bulkArchiveRuns}, this is
+ * driven solely by `runIds`: an empty array deletes nothing rather than
+ * dropping the table. Each id goes through {@link deleteRun}, which owns the
+ * per-run transaction and the session_logs / test_cases cascade.
+ */
+export function bulkDeleteRuns(db: Database.Database, runIds: string[]): BulkRunResult {
+  const affected: string[] = [];
+  const missing: string[] = [];
+  for (const runId of runIds) {
+    if (deleteRun(db, runId)) affected.push(runId);
+    else missing.push(runId);
+  }
+  return { affected, missing };
+}
+
 /**
  * Permanently delete a run, cascaded test cases / assertions, and session logs.
  * Returns false if the run is missing.
