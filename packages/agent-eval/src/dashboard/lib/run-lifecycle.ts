@@ -1,9 +1,27 @@
 import type Database from 'better-sqlite3';
-import { listRunIdsByJobIds } from '../../storage/runs';
 
 function runExists(db: Database.Database, runId: string): boolean {
   const row = db.prepare('SELECT 1 AS ok FROM runs WHERE run_id = ?').get(runId) as { ok: number } | undefined;
   return !!row;
+}
+
+/**
+ * Every run_id that belongs to any of the given batch ids.
+ *
+ * Deliberately duplicated from `listRunIdsByJobIds` in `src/storage/runs.ts`
+ * rather than imported: the dashboard compiles with `moduleResolution: bundler`
+ * and cannot import `src/storage/*`, whose own imports use explicit `.js`
+ * specifiers. `src/dashboard/lib/{suite,db,runs-query}.ts` are all standalone for
+ * the same reason. Keep the SQL in step with the storage version.
+ */
+function listRunIdsByJobIds(db: Database.Database, jobIds: string[]): string[] {
+  const ids = jobIds.filter((id) => typeof id === 'string' && id.trim() !== '');
+  if (ids.length === 0) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT run_id FROM runs WHERE job_id IN (${placeholders}) ORDER BY timestamp`)
+    .all(...ids) as { run_id: string }[];
+  return rows.map((r) => r.run_id);
 }
 
 /** Soft-hide a run from lists and stats. Returns false if the run is missing. */
