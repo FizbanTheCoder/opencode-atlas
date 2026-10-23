@@ -9,6 +9,7 @@ import { ModelUsageTable } from '../../../components/ModelUsageTable';
 import { ChipList, KindChip } from '../../../components/ChipList';
 import { RunLifecycleButtons } from '../../../components/RunLifecycleButtons';
 import { EvalAudio } from '../../../components/EvalAudio';
+import { CopyButton } from '../../../components/CopyButton';
 import { formatTarget, parseStringList } from '../../../lib/suite';
 
 interface Assertion {
@@ -531,7 +532,12 @@ function TestCaseRow({
         <td style={{ ...tdStyle, width: '1.5rem', textAlign: 'center', color: '#94a3b8' }}>
           {expanded ? '▼' : '▶'}
         </td>
-        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>{tc.case_id}</td>
+        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+            {tc.case_id}
+            <CopyButton value={tc.case_id} label="case id" />
+          </span>
+        </td>
         <td style={{ ...tdStyle, color: '#cbd5e1', maxWidth: '22rem' }}>
           {tc.description?.trim() || '—'}
         </td>
@@ -584,9 +590,12 @@ function TestCaseRow({
 
             {/* Input (prompt) */}
             <div style={{ marginTop: '0.75rem' }}>
-              <h4 style={{ color: '#94a3b8', fontSize: '0.8rem', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Input (prompt)
-              </h4>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <h4 style={{ color: '#94a3b8', fontSize: '0.8rem', margin: 0, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Input (prompt)
+                </h4>
+                {tc.prompt != null && tc.prompt !== '' && <CopyButton value={tc.prompt} label="input" />}
+              </div>
               <pre
                 style={{
                   margin: 0,
@@ -690,8 +699,11 @@ function TestCaseRow({
             {/* Output */}
             {tc.output && (
               <details open={tc.status === 'error' || tc.status === 'timeout'} style={{ marginTop: '0.75rem' }}>
-                <summary style={{ color: '#94a3b8', fontSize: '0.8rem', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
-                  {tc.status === 'error' || tc.status === 'timeout' ? 'Error' : 'Output'}
+                <summary style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', color: '#94a3b8', fontSize: '0.8rem', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
+                  <span>
+                    {tc.status === 'error' || tc.status === 'timeout' ? 'Error' : 'Output'}
+                  </span>
+                  <CopyButton value={tc.output} label="output" />
                 </summary>
                 <pre
                   style={{
