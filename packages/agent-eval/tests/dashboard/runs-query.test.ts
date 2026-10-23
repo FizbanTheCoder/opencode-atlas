@@ -221,6 +221,13 @@ describe('queryRunsList', () => {
     expect(q({ q: 'alpha-suite' }).total).toBe(12);
   });
 
+  // #52: the Branch column is visible on the same row the search box filters, so typing a
+  // branch name has to find it. Before this, q searched suite/eval_spec/description only.
+  it('searches git_branch', () => {
+    expect(q({ q: 'feature-x' }).runs.map((r) => r['id'])).toEqual(['fail-skill']);
+    expect(q({ q: 'main' }).total).toBe(13);
+  });
+
   it('scopes facets to project/branch without applying other filters', () => {
     const listed = q({ status: 'fail', project: '/p/a' });
     expect(listed.total).toBe(1);

@@ -145,9 +145,9 @@ export function buildRunsListWhere(
   if (query.q) {
     const like = likeContains(query.q);
     conditions.push(
-      `(${SUITE_SQL} LIKE ? ESCAPE '\\' OR IFNULL(eval_spec, '') LIKE ? ESCAPE '\\' OR IFNULL(description, '') LIKE ? ESCAPE '\\' OR run_id LIKE ? ESCAPE '\\' OR IFNULL(agent, '') LIKE ? ESCAPE '\\' OR IFNULL(skill, '') LIKE ? ESCAPE '\\' OR IFNULL(command, '') LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(TRIM(used_models), ''), '[]')) WHERE json_each.value LIKE ? ESCAPE '\\'))`,
+      `(${SUITE_SQL} LIKE ? ESCAPE '\\' OR IFNULL(eval_spec, '') LIKE ? ESCAPE '\\' OR IFNULL(description, '') LIKE ? ESCAPE '\\' OR run_id LIKE ? ESCAPE '\\' OR IFNULL(agent, '') LIKE ? ESCAPE '\\' OR IFNULL(skill, '') LIKE ? ESCAPE '\\' OR IFNULL(command, '') LIKE ? ESCAPE '\\' OR IFNULL(git_branch, '') LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(TRIM(used_models), ''), '[]')) WHERE json_each.value LIKE ? ESCAPE '\\'))`,
     );
-    params.push(like, like, like, like, like, like, like, like);
+    params.push(like, like, like, like, like, like, like, like, like);
   }
 
   return { clause: andJoin(conditions), params };
