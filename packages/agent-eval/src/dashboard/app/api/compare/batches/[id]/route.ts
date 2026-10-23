@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { openDashboardDb } from '../../../../lib/db';
-import { findCompareBatch } from '../../../../lib/compare-batches';
+import { openDashboardDb } from '../../../../../lib/db';
+import { findCompareBatch } from '../../../../../lib/compare-batches';
 
 /**
  * GET /api/compare/batches/[id] -> one batch plus every test_case across every

@@ -231,6 +231,18 @@ export interface BatchScopeQuery {
 }
 
 /**
+ * Builds a WHERE fragment for the batch list. Accepts the full `RunsListQuery`
+ * — the fields other than project/branch/archived are ignored, which is the
+ * point: a batch is a set of specs, so filtering one of its runs out would
+ * shrink the batch into a partial and therefore a false comparison. Passed in
+ * rather than imported so the batch list stays tied to `buildRunsListWhere`'s
+ * own scoping rules instead of restating them.
+ */
+type BatchWhereBuilder = (
+  query: Parameters<typeof import('./runs-query').buildRunsListWhere>[0],
+) => { clause: string; params: unknown[] };
+
+/**
  * Recent batches, newest first.
  *
  * Rows are over-fetched (up to `limit` runs) and grouped in JS rather than
@@ -239,8 +251,8 @@ export interface BatchScopeQuery {
  */
 export function queryCompareBatches(
   db: Database.Database,
-  scope: BatchScopeQuery,
-  buildWhere: (scope: BatchScopeQuery) => { clause: string; params: string[] },
+  scope: Parameters<BatchWhereBuilder>[0],
+  buildWhere: BatchWhereBuilder,
   limit: number,
 ): CompareBatch[] {
   const where = buildWhere(scope);

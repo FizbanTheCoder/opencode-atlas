@@ -30,7 +30,12 @@ export function GET(request: NextRequest) {
     const scope = { project: query.project, branch: query.branch, archived: query.archived };
 
     const db = openDashboardDb({ readonly: true });
-    const batches = queryCompareBatches(db, scope, buildRunsListWhere, limit);
+    // `buildRunsListWhere` takes the full RunsListQuery shape and returns "" for
+    // every filter this route deliberately does not honour — a batch is a set of
+    // specs, so filtering one of its runs out would make the comparison partial.
+    // Passing the whole parsed query (not a 3-field subset) is what satisfies its
+    // type; the extra fields are inert by construction.
+    const batches = queryCompareBatches(db, query, buildRunsListWhere, limit);
     db.close();
     return NextResponse.json({ batches, total: batches.length });
   } catch (error) {
