@@ -1,12 +1,26 @@
-'use client';
+import { RunsClient } from './RunsClient';
 
-import { Suspense } from 'react';
-import { RunsView } from '../../components/RunsView';
+export const dynamic = 'force-dynamic';
 
-export default function RunsPage() {
-  return (
-    <Suspense fallback={<p style={{ color: '#94a3b8' }}>Loading runs…</p>}>
-      <RunsView archived={false} />
-    </Suspense>
-  );
+/**
+ * The Runs page renders a client component that reads the query string. There
+ * is deliberately no <Suspense> boundary here and the client does not call
+ * useSearchParams: with Next 15.5 + Turbopack, a <Suspense> boundary above a
+ * component that calls useSearchParams never resolves, so the page showed the
+ * "Loading runs…" fallback forever and the table never appeared.
+ *
+ * The query string arrives from the server component as a prop instead, and
+ * the client keeps it in state, updating it on history navigation.
+ */
+export default async function RunsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const flat: Record<string, string> = {};
+  for (const [k, v] of Object.entries(sp)) {
+    flat[k] = Array.isArray(v) ? (v[0] ?? '') : (v ?? '');
+  }
+  return <RunsClient archived={false} initialParams={flat} />;
 }

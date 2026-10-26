@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDurationMs } from '../lib/format';
 import { getCurrentProject, scopeQuery } from '../lib/current-project';
@@ -420,7 +419,7 @@ interface RunGroup {
  * them and make a bulk action on that row expand to runs that never shared an
  * invocation.
  */
-function groupRunsByBatch(runs: Run[]): RunGroup[] {
+export function groupRunsByBatch(runs: Run[]): RunGroup[] {
   const groups: RunGroup[] = [];
   const byJob = new Map<string, RunGroup>();
   for (const run of runs) {
@@ -737,9 +736,28 @@ function BatchRow({
   );
 }
 
-export function RunsView({ archived }: { archived: boolean }) {
-  const searchParams = useSearchParams();
-  const router = useRouter();
+/**
+ * `searchParams` arrives as a prop rather than from `useSearchParams()` here.
+ * `useSearchParams` must be called by a component that sits *inside* the
+ * <Suspense> boundary, and it is this component's caller (the page) that owns
+ * the boundary. Calling it in here made the whole subtree render the Suspense
+ * fallback forever: the component never suspended, so React kept the fallback
+ * and the table never appeared.
+ */
+export function RunsView({
+  archived,
+  searchParams,
+  onNavigate,
+}: {
+  archived: boolean;
+  searchParams: URLSearchParams;
+  /**
+   * Navigate to a URL. Passed in rather than taken from useRouter, because this
+   * component must not call useRouter/useSearchParams itself — see
+   * app/runs/RunsClient.tsx for why.
+   */
+  onNavigate: (href: string, mode?: 'push' | 'replace') => void;
+}) {
   const filters = readFilters(searchParams);
   const urlQ = filters.q;
 
@@ -811,10 +829,10 @@ export function RunsView({ archived }: { archived: boolean }) {
     if (qDraft === urlQ) return;
     const timer = setTimeout(() => {
       const next = { ...readFilters(searchParams), q: qDraft, page: '' };
-      router.replace(runsHref(next, archived));
+      onNavigate(runsHref(next, archived));
     }, 300);
     return () => clearTimeout(timer);
-  }, [qDraft, urlQ, router, searchParams, archived]);
+  }, [qDraft, urlQ, onNavigate, searchParams, archived]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -865,8 +883,7 @@ export function RunsView({ archived }: { archived: boolean }) {
     const next = { ...readFilters(searchParams), [key]: value };
     if (key !== 'page') next.page = '';
     const href = runsHref(next, archived);
-    if (mode === 'replace') router.replace(href);
-    else router.push(href);
+    onNavigate(href, mode);
   };
 
   /**
@@ -879,7 +896,7 @@ export function RunsView({ archived }: { archived: boolean }) {
     next.sort = key;
     next.dir = flipping ? (next.dir === 'asc' ? 'desc' : 'asc') : defaultDir;
     next.page = '';
-    router.push(runsHref(next, archived));
+    onNavigate(runsHref(next, archived));
   };
 
   const groups = groupRunsByBatch(runs);
@@ -1189,7 +1206,7 @@ export function RunsView({ archived }: { archived: boolean }) {
         {filtered ? (
           <button
             type="button"
-            onClick={() => router.push(archived ? '/archived' : '/runs')}
+            onClick={() => onNavigate(archived ? '/archived' : '/runs')}
             style={{ ...controlStyle, cursor: 'pointer', height: '2.15rem' }}
           >
             Clear filters
