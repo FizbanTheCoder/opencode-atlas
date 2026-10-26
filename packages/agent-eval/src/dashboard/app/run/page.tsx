@@ -284,7 +284,7 @@ export default function RunPage() {
             value={specFilter}
             onChange={(e) => onSpecFilterChange(e.target.value)}
             disabled={!projectPath}
-            placeholder={specFilter.trim() ? 'No spec matches — runs All specs' : 'All specs — type to filter'}
+            placeholder="All specs — type to filter"
             style={{ ...inputStyle, minWidth: '200px' }}
           />
           <datalist id="spec-options">
@@ -292,11 +292,21 @@ export default function RunPage() {
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </datalist>
-          {allSpecOptions.length > 8 && (
-            <span style={{ color: '#64748b', fontSize: '0.75rem' }}>
-              {specFilter.trim() ? `${specOptions.length} of ${allSpecOptions.length}` : `${allSpecOptions.length}`} matching spec{specOptions.length === 1 ? '' : 's'}
-            </span>
-          )}
+          {/*
+            The match count is always shown, not only above 8 specs: when a filter matches
+            nothing the user has to be told, and below that threshold there was previously
+            no feedback at all. The "no match" case is spelled out rather than left to a
+            count of 0, because "0 of 24" reads like a number of results to wait for.
+            A placeholder cannot carry this message — a placeholder is only visible while the
+            field is empty, and this message is needed exactly when the field is NOT empty.
+          */}
+          <span style={{ color: specFilter.trim() && specOptions.length === 0 ? '#f59e0b' : '#64748b', fontSize: '0.75rem' }}>
+            {specFilter.trim()
+              ? specOptions.length === 0
+                ? `No spec matches "${specFilter.trim()}" — will run All specs`
+                : `${specOptions.length} of ${allSpecOptions.length} matching spec${specOptions.length === 1 ? '' : 's'}`
+              : `${allSpecOptions.length} spec${allSpecOptions.length === 1 ? '' : 's'}`}
+          </span>
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Ref / branch (optional)</span>
