@@ -80,12 +80,25 @@ export interface SettingsPayload {
   doctor: DoctorFinding[];
   /** The project is marked read-only: its own settings file is never written (use the user file). */
   projectReadOnly: boolean;
+  /**
+   * Neither the user nor the project settings file exists. Nothing is missing in that case —
+   * the built-in defaults (the OpenCode harness) are used — and the UI says so instead of
+   * showing two "(missing)" files as if something had to be repaired (#58).
+   */
+  nothingConfigured: boolean;
 }
 
 /** What `GET /api/settings/providers` returns — keys masked by `publicView`. */
 export function settingsPayload(tool: Tool, projectRoot: string, repoRoot?: string): SettingsPayload {
   const resolved = resolveForTool(tool, projectRoot, repoRoot);
-  return { tool, roles: toolSpec(tool).roles, settings: publicView(resolved), doctor: doctor(resolved), projectReadOnly: isReadOnlyProject(projectRoot) };
+  return {
+    tool,
+    roles: toolSpec(tool).roles,
+    settings: publicView(resolved),
+    doctor: doctor(resolved),
+    projectReadOnly: isReadOnlyProject(projectRoot),
+    nothingConfigured: !resolved.files.user.exists && !resolved.files.project.exists,
+  };
 }
 
 export interface SettingsUpdate {
@@ -99,7 +112,11 @@ export interface SettingsUpdate {
  * so a round-tripped form never overwrites a real key with its mask.
  */
 export function applySettingsUpdate(tool: Tool, projectRoot: string, update: SettingsUpdate): { file?: string; changed: string[] } {
-  const scope: Scope = update.scope ?? 'project';
+  // Without an explicit scope the settings go to the *user* file: credentials are machine-local,
+  // and the project directory belongs to the client — a settings file written there ends up in
+  // the client's `git status` (it is not gitignored by the client's repo). The project scope
+  // stays available as a deliberate override (#58).
+  const scope: Scope = update.scope ?? 'user';
   if (scope !== 'project' && scope !== 'user') throw new HttpError(400, 'scope must be project or user');
   if (scope === 'project' && isReadOnlyProject(projectRoot)) {
     throw new HttpError(403, `${projectRoot} is read-only (agent-eval.projects.json / AGENT_EVAL_READONLY_PATHS): nothing is written into it. Save to the user file instead.`);

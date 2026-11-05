@@ -99,6 +99,19 @@ describe('dashboard settings lib', () => {
     expect(() => applySettingsUpdate('atlas', project, { providers: [{ id: 'bad', type: 'nope' } as never] })).toThrow(HttpError);
   });
 
+  it('writes to the user file when no scope is given, so a client project stays clean (#58)', () => {
+    const res = applySettingsUpdate('atlas', project, { roles: { enrich: { provider: 'anthropic' } } });
+    expect(res.file).toBe(join(tmp, 'cfg', 'opencode-atlas', 'atlas.llm.yaml'));
+    expect(existsSync(join(project, '.opencode-atlas'))).toBe(false);
+    expect(settingsPayload('atlas', project, tmp).settings.roles.enrich).toMatchObject({ provider: 'anthropic', origin: { layer: 'user' } });
+  });
+
+  it('reports that nothing is configured when neither settings file exists (#58)', () => {
+    expect(settingsPayload('atlas', project, tmp).nothingConfigured).toBe(true);
+    applySettingsUpdate('atlas', project, { roles: { enrich: { provider: 'anthropic' } } });
+    expect(settingsPayload('atlas', project, tmp).nothingConfigured).toBe(false);
+  });
+
   it('usagePayload sums the shared log for the window, split by tool', () => {
     const logFile = join(tmp, 'usage.jsonl');
     const now = new Date('2026-10-01T12:00:00Z');
