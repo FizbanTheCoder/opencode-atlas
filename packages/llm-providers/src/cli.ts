@@ -26,6 +26,15 @@ export function formatProviderList(r: ResolvedSettings): string {
   lines.push(`user file:    ${r.files.user.path}${r.files.user.exists ? "" : "  (missing)"}${r.files.user.error ? "  ERROR: " + r.files.user.error : ""}`);
   lines.push(`project file: ${r.files.project.path}${r.files.project.exists ? "" : "  (missing)"}${r.files.project.error ? "  ERROR: " + r.files.project.error : ""}`);
   for (const e of r.files.extended) lines.push(`extends:      ${e.path}${e.exists ? "" : "  (missing)"}`);
+  if (!r.files.user.exists && !r.files.project.exists) {
+    // Both files are missing — and that is not a problem: the built-in defaults (the OpenCode
+    // harness) are used. Saying so stops "(missing)" from reading like something to repair (#58).
+    const firstRole = toolSpec(r.tool).roles[0];
+    lines.push("");
+    lines.push("nothing configured — roles use the built-in defaults (OpenCode harness).");
+    lines.push("Create a file only to change the provider or the model:");
+    lines.push(`  ${r.tool} providers set --role ${firstRole} --provider anthropic --scope user`);
+  }
   lines.push(`usage log:    ${r.usage.logFile}  [${formatOrigin(r.usage.origin)}]`);
   lines.push("");
   lines.push(`${pad("PROVIDER", 16)}${pad("TYPE", 18)}${pad("CREDENTIAL", 48)}${pad("STATUS", 12)}${pad("ORIGIN", 10)}DEFAULT MODEL`);

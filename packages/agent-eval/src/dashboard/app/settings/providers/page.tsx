@@ -33,6 +33,8 @@ interface Payload {
   };
   doctor: { level: 'ok' | 'warn' | 'error'; provider?: string; role?: string; message: string }[];
   projectReadOnly?: boolean;
+  /** Neither the user nor the project settings file exists — the built-in defaults are used. */
+  nothingConfigured?: boolean;
 }
 interface TestResult { provider: string; model: string; ok: boolean; latencyMs: number; text?: string; usage?: { input: number; output: number; cost?: number }; error?: string }
 
@@ -69,7 +71,10 @@ function StatusChip({ ok, label }: { ok: boolean; label: string }) {
 function ToolSection({ tool, project }: { tool: Tool; project: string }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [scope, setScope] = useState<'project' | 'user'>('project');
+  // The user file is the default target: credentials are machine-local and the project directory
+  // belongs to the client — a settings file written there shows up in the client's `git status`.
+  // The project scope stays available as a deliberate override (#58).
+  const [scope, setScope] = useState<'project' | 'user'>('user');
   const [edits, setEdits] = useState<Record<string, { provider: string; model: string }>>({});
   const [models, setModels] = useState<Record<string, { models: string[]; source: string; error?: string }>>({});
   const [tests, setTests] = useState<Record<string, TestResult | 'running' | { error: string }>>({});
@@ -195,6 +200,11 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
             <option value="project" disabled={data.projectReadOnly}>project file{data.projectReadOnly ? ' (project is read-only)' : ''}</option>
             <option value="user">user file</option>
           </select>
+          {scope === 'project' && !data.projectReadOnly && (
+            <span style={{ color: '#fbbf24', fontSize: '0.75rem', marginLeft: '0.5rem' }}>
+              writes into the client project — it is not gitignored there
+            </span>
+          )}
         </span>
       </div>
       <div style={{ ...muted, ...mono, marginTop: '0.4rem', lineHeight: 1.6 }}>
@@ -202,6 +212,13 @@ function ToolSection({ tool, project }: { tool: Tool; project: string }) {
         <div>project: {s.files.project.path} {s.files.project.exists ? '' : '(missing)'} {s.files.project.error && <span style={{ color: '#f87171' }}>{s.files.project.error}</span>}</div>
         {s.files.extended.map((f) => <div key={f.path}>extends: {f.path} {f.exists ? '' : '(missing)'}</div>)}
       </div>
+
+      {data.nothingConfigured && (
+        <div style={{ marginTop: '0.6rem', fontSize: '0.8rem', color: '#94a3b8' }}>
+          Nothing configured — the built-in defaults are used (the OpenCode harness). Create a file only to change the
+          provider or the model: <span style={mono}>{tool} providers set --role {data.roles[0]} --provider anthropic --scope user</span>
+        </div>
+      )}
 
       {(errors.length > 0 || warns.length > 0) && (
         <div style={{ marginTop: '0.75rem', padding: '0.6rem 0.9rem', borderRadius: '0.375rem', backgroundColor: '#0f172a', border: `1px solid ${errors.length ? '#ef4444' : '#f59e0b'}`, fontSize: '0.8rem' }}>
