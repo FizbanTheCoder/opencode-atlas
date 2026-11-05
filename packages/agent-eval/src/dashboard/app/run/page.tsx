@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ProjectPicker from '../components/ProjectPicker';
 import { getCurrentProject, getCurrentProjectName, isConcreteProject } from '../../lib/current-project';
+import { summarizeJobOutcome } from '../../lib/job-outcome';
 import type { EvalJob } from '../../lib/job-types';
 
 const inputStyle: React.CSSProperties = {
@@ -38,6 +39,8 @@ export default function RunPage() {
   const voicePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Whether the failure banner shows the raw run log (#57).
+  const [showJobLog, setShowJobLog] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -244,6 +247,8 @@ export default function RunPage() {
   };
 
   const busy = starting || job?.status === 'running' || voiceJob?.status === 'running';
+  // What the last job actually means — a failed run has to say why (#57).
+  const outcome = job ? summarizeJobOutcome(job) : null;
 
   return (
     <div suppressHydrationWarning>
@@ -266,6 +271,41 @@ export default function RunPage() {
             >
               View {job.runIds.length} new run{job.runIds.length === 1 ? '' : 's'} →
             </button>
+          )}
+        </div>
+      )}
+
+      {/* #57: the LiveJobsStrip only renders live jobs, so a run that failed left no trace here —
+          the log vanished together with the progress bar. This banner is the place where the
+          outcome is spelled out; the log is one click away. */}
+      {job && outcome && outcome.level !== 'ok' && (
+        <div
+          style={{
+            backgroundColor: '#1e293b',
+            border: `1px solid ${outcome.level === 'error' ? '#ef4444' : '#f59e0b'}`,
+            borderRadius: '0.5rem',
+            padding: '0.9rem 1rem',
+            marginBottom: '1.25rem',
+          }}
+        >
+          <div style={{ fontWeight: 600, color: outcome.level === 'error' ? '#fecaca' : '#fde68a' }}>
+            {outcome.title}
+          </div>
+          {outcome.detail && (
+            <div style={{ marginTop: '0.4rem', fontSize: '0.85rem', color: '#cbd5e1', fontFamily: 'monospace' }}>
+              {outcome.detail}
+            </div>
+          )}
+          <button
+            onClick={() => setShowJobLog((v) => !v)}
+            style={{ marginTop: '0.6rem', background: 'none', border: 'none', color: '#38bdf8', cursor: 'pointer', padding: 0, fontSize: '0.85rem' }}
+          >
+            {showJobLog ? '▾ Hide the log' : '▸ Show the log'}
+          </button>
+          {showJobLog && (
+            <pre style={{ margin: '0.6rem 0 0', maxHeight: '260px', overflow: 'auto', fontSize: '0.78rem', color: '#cbd5e1', whiteSpace: 'pre-wrap' }}>
+              {job.log.slice(-2000) || '(the log is empty)'}
+            </pre>
           )}
         </div>
       )}

@@ -83,6 +83,30 @@ export interface MapPayload {
   overlayApplied?: boolean;
   /** Where the runtime came from, for the UI banner. */
   runtimeSource?: string;
+  /**
+   * Warnings raised by the server while building the graph — e.g. the spec files it had to skip
+   * (`invalid spec skipped: <file>: <reason>`). Not lint warnings: those live in the graph.
+   */
+  warnings?: string[];
+}
+
+/**
+ * Merge a live update into the payload the page already shows.
+ *
+ * The SSE `graph` event carries only the graph and the runtime, so replacing the whole payload
+ * would silently drop everything only the initial fetch had — including the server warnings
+ * (#57). Fields the update does not mention are kept.
+ */
+export function mergeMapPayload(
+  prev: MapPayload | null,
+  incoming: Partial<MapPayload>,
+): MapPayload | null {
+  if (!prev) return incoming as MapPayload;
+  const merged: MapPayload = { ...prev, ...incoming };
+  if (incoming.warnings === undefined && prev.warnings !== undefined) {
+    merged.warnings = prev.warnings;
+  }
+  return merged;
 }
 
 export const COVERABLE_KINDS: ReadonlySet<NodeKind> = new Set<NodeKind>(['agent', 'command', 'skill']);

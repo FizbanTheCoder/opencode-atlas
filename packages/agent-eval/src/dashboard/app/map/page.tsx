@@ -14,6 +14,7 @@ import {
   filtersToParams,
   hasOverlay,
   issuesByNode,
+  mergeMapPayload,
   nodeEvals,
   parseFilters,
   toCytoscapeElements,
@@ -123,7 +124,16 @@ export default function MapPage() {
     const es = new EventSource(`/api/map/events?project=${encodeURIComponent(project)}`);
     es.addEventListener('graph', (evt) => {
       const d = JSON.parse((evt as MessageEvent).data) as SsePayload;
-      setPayload({ graph: d.graph, runtime: d.runtime, overlayApplied: d.overlayApplied, runtimeSource: d.runtimeSource });
+      // The live event carries no server warnings — merge instead of replacing, or the warnings
+      // from the initial fetch would disappear on the first update (#57).
+      setPayload((prev) =>
+        mergeMapPayload(prev, {
+          graph: d.graph,
+          runtime: d.runtime,
+          overlayApplied: d.overlayApplied,
+          runtimeSource: d.runtimeSource,
+        }),
+      );
       setLive('live');
       if (d.changedPaths?.length) setLastUpdate({ at: new Date(), paths: d.changedPaths });
     });
@@ -268,6 +278,19 @@ export default function MapPage() {
       {error && (
         <div style={{ backgroundColor: '#1e293b', border: `1px solid ${STATUS_COLOR.error}`, borderRadius: '0.5rem', padding: '0.75rem 1rem', color: '#fca5a5' }}>
           Failed to load the atlas: {error}
+        </div>
+      )}
+
+      {/* Server-side warnings the graph was built with — e.g. the spec files that had to be
+          skipped. They used to be computed and then dropped on the floor (#57). */}
+      {payload?.warnings && payload.warnings.length > 0 && (
+        <div style={{ backgroundColor: '#1e293b', border: `1px solid ${STATUS_COLOR.warning}`, borderRadius: '0.5rem', padding: '0.75rem 1rem', color: '#fcd34d' }}>
+          <div style={{ fontWeight: 600 }}>The atlas was built with warnings</div>
+          <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.2rem', fontSize: '0.85rem' }}>
+            {payload.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
         </div>
       )}
 

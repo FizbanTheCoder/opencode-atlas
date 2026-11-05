@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { loadConfig } from '../config.js';
 import {
-  loadEvalSpecs,
   filterByAgent,
   filterByTag,
   filterByLevel,
@@ -12,6 +11,7 @@ import {
   filterBySpec,
   filterByCase,
 } from '../eval/spec-loader.js';
+import { loadEvalSpecEntries } from '../instrument/atlas-runtime.js';
 import { OpenCodeRunner } from '../runner/opencode-runner.js';
 import { OpenCodeCliRunner } from '../runner/opencode-cli-runner.js';
 import { CopilotCliRunner } from '../runner/copilot-cli-runner.js';
@@ -751,15 +751,25 @@ export const runCommand = new Command('run')
       return;
     }
 
-    // Load and filter specs
-    let specs;
-    try {
-      specs = loadEvalSpecs(evalsDir);
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err));
+    // Load and filter specs.
+    // A file that does not parse must not disable the whole project (#57): invalid specs are
+    // reported and the valid ones still run — the same convention `export-atlas` and
+    // `GET /api/map` already use. Loading happens before any filter, so a broken sibling
+    // used to kill even a run of a healthy spec named explicitly.
+    const loaded = loadEvalSpecEntries(evalsDir, resolveProjectDir(projectDirOverride) ?? process.cwd());
+    const invalidSpecs = loaded.invalid;
+    for (const bad of invalidSpecs) {
+      console.warn(`invalid spec skipped: ${bad.file}: ${bad.error}`);
+    }
+    if (loaded.specs.length === 0 && invalidSpecs.length > 0) {
+      console.error(
+        `no valid eval specs to run — ${String(invalidSpecs.length)} file(s) could not be parsed:`,
+      );
+      for (const bad of invalidSpecs) console.error(`  ${bad.file}: ${bad.error}`);
       process.exitCode = 1;
       return;
     }
+    let specs = loaded.specs.map((entry) => entry.spec);
     if (opts.agent) specs = filterByAgent(specs, opts.agent);
     if (opts.tag) specs = filterByTag(specs, opts.tag);
     if (opts.level) specs = filterByLevel(specs, opts.level);
@@ -960,6 +970,14 @@ export const runCommand = new Command('run')
       process.exitCode = 1;
       db.close();
       return;
+    }
+
+    // The run itself succeeded; the skipped files are still reported (#57) so a broken spec
+    // is never silently invisible — on stdout for the terminal, on stderr for the dashboard log.
+    if (!opts.json && invalidSpecs.length > 0) {
+      console.log(
+        `\n⚠ ${String(invalidSpecs.length)} spec file(s) skipped as invalid: ${invalidSpecs.map((b) => b.file).join(', ')}`,
+      );
     }
 
     // JUnit output
