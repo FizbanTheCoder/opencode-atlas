@@ -54,7 +54,7 @@ Trzy niezależne przyczyny:
   Ostrzeżenia idą też na `stderr`, więc dashboard je zobaczy w logu zadania.
 - [ ] **Krok 7 — commit.** `git add packages/agent-eval/src/cli/run.ts packages/agent-eval/tests/cli/run-invalid-spec.test.ts && git commit -m "fix(eval): a broken spec file no longer disables the whole project"`
 
-**Decyzja do zatwierdzenia:** kod wyjścia CLI to **0**, gdy poprawne spece się wykonały, a zepsute zostały pominięte (pominięcie jest raportowane w podsumowaniu i na stderr). Alternatywa: kod 1 przy każdym pominięciu — odradzam, bo dashboard pokazałby wtedy nieudany run mimo poprawnych wyników.
+**Decyzja (zatwierdzona 2026-11-05 przez właściciela):** kod wyjścia CLI to **0**, gdy poprawne spece się wykonały, a zepsute zostały pominięte (pominięcie jest raportowane w podsumowaniu i na stderr). Alternatywa: kod 1 przy każdym pominięciu — odradzam, bo dashboard pokazałby wtedy nieudany run mimo poprawnych wyników.
 
 ### T2 — dashboard pokazuje, co się stało z zadaniem
 
@@ -106,4 +106,17 @@ Kryterium akceptacji z issue: „użytkownik dostaje informację o problemie, a 
 
 ## Status
 
-_(do uzupełnienia przez wykonawcę: gałąź, commity, liczby testów, wynik ręcznej weryfikacji dashboardu)_
+**Gałąź:** `fix/issue-57-run-error-visibility` · **Commity:** `95a9a46` (T1 CLI), `6f820c1` (T2 dashboard – wynik zadania), `2e71033` (T3 dashboard – mapa).
+
+**Zrobione:**
+- T1 — `run` używa `loadEvalSpecEntries` zamiast `loadEvalSpecs`; zepsute pliki są pomijane z ostrzeżeniem na stderr i w podsumowaniu, poprawne spece się wykonują; gdy nie da się sparsować żadnego pliku → exit 1 z listą plików. Kod wyjścia 0 przy pominiętym zepsutym speccu (decyzja właściciela).
+- T2 — nowy `src/dashboard/lib/job-outcome.ts` + banner na stronie Run (czerwony dla błędu z exit code i przyczyną, bursztynowy dla pominiętych speców, log w `<pre>` po kliknięciu). `JobMonitor` nie jest renderowany ponownie — regresja #49 nie wraca.
+- T3 — `MapPayload.warnings` + `mergeMapPayload` (SSE nie gubi warningów z pierwszego pobrania) + lista warningów nad mapą.
+
+**Weryfikacja (2026-11-05, macOS, Node 25.5.0, pnpm 11.1.1):**
+- `pnpm build` → 3 pakiety OK; `pnpm typecheck` → 3 pakiety OK; `pnpm --filter agent-eval-dashboard exec tsc --noEmit` → OK; `pnpm --filter agent-eval-dashboard build` → OK.
+- `pnpm test` → llm-providers 58 ✓, atlas 229 ✓ (+1 skip), **agent-eval 1237 ✓ (+3 skip)** — było 1226, dodano 11 (3 × `run-invalid-spec`, 5 × `job-outcome`, 3 × `map-payload`).
+- Smoke realnym binarnym CLI (tempowy projekt, stub `opencode` na PATH): zdrowy spec `1/1 passed`, `⚠ 1 spec file(s) skipped as invalid: evals/broken.eval.yaml`, **exit 0** — przed zmianą ten sam scenariusz kończył się exit 1 bez żadnego runu.
+
+**Pominięte (do ręcznej weryfikacji w przeglądarce):** banner na stronie Run i lista warningów na mapie — repo nie ma infrastruktury testów komponentów React (brak `@testing-library` w `agent-eval-dashboard`), logika jest wyciągnięta do `lib/` i pokryta testami jednostkowymi, ale sam render sprawdzony tylko `tsc` + build. Do zrobienia przy najbliższym uruchomieniu dashboardu: projekt z jednym zepsutym i jednym dobrym specem → Run evals → banner „Run finished, but 1 spec file(s) were skipped" i jeden run w Runs; katalog z samym zepsutym speccem → czerwony banner „Run failed (exit 1)".
+
