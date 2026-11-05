@@ -117,6 +117,13 @@ describe("providers CLI (shared by atlas and agent-eval)", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("formatProviderList says that no settings file is needed when none exists (#58)", () => {
+    const r = resolveSettings({ tool: "atlas", projectRoot: project, env: { XDG_CONFIG_HOME: path.join(tmp, "cfg") }, home: tmp, which: () => undefined });
+    const text = formatProviderList(r);
+    expect(text).toMatch(/nothing configured — roles use the built-in defaults \(OpenCode harness\)/);
+    expect(text).toMatch(/atlas providers set --role enrich --provider anthropic --scope user/);
+  });
+
   it("formatProviderList shows env-sourced keys and cli-origin roles", () => {
     const r = resolveSettings({ tool: "agent-eval", projectRoot: project, env: { XDG_CONFIG_HOME: path.join(tmp, "cfg"), AGENT_EVAL_LLM_OPENROUTER_API_KEY: "sk-or-v1-0123456789abcdef" }, home: tmp, which: () => undefined, cli: { roles: { judge: { provider: "openrouter" } } } });
     const text = formatProviderList(r);
