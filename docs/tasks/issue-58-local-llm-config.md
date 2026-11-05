@@ -87,4 +87,21 @@ Kryterium akceptacji z issue: „konfiguracja jest lokalna, a w projekcie klient
 
 ## Status
 
-_(do uzupełnienia przez wykonawcę: gałąź, commity, liczby testów, potwierdzenie `git status` w projekcie klienta)_
+**Gałąź:** `fix/issue-58-local-llm-config` · **Commity:** `ddca3da` (T1 domyślny zakres), `350a52d` (T2 komunikat „nic nie skonfigurowane"), `b435106` (T3 dokumentacja).
+
+**Zrobione:**
+- T1 — `app/api/settings/lib.ts`: `update.scope ?? 'user'` (bez jawnego zakresu zapis idzie do pliku użytkownika); `app/settings/providers/page.tsx`: domyślny zakres w UI to „user file", przy wybranym zakresie „project file" strona ostrzega, że zapis wchodzi do repo klienta i nie jest tam ignorowany.
+- T2 — `packages/llm-providers/src/cli.ts`: `providers list` mówi wprost „nothing configured — roles use the built-in defaults (OpenCode harness)" i podaje komendę tworzącą plik; dashboard: `settingsPayload.nothingConfigured` + to samo zdanie na stronie Settings.
+- T3 — `packages/llm-providers/README.md` (nowa sekcja „Where credentials belong" + instrukcja migracji) i `packages/atlas/README.md` (skrót + odnośnik). Poprawiono też tabelę warstw: plik projektowy **nie jest** ignorowany przez repo klienta (był opisany jako „gitignored" — to prawda tylko dla tego repo).
+
+**Weryfikacja (2026-11-05, macOS, Node 25.5.0, pnpm 11.1.1):**
+- `pnpm build` → 3 pakiety OK; `pnpm typecheck` → 3 pakiety OK; `pnpm --filter agent-eval-dashboard exec tsc --noEmit` → OK.
+- `pnpm test` → llm-providers **59** ✓ (+1 nowy), atlas **229** ✓ (+1 skip), agent-eval **1228** ✓ (+3 skip) — 2 nowe testy w `tests/dashboard/settings-lib.test.ts`.
+- Nowe testy: zapis bez jawnego zakresu → plik użytkownika i **żadnego** katalogu `.opencode-atlas` w projekcie; `nothingConfigured` true przed zapisem i false po nim.
+
+**Pominięte (do ręcznej weryfikacji w przeglądarce):** domyślny zakres w dropdownie i komunikat „Nothing configured" na stronie `/settings/providers` — repo nie ma testów komponentów React, więc te elementy sprawdzone tylko `tsc` + build. Do zrobienia przy najbliższym uruchomieniu dashboardu: zapisać dostawcę bez zmiany zakresu → plik powstaje w `~/.config/opencode-atlas/atlas.llm.yaml`, a `git status` w projekcie klienta pozostaje czysty.
+
+**T4 (jednorazowa migracja u właściciela):** do zrobienia ręcznie — skopiować `<projekt-klienta>/.opencode-atlas/atlas.llm.yaml` do `~/.config/opencode-atlas/atlas.llm.yaml`, usunąć katalog z projektu klienta, sprawdzić `atlas providers list` i `git status` klienta.
+
+**Uwaga o CI:** na Windows job `build · typecheck · test` jest czerwony przez 3 testy pre-existing (`db-schema`, `isolation` R8, `verify --changed`) — te same co na `main` (CI jest czerwone na `main` od 2026-10-26). Ten PR ich nie dotyka; szczegóły w briefie issue #57.
+
