@@ -47,11 +47,16 @@ function git(cwd: string, args: string[]): Promise<string | undefined> {
  * A path as a comparable key: symlinks resolved (so `/var` and `/private/var` on macOS are one path) and case-folded
  * (the filesystems git may report on are usually case-insensitive). Falls back to the resolved path when the file is
  * gone (deleted in the working tree), so it never throws.
+ *
+ * `realpathSync.native` and not `realpathSync`: the JS version walks the path component by component and keeps the
+ * name it was given, so on Windows a path addressed by its 8.3 short name (`C:\Users\RUNNER~1\…`) stays short while git
+ * reports the same directory by its long name (`C:\Users\runneradmin\…`). The native call canonicalises through the OS,
+ * so both sides end up as the same path and the comparison holds.
  */
 function pathKey(p: string): string {
   const abs = resolve(p);
   try {
-    return realpathSync(abs).toLowerCase();
+    return realpathSync.native(abs).toLowerCase();
   } catch {
     return abs.toLowerCase();
   }

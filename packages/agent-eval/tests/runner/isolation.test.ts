@@ -36,9 +36,14 @@ function worktreeList(dir: string): string[] {
 }
 
 /** HEAD's sha as git reports it inside `dir` (the worktree root), via realpath so the
- *  comparison survives `/var` → `/private/var` (issue #47). */
+ *  comparison survives `/var` → `/private/var` (issue #47).
+ *
+ *  `realpathSync.native`, not `realpathSync`: the JS version keeps the name it was given, so on
+ *  Windows a path addressed by its 8.3 short name (`C:\Users\RUNNER~1\…`) stays short while git
+ *  reports the same directory by its long name — the two never match. The native call
+ *  canonicalises through the OS, so both sides are the same path. */
 function headSha(dir: string): string {
-  return execFileSync('git', ['-C', realpathSync(dir), 'rev-parse', 'HEAD']).toString().trim();
+  return execFileSync('git', ['-C', realpathSync.native(dir), 'rev-parse', 'HEAD']).toString().trim();
 }
 
 describe('prepareWorkspace', () => {
@@ -225,17 +230,20 @@ describe('prepareWorkspace', () => {
       commitOnBranch(proj, 'feature/real', 'only-on-feature.txt', 'r');
 
       // git reports realpaths; compare through realpathSync like the production code does.
-      const listed = worktreeList(proj).map((p) => realpathSync(p));
-      expect(listed).toContain(realpathSync(proj));
+      const listed = worktreeList(proj).map((p) => realpathSync.native(p));
+      expect(
+        listed,
+        `listed=${JSON.stringify(listed)} proj=${JSON.stringify(realpathSync.native(proj))}`,
+      ).toContain(realpathSync.native(proj));
 
       const ws = prepareWorkspace(proj, 'worktree', 'feature/real');
       try {
-        expect(listed).not.toContain(realpathSync(ws.dir));
+        expect(listed).not.toContain(realpathSync.native(ws.dir));
         expect(headSha(ws.dir)).toBe(execFileSync('git', ['-C', proj, 'rev-parse', 'feature/real']).toString().trim());
       } finally {
         ws.cleanup();
       }
-      expect(worktreeList(proj).map((p) => realpathSync(p))).toEqual(listed);
+      expect(worktreeList(proj).map((p) => realpathSync.native(p))).toEqual(listed);
     });
   });
 

@@ -180,7 +180,10 @@ describe('migrateEvalSchema: job_id', () => {
   it('initDatabase is idempotent too (CLI path, called on every open)', () => {
     const path = join(tmpDir, 'twice.db');
     db = initDatabase(path);
-    expect(() => initDatabase(path)).not.toThrow();
+    const second = initDatabase(path);
+    // The second handle has to be closed: on Windows the file stays locked until then, and the
+    // cleanup in afterEach fails with EBUSY/EPERM.
+    second.close();
     expect(runColumnNames(db)).toContain('job_id');
   });
 });
