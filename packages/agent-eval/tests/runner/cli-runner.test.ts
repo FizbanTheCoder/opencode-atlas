@@ -39,11 +39,17 @@ describe('CliRunner', () => {
   it('runs an executable stub found on PATH', async () => {
     const bin = join(dir, 'bin');
     mkdirSync(bin);
-    const stub = join(bin, 'opencode');
-    writeFileSync(stub, '#!/bin/sh\necho "hi from the path"\n');
-    chmodSync(stub, 0o755);
+    // The runner looks for `opencode.cmd` on Windows and `opencode` elsewhere.
+    const isWin = process.platform === 'win32';
+    const stub = join(bin, isWin ? 'opencode.cmd' : 'opencode');
+    if (isWin) {
+      writeFileSync(stub, '@echo hi from the path\r\n');
+    } else {
+      writeFileSync(stub, '#!/bin/sh\necho "hi from the path"\n');
+      chmodSync(stub, 0o755);
+    }
     const pathBefore = process.env['PATH'];
-    process.env['PATH'] = `${bin}${process.platform === 'win32' ? ';' : ':'}${pathBefore ?? ''}`;
+    process.env['PATH'] = `${bin}${isWin ? ';' : ':'}${pathBefore ?? ''}`;
     delete process.env['AGENT_EVAL_CLI_BIN'];
     try {
       const out = await new CliRunner().invoke('say hi', { timeout: 30 });

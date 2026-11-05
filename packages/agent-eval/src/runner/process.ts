@@ -36,8 +36,7 @@ export function spawnArgv(exe: string, args: string[], cwd?: string, piped = fal
   }
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
     const comspec = process.env['ComSpec'] || 'cmd.exe';
-    const command = [exe, ...args].map(winQuote).join(' ');
-    return spawn(comspec, ['/d', '/s', '/c', command], {
+    return spawn(comspec, ['/d', '/s', '/c', windowsCmdLine(exe, args)], {
       stdio,
       cwd,
       env,
@@ -135,6 +134,14 @@ export function runTimedProcess(
   });
 }
 
-export function quoteWindowsCmdForTest(exe: string, args: string[]): string {
-  return [exe, ...args].map(winQuote).join(' ');
+/**
+ * The command line for `cmd /d /s /c`.
+ *
+ * Every token is quoted, so a prompt with `&`, `|` or parentheses stays one argument. The whole
+ * line is wrapped in a second pair of quotes: `/s` strips the first and the last quote character
+ * of the string it receives, so without that pair cmd would run `prog" "arg` and report that it
+ * is not a known command.
+ */
+export function windowsCmdLine(exe: string, args: string[]): string {
+  return `"${[exe, ...args].map(winQuote).join(' ')}"`;
 }

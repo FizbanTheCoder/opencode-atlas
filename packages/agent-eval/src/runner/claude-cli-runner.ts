@@ -7,7 +7,7 @@ import type { RunConfig, RunOutput, TraceEntry, TokenUsage } from '../types.js';
 import { stripAnsi } from '../reporter/ansi.js';
 import { SessionLogRecorder } from '../storage/session-log-recorder.js';
 import { ensureFallbackModelCall } from '../instrument/model-usage.js';
-import { killProcessTree, quoteWindowsCmdForTest, TimedProcessError, type TimedSpawnResult } from './process.js';
+import { killProcessTree, windowsCmdLine, TimedProcessError, type TimedSpawnResult } from './process.js';
 import { wrapCommandPrompt } from '../eval/command-prompt.js';
 import { asRecord } from './event-fields.js';
 
@@ -614,7 +614,7 @@ export function runClaudeProcess(
     const stdio = ['ignore', 'pipe', 'pipe'] as const;
     const child =
       process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)
-        ? spawn(process.env['ComSpec'] || 'cmd.exe', ['/d', '/s', '/c', quoteWindowsCmdForTest(exe, args)], {
+        ? spawn(process.env['ComSpec'] || 'cmd.exe', ['/d', '/s', '/c', windowsCmdLine(exe, args)], {
             cwd,
             stdio: [...stdio],
             windowsHide: true,
