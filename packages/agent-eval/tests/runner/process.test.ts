@@ -1,10 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { quoteWindowsCmdForTest, runTimedProcess } from '../../src/runner/process.js';
+import { runTimedProcess, windowsCmdLine } from '../../src/runner/process.js';
 
-describe('quoteWindowsCmdForTest', () => {
+describe('windowsCmdLine', () => {
   it('quotes every token so cmd metacharacters stay inside the prompt argument', () => {
-    const line = quoteWindowsCmdForTest('copilot.cmd', ['-p', 'hello & calc.exe']);
-    expect(line).toBe('"copilot.cmd" "-p" "hello & calc.exe"');
+    const line = windowsCmdLine('copilot.cmd', ['-p', 'hello & calc.exe']);
+    expect(line).toContain('"copilot.cmd" "-p" "hello & calc.exe"');
+  });
+
+  it('wraps the line in a second pair of quotes, because cmd /s strips the outer one', () => {
+    // `cmd /d /s /c ""prog" "arg""` — /s removes the first and the last quote character, so the
+    // line has to carry its own pair: without it cmd receives `prog" "arg` and says that it is
+    // not a known command.
+    const line = windowsCmdLine('opencode.cmd', ['run', 'say hi']);
+    expect(line).toBe('""opencode.cmd" "run" "say hi""');
   });
 });
 

@@ -205,7 +205,13 @@ describe('runVerify (the evals are not executed: a stand-in writes the run)', ()
     writeFileSync(join(evals, 'search.eval.yaml'), SPEC('search', ['s1', 's2']));
     writeFileSync(join(evals, 'brand-new.eval.yaml'), SPEC('brandnew', ['b1']));
     const changed = await runVerify(opts({ changed: true, list: true }));
-    expect('list' in changed && changed.list.map((s) => s.suite).sort()).toEqual(['brand-new', 'search']);
+    // The error text is part of the assertion: when the selection comes back empty on another
+    // platform, the log says *why* instead of just "false".
+    const names =
+      'list' in changed
+        ? changed.list.map((s) => s.suite).sort()
+        : [`error: ${changed.problems.join(' | ')}`];
+    expect(names).toEqual(['brand-new', 'search']);
   }, 60_000); // several git processes: slow on a loaded Windows machine
 
   it('an unreadable eval file is reported, not skipped silently', async () => {
