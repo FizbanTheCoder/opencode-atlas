@@ -252,6 +252,14 @@ wbudowane → `~/.config/opencode-atlas/atlas.llm.yaml` → `<projekt>/.opencode
 `ATLAS_LLM_PROVIDER` / `ATLAS_LLM_MODEL` / `ATLAS_LLM_ENRICH_MODEL` / `ATLAS_LLM_<DOSTAWCA>_API_KEY` (+ stare `ATLAS_MODEL`) →
 `--provider --model`. `atlas providers list` pokazuje każdą wartość z jej pochodzeniem (`default | user | project | env | cli`).
 
+**Gdzie trzymać poświadczenia.** Domyślnie **plik użytkownika** (`~/.config/opencode-atlas/atlas.llm.yaml`) —
+poświadczenia są maszynowe, a katalog projektu należy do klienta: plik
+`<projekt>/.opencode-atlas/atlas.llm.yaml` nie jest ignorowany przez `.gitignore` klienta i ląduje w jego
+`git status`. Warstwa projektowa zostaje jako świadomy override (wtedy dodaj `.opencode-atlas/` do `.gitignore`
+klienta). **Żaden plik nie jest potrzebny**, dopóki chcesz wbudowanego dostawcy (harness OpenCode, D-13) —
+`atlas providers list` mówi wtedy wprost, że nic nie jest skonfigurowane. Szczegóły i migracja:
+[`packages/llm-providers/README.md`](../llm-providers/README.md#where-credentials-belong).
+
 | komenda | efekt |
 |---|---|
 | `atlas providers list [--json]` | dostawcy (typ, źródło poświadczeń, status, zamaskowany klucz `sk-…abcd`), role i pochodzenie |

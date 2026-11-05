@@ -23,7 +23,7 @@ packages/llm-providers/src
 
 ## Files and layers
 
-| tool | roles | user file | project file (gitignored) | env | flags |
+| tool | roles | user file | project file | env | flags |
 |---|---|---|---|---|---|
 | atlas | `enrich`, `group-suggest` (default: OpenCode harness, D-13) | `~/.config/opencode-atlas/atlas.llm.yaml` | `<project>/.opencode-atlas/atlas.llm.yaml` | `ATLAS_LLM_PROVIDER`, `ATLAS_LLM_MODEL`, `ATLAS_LLM_<ROLE>_PROVIDER|MODEL`, `ATLAS_LLM_<PROVIDER>_API_KEY` (+ legacy `ATLAS_MODEL`) | `atlas enrich --provider --model` |
 | agent-eval | `runner`, `judge`, `generate` | `~/.config/agent-eval/agent-eval.llm.yaml` | `<project>/.agent-eval/agent-eval.llm.yaml` or `llm:` in `agent-eval.config.yaml` | `AGENT_EVAL_LLM_*` (same shape) | `agent-eval run --runner-model --judge-provider --judge-model` |
@@ -32,6 +32,29 @@ packages/llm-providers/src
 user file → project file → env → CLI**. A provider with the same `id` in a higher layer overrides fields of the lower
 one (same `type`), so a user file can swap just the credential and keep the default model. `providers list` prints the
 layer every provider and role came from.
+
+### Where credentials belong
+
+**The user file is the default home for credentials** (`~/.config/opencode-atlas/atlas.llm.yaml`,
+`~/.config/agent-eval/agent-eval.llm.yaml`). Credentials are machine-local, and the project directory belongs to
+the client: a project settings file is *not* gitignored by the client's repo (only this repo ignores its own
+`.opencode-atlas/`), so it shows up in the client's `git status`. The project scope stays available as a deliberate
+override — for a project that really needs a different provider or model — and then the client should add
+`.opencode-atlas/` to its `.gitignore`.
+
+**No file is needed at all** as long as the built-in default (the OpenCode harness, D-13) is what you want:
+`providers list` then says so explicitly instead of showing two "(missing)" files that look like something to repair.
+
+Moving an existing project file to the machine:
+
+```bash
+# 1. what the project file holds right now
+atlas providers list
+# 2. write the same binding to the user file
+atlas providers set --role enrich --provider <id> --model <model> --scope user
+# 3. remove it from the client project and check the client's git status
+rm -rf <project>/.opencode-atlas
+```
 
 ```yaml
 # ~/.config/opencode-atlas/atlas.llm.yaml
